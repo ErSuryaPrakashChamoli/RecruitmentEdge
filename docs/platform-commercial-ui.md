@@ -162,11 +162,11 @@ The existing lifecycle confirmations now state what happens, when, and whether i
 | Subscribe (manual / contract) | `PriceCatalogService` price + `SubscriptionService::subscribe` | `billing:subscription subscribe` | One live subscription per tenant (`unique(tenant_id, is_live)` + lock). The same request returns it |
 | Change subscription plan | `SubscriptionService::changePlan` | `billing:subscription change-plan` | The same price returns unchanged |
 | Cancel at period end / now | `SubscriptionService::cancelForPlatform` | `billing:subscription cancel / cancel-now` | A repeat is refused (Cancelling, or terminal) |
-| Record payment (whole balance) | `PaymentService::recordManualPayment` | `billing:payment` | The amount is the stored balance, never typed. The invoice becomes Paid under its row lock, so a repeat is refused |
-| Refund (whole remainder) | `PaymentService::refund` | `billing:payment` | The payment becomes Refunded, so a repeat is refused |
+| Record payment (whole balance) | `PaymentService::recordManualPayment` | `billing:payment` | The amount is the stored balance, never typed. The invoice becomes Paid under its row lock, so a repeat is refused, including two submissions at the same moment (MySQL race test). See G3 for a concurrent CLI part payment |
+| Refund (whole remainder) | `PaymentService::refund` | `billing:payment` | The payment becomes Refunded, so a later repeat is refused. Two submissions at the same moment refund once, but the second reports success (G2) |
 | Void | `InvoiceService::void` | `billing:payment` | Only an Open invoice with no payment; a repeat is refused |
 
-Each of these is covered by a test that submits it twice (`tests/Feature/Platform/PlatformCommercialActionsTest.php`).
+Each of these is covered by a test that submits it twice (`tests/Feature/Platform/PlatformCommercialActionsTest.php`). The payment and the refund are also raced on MySQL: two submissions at the same moment, from the adapter (`tests/Concurrency/PlatformCommercialRaceTest.php`).
 
 **Confirmations.** Destructive actions state what changes, which tenant, the amount, the current state, the resulting state, and whether it can be undone.
 - **Cancel now** requires typing the tenant's slug.
@@ -404,6 +404,13 @@ Each needs its own approved backend workstream first.
 - **F3 — an identical override repeat adds history.** Re-submitting the same override adds a history row with the same value. The effective state is unchanged.
 - **F4 — commercial actions were missing from the platform audit view** (fixed in the read filter, §11).
 - **G1 — partial payments and refunds are not idempotent.** `recordManualPayment` / `refund` have no idempotency key or external-reference de-duplication, so a repeated partial submission would record twice. The UI therefore offers only whole-balance payments and whole-remainder refunds. Partial amounts stay on `billing:payment`.
+- **G2 — a refund submitted twice at the same moment reports success twice.** Under the payment lock, the second refund finds the payment already refunded and changes nothing: the payment is refunded once (MySQL race test). But `PaymentService::refund` ignores that outcome. It returns normally, so the second operator also sees "Refund recorded", and it writes a second `payment_refund_requested` audit entry. A refund after the first has committed is refused. Not changed here (no PaymentService redesign in this workstream). Billing Reliability: `refund()` should refuse when the outcome is not applied, and audit only an applied refund.
+- **G3 — the whole balance and the whole remainder are read before the lock.** `recordFullPayment` and `refundRemaining` read the amount from the stored record, then `PaymentService` takes its locks. `recordManualPayment` re-checks that the invoice is Open, not the amount against the balance, and `refund()` checks the remainder on the record it was given. If an operator records a part payment or part refund with `billing:payment` at the same moment, the panel uses the amount it read:
+  - a payment then overpays the invoice, which billing records and flags (`billing_overpayment`) instead of refusing;
+  - a refund is recorded up to the payment amount, while the two offline refunds together may exceed it.
+
+  Two panel submissions are not affected (they serialise on the invoice or payment state). Billing Reliability: let `PaymentService` settle "the balance due" and "the remainder" itself, under its locks.
+- **Provider refunds rely on the provider's idempotency key.** For a provider-billed payment, `refund()` calls the provider before taking the lock, with the key `refund-{reference}-{refunded total}`. Two submissions at the same moment send the same key. Whether a duplicate is refused is the provider's behaviour, to be verified when a real provider is connected. No provider exists in production today; the fake adapter is refused there.
 
 **Remaining CLI-only operations:**
 
@@ -489,3 +496,25 @@ International prices should be **authored per currency**, never derived at runti
 - **No Client #1 data or schema was touched.** The repair commit `e3c5ad2` (on `production`) was not merged into this branch.
 - **No production system was accessed.**
 - A2 (and parts of A3 and A5) would need migrations. Each must be rehearsed on the Client #1 line, given its migration failure at `2026_09_25_135221_grant_phase_four_permissions`.
+
+## 24. Validation record (9 October 2026)
+
+- **Compared:** the baseline `3e2f2fb` against the branch (`6aece77`, the UI, plus `tests/Concurrency/PlatformCommercialRaceTest.php`). The follow-up commit adds that race test and this record; it changes no application code.
+- **How the full suites ran:** in a separate git worktree, at most 2 processes, in a memory-capped scope.
+- **Databases:** local MySQL 8.4.11, scratch databases only (`rcui_suite_mysql_test_*`, `hrms_p89_concurrency`). No development, staging or production database was used.
+- **When:** between 05:40 and 07:00 UTC, outside the 18:30–24:00 UTC window in which ten date-sensitive tests fail.
+
+| Gate | Baseline `3e2f2fb` | Branch |
+|---|---|---|
+| SQLite, full suite | 2,802 / 2,802 pass (47,723 assertions) | 2,834 / 2,834 pass (48,358 assertions) |
+| MySQL 8.4, full suite | Not run: the branch run had no failure to attribute | 2,833 pass, 1 skipped (48,348 assertions). The skip is `OperationsTest`'s audit-trigger DDL test, SQLite-only by design |
+| Concurrency (MySQL) | 74 / 74 pass | 76 / 76 pass (adds the two panel races) |
+| Platform, Commercial, Billing and Tenancy groups, including the tenancy, platform, commercial and billing architecture tests | — | 371 / 371 pass (16,733 assertions) |
+| Query cost (`PlatformCommercialViewsTest`: the same number of queries with three times the data) | — | Pass. The per-page figures in §12 were not re-measured |
+| Race tests can fail | — | Yes. With `PaymentService`'s re-checks under the lock removed, both new race tests fail; the file was then restored from git |
+| Manual browser smoke test | — | **Not run.** No browser tooling in this environment, and an operator sign-in needs MFA. Rendering and actions are covered by the Livewire feature tests |
+| Docker | — | **Not run.** Docker is not installed on this machine |
+
+**What this proves:** the UI and its adapter pass the existing suites unchanged, the new screens add 32 tests, and a double submission of the panel's payment or refund cannot record money twice.
+
+**What it does not prove:** production readiness, international production readiness, or behaviour on Client #1's data (the Client #1 repair is a separate workstream).
