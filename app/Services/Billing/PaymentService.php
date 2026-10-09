@@ -146,6 +146,24 @@ class PaymentService
      */
     public function recordManualPayment(BillingInvoice $invoice, Money $amount, string $externalReference, string $reason, ?User $operator = null): BillingPayment
     {
+        return $this->recordManual($invoice, $amount, $externalReference, $reason, $operator);
+    }
+
+    /**
+     * Records an offline payment of the whole amount still due on $invoice. The amount is read under
+     * the invoice's lock, so a payment recorded at the same moment is taken into account and the
+     * invoice is never overpaid by this call (Billing Reliability, G3).
+     */
+    public function recordManualPaymentOfBalance(BillingInvoice $invoice, string $externalReference, string $reason, ?User $operator = null): BillingPayment
+    {
+        return $this->recordManual($invoice, null, $externalReference, $reason, $operator);
+    }
+
+    /**
+     * @param  Money|null  $amount  null: the amount due, read under the invoice's lock
+     */
+    private function recordManual(BillingInvoice $invoice, ?Money $amount, string $externalReference, string $reason, ?User $operator): BillingPayment
+    {
         PlatformOperatorGate::assert($operator);
 
         if (trim($reason) === '' || trim($externalReference) === '') {
@@ -165,6 +183,8 @@ class PaymentService
             if ($locked->status !== InvoiceStatus::Open) {
                 throw new DomainException('The invoice is not due.');
             }
+
+            $amount ??= $locked->amountDue();
 
             if ($amount->currency !== $locked->currency) {
                 throw new DomainException("The invoice is in {$locked->currency}; amounts are never converted.");
@@ -200,31 +220,86 @@ class PaymentService
      */
     public function refund(BillingPayment $payment, Money $amount, string $reason, ?User $operator = null): BillingPayment
     {
+        return $this->refundAmount($payment, $amount, $reason, $operator);
+    }
+
+    /**
+     * Refunds what remains of a succeeded payment. For a manual payment the remainder is read under
+     * the payment's lock, so a refund recorded at the same moment is taken into account (G3).
+     */
+    public function refundRemainder(BillingPayment $payment, string $reason, ?User $operator = null): BillingPayment
+    {
+        return $this->refundAmount($payment, null, $reason, $operator);
+    }
+
+    /**
+     * Billing Reliability (G2, G3): a manual refund is decided under the payment's lock. A provider
+     * refund is decided on a fresh read, sent to the provider before any lock is taken, and its
+     * answer applied under the lock. A refund that changes nothing is refused — never reported as
+     * done — and only an applied refund is audited as requested.
+     *
+     * @param  Money|null  $amount  null: what remains of the payment
+     */
+    private function refundAmount(BillingPayment $payment, ?Money $amount, string $reason, ?User $operator): BillingPayment
+    {
         PlatformOperatorGate::assert($operator);
 
         if (trim($reason) === '') {
             throw new DomainException('A reason is required to refund a payment.');
         }
 
-        $available = $payment->amount()->minus(Money::of((int) $payment->amount_refunded_minor, $payment->currency));
+        $tenantId = (int) $payment->tenant_id;
+        $current = TenantContext::current()->run($tenantId, fn (): BillingPayment => BillingPayment::query()->findOrFail($payment->id));
+        $state = null;
+
+        if ($current->method !== 'manual') {
+            [$amount, $refunded] = $this->refundable($current, $amount);
+            $state = $this->providers->default()->refund((string) $current->provider_payment_ref, $amount, 'refund-'.$current->reference.'-'.$refunded->minor);
+        }
+
+        [$locked, $result, $amount] = TenantContext::current()->run($tenantId, fn (): array => DB::transaction(function () use ($payment, $state, $reason, $amount, $tenantId): array {
+            BillingLock::tenant($tenantId);
+            [$subscription, $invoice, $locked] = BillingLock::payment((int) $payment->id);
+
+            if ($state === null) {
+                [$amount, $refunded] = $this->refundable($locked, $amount);
+                $state = new ProviderPaymentState((string) $locked->provider_payment_ref, $refunded->equals($locked->amount()) ? PaymentStatus::Refunded : PaymentStatus::PartiallyRefunded, $locked->amount(), $refunded);
+            }
+
+            $result = $this->applyOutcome($subscription, $invoice, $locked, $state, 'platform');
+
+            if ($result === 'applied') {
+                AuditLog::record($locked, 'payment_refund_requested', null, ['amount' => $amount->decimal(), 'currency' => $amount->currency], $reason);
+            }
+
+            return [$locked, $result, $amount];
+        }));
+
+        if ($result !== 'applied') {
+            $refundedSoFar = Money::of((int) $locked->amount_refunded_minor, $locked->currency);
+
+            throw new DomainException("Nothing was refunded by this request ({$result}): the payment shows {$refundedSoFar->format()} of {$locked->amount()->format()} refunded.");
+        }
+
+        return $locked;
+    }
+
+    /**
+     * The amount to refund and the payment's refunded total afterwards, or a refusal.
+     *
+     * @return array{0: Money, 1: Money}
+     */
+    private function refundable(BillingPayment $payment, ?Money $amount): array
+    {
+        $refundedSoFar = Money::of((int) $payment->amount_refunded_minor, $payment->currency);
+        $available = $payment->amount()->minus($refundedSoFar);
+        $amount ??= $available;
 
         if (! in_array($payment->status, [PaymentStatus::Succeeded, PaymentStatus::PartiallyRefunded], true) || $amount->isZero() || $amount->greaterThan($available)) {
             throw new DomainException("Only up to {$available->format()} of this payment can be refunded.");
         }
 
-        $refunded = Money::of((int) $payment->amount_refunded_minor, $payment->currency)->plus($amount);
-        $state = $payment->method === 'manual'
-            ? new ProviderPaymentState((string) $payment->provider_payment_ref, $refunded->equals($payment->amount()) ? PaymentStatus::Refunded : PaymentStatus::PartiallyRefunded, $payment->amount(), $refunded)
-            : $this->providers->default()->refund((string) $payment->provider_payment_ref, $amount, 'refund-'.$payment->reference.'-'.$refunded->minor);
-
-        return TenantContext::current()->run((int) $payment->tenant_id, fn (): BillingPayment => DB::transaction(function () use ($payment, $state, $reason, $amount): BillingPayment {
-            BillingLock::tenant((int) $payment->tenant_id);
-            [$subscription, $invoice, $locked] = BillingLock::payment((int) $payment->id);
-            $this->applyOutcome($subscription, $invoice, $locked, $state, 'platform');
-            AuditLog::record($locked, 'payment_refund_requested', null, ['amount' => $amount->decimal(), 'currency' => $amount->currency], $reason);
-
-            return $locked;
-        }));
+        return [$amount, $refundedSoFar->plus($amount)];
     }
 
     private function succeeded(BillingSubscription $subscription, BillingInvoice $invoice, BillingPayment $payment, ProviderPaymentState $state, string $source): string

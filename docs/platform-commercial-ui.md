@@ -412,6 +412,8 @@ Each needs its own approved backend workstream first.
   Two panel submissions are not affected (they serialise on the invoice or payment state). Billing Reliability: let `PaymentService` settle "the balance due" and "the remainder" itself, under its locks.
 - **Provider refunds rely on the provider's idempotency key.** For a provider-billed payment, `refund()` calls the provider before taking the lock, with the key `refund-{reference}-{refunded total}`. Two submissions at the same moment send the same key. Whether a duplicate is refused is the provider's behaviour, to be verified when a real provider is connected. No provider exists in production today; the fake adapter is refused there.
 
+**Billing Reliability (branch `feature/billing-reliability`, 2026-10-09):** G2 and G3 are fixed there without a migration, and G1 waits on the migration proposed in `docs/billing-reliability.md` §5. The panel still offers only whole amounts.
+
 **Remaining CLI-only operations:**
 
 | Command | Status |

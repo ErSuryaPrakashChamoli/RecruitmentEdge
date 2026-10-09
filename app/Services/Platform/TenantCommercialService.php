@@ -177,29 +177,30 @@ class TenantCommercialService
     }
 
     /**
-     * Records an offline payment of the whole amount still due on the invoice (billing:payment).
-     * The amount comes from the stored invoice, never from the form: once it is paid, the invoice is
-     * no longer due and the same submission is refused by PaymentService under the invoice's lock.
+     * Records an offline payment of the whole amount still due on the invoice (billing:payment
+     * record without an amount). PaymentService reads the amount under the invoice's lock — never
+     * from the form or from an earlier read — so a payment recorded at the same moment is counted,
+     * and once the invoice is paid the same submission is refused.
      */
     public function recordFullPayment(Tenant $tenant, int $invoiceId, string $externalReference, string $reason, User $operator): BillingPayment
     {
         $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
         $invoice = $this->invoice($tenant, $invoiceId);
 
-        return AuditLog::asPlatformOperator($operator, fn (): BillingPayment => $this->payments->recordManualPayment($invoice, $invoice->amountDue(), $externalReference, $reason, $operator));
+        return AuditLog::asPlatformOperator($operator, fn (): BillingPayment => $this->payments->recordManualPaymentOfBalance($invoice, $externalReference, $reason, $operator));
     }
 
     /**
-     * Refunds whatever of the payment is still refundable (billing:payment refund). Once refunded in
-     * full, the same submission is refused by PaymentService.
+     * Refunds whatever of the payment is still refundable (billing:payment refund without an
+     * amount). PaymentService decides the remainder under the payment's lock; a submission that
+     * would refund nothing is refused, never reported as done.
      */
     public function refundRemaining(Tenant $tenant, int $paymentId, string $reason, User $operator): BillingPayment
     {
         $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
         $payment = $this->payment($tenant, $paymentId);
-        $remaining = $payment->amount()->minus(Money::of((int) $payment->amount_refunded_minor, $payment->currency));
 
-        return AuditLog::asPlatformOperator($operator, fn (): BillingPayment => $this->payments->refund($payment, $remaining, $reason, $operator));
+        return AuditLog::asPlatformOperator($operator, fn (): BillingPayment => $this->payments->refundRemainder($payment, $reason, $operator));
     }
 
     /**
