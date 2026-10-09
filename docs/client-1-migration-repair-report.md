@@ -516,3 +516,31 @@ Production continuation (§18 step 8) needs its own recorded approval, covering:
 - a fresh, verified backup taken at the start of the window.
 
 Client #1 is not production-ready until both sign-offs exist.
+
+## 23. Re-verification during the master release run (2026-10-09)
+
+**Obtained in this run**, on the existing Stage A scratch databases. No real data.
+
+- **Git:** `validation/client-1-migration` is at `eb00d40` (parent `d94ebbb`, then `e3c5ad2`), clean, not on the remote. The repaired migration's md5 is still `9702d457…`.
+- **Preservation script** (`docs/runbooks/client-1-preservation-check.sh`, sha256 `17f4631b3e63b3ce…`, identical to the one committed in `eb00d40`):
+
+  | Case | Exit | Expected |
+  |---|---|---|
+  | `compare c1v_before c1v_r2` (correct upgrade) | 0 | 0 |
+  | Different data | 3 | 3 |
+  | Wrong expected host | 2 | 2 |
+  | The same database twice | 2 | 2 |
+  | A missing database | 2 | 2 |
+  | No expected host set | non-zero | non-zero |
+
+- **Reference fingerprints reproduced:**
+  - 179 migrations: `a1707e7e95f601ce…`
+  - 81 migrations: `7653d5c629f0d497…`
+- **Not obtained:** anything on Client #1's real data. Stage B is still **NOT RUN**; every input is MISSING (`docs/release/dba-and-infrastructure-action-register.md` on `docs/release-readiness`).
+
+**Related work outside this branch**, uncommitted on `feature/org-configurability`, **not part of the validated repair**:
+- `identity:restore-role-key`: the engineering route for decision D3 (b).
+- A full-depth hierarchy check in `identity:audit`.
+- A fix for concurrent reporting-line moves inside the employee form (proven on MySQL).
+
+If any of it is released to Client #1, Stage A must be repeated on that commit.
