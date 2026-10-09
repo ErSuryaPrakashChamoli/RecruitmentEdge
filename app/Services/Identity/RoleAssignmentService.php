@@ -10,6 +10,7 @@ use App\Models\TenantInvitation;
 use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
+use Database\Seeders\RolePermissionSeeder;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -238,6 +239,74 @@ class RoleAssignmentService
             StaffAccessService::invalidateDecisions();
         });
     }
+
+    /**
+     * Gives a built-in role back the immutable key it never received because an administrator renamed
+     * it before role keys existed (Client #1 decision D3; migration 2026_09_26_204338 keys roles by
+     * their seeded name). Platform console only — never offered in the panel: the chro key carries
+     * every permission. The caller authorises the platform operator.
+     *
+     * Additive only. The role keeps its name and everything it holds, and receives what it would
+     * have received under its key: CHRO every permission (CHRO holds them all); another built-in key
+     * the Phase 4–8.5 grants, which the migrations made by role name. A permission an administrator
+     * removed before those phases stays removed.
+     *
+     * @return list<string> the permissions added
+     */
+    public function restoreBuiltInRoleKey(Role $role, string $key, string $reason): array
+    {
+        $builtIn = RolePermissionSeeder::defaultRolePermissions();
+
+        if (trim($reason) === '') {
+            throw new DomainException('A reason is required to restore a role key.');
+        }
+
+        if (! array_key_exists($key, $builtIn)) {
+            throw new DomainException("{$key} is not a built-in role key (".implode(', ', array_keys($builtIn)).').');
+        }
+
+        return DB::transaction(function () use ($role, $key, $builtIn, $reason): array {
+            /** @var Role $locked */
+            $locked = Role::query()->forCurrentTenant()->whereKey($role->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->key !== null) {
+                throw new DomainException("This role already has the key {$locked->key}; a role key never changes.");
+            }
+
+            if (Role::query()->forCurrentTenant()->where('key', $key)->lockForUpdate()->exists()) {
+                throw new DomainException("Another role already holds the key {$key}.");
+            }
+
+            $wanted = $key === config('identity.chro_role', 'chro')
+                ? $builtIn[$key]
+                : collect(self::PHASE_GRANTS)->flatMap(fn (array $grants): array => $grants[$key] ?? [])->unique()->values()->all();
+            $missing = Permission::query()->where('guard_name', 'web')->whereIn('name', $wanted)
+                ->whereNotIn('id', $locked->permissions()->pluck('id'))->orderBy('name')->get();
+            $protected = in_array($key, config('identity.protected_roles', []), true);
+
+            $locked->forceFill(['key' => $key, 'is_protected' => $protected])->save();
+
+            if ($missing->isNotEmpty()) {
+                $locked->givePermissionTo($missing);
+            }
+
+            $added = $missing->pluck('name')->values()->all();
+            AuditLog::record($locked, 'role_key_restored', ['key' => null, 'is_protected' => false], ['key' => $key, 'is_protected' => $protected, 'permissions_added' => $added], $reason);
+            Log::warning('identity.role_key_restored', ['role_id' => $locked->id, 'key' => $key, 'permissions_added' => count($added)]);
+            StaffAccessService::invalidateDecisions();
+
+            return $added;
+        });
+    }
+
+    /**
+     * The grants the Phase 4–8.5 permission migrations made to built-in roles by name.
+     */
+    private const array PHASE_GRANTS = [
+        RolePermissionSeeder::PHASE_4_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_5_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_6_ROLE_PERMISSIONS,
+        RolePermissionSeeder::PHASE_7_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_1_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_2_ROLE_PERMISSIONS,
+        RolePermissionSeeder::PHASE_8_3_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_4_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_5_ROLE_PERMISSIONS,
+    ];
 
     /**
      * The roles $actor may grant: every permission of the role held by $actor, and protected

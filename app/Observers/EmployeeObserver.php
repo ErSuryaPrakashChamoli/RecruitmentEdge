@@ -35,7 +35,7 @@ class EmployeeObserver
         }
 
         $cycle = (int) $employee->reports_to_id === $employee->id
-            || DB::table('employee_hierarchy')->where('tenant_id', $employee->tenant_id)->where('ancestor_id', $employee->id)->where('descendant_id', $employee->reports_to_id)->exists();
+            || DB::table('employee_hierarchy')->where('tenant_id', $employee->tenant_id)->where('ancestor_id', $employee->id)->where('descendant_id', $employee->reports_to_id)->sharedLock()->first(['ancestor_id']) !== null;
 
         if ($cycle) {
             throw new DomainException("{$employee->fullName()} cannot report to someone in their own reporting line.");
@@ -66,9 +66,12 @@ class EmployeeObserver
         }
 
         DB::transaction(function () use ($employee): void {
+            // Locking reads (here and in attachToParent): the tree is rebuilt from what is committed,
+            // even when the move runs inside a transaction whose snapshot predates another move.
             $subtree = DB::table('employee_hierarchy')
                 ->where('tenant_id', $employee->tenant_id)
                 ->where('ancestor_id', $employee->id)
+                ->sharedLock()
                 ->get(['descendant_id', 'depth']);
 
             $subtreeIds = $subtree->pluck('descendant_id');
@@ -104,6 +107,7 @@ class EmployeeObserver
         $newAncestors = DB::table('employee_hierarchy')
             ->where('tenant_id', $employee->tenant_id)
             ->where('descendant_id', $employee->reports_to_id)
+            ->sharedLock()
             ->get(['ancestor_id', 'depth']);
 
         $rows = [];

@@ -61,8 +61,10 @@ class RecipientResolver
             $target === 'requisition_manager' => $this->activeOrManager($context->requisition()?->manager ?? $context->requisition()?->hiringManager),
             $target === 'reports_to' => $this->firstActive($this->chainFor($context)),
             str_starts_with($target, 'levels_up:') => $this->firstActive($this->chainFor($context)->slice(max(0, (int) substr($target, 10) - 1))),
+            // role:<key> names the role's immutable key; an administrator may rename the role (and
+            // another role may take the old name) without changing who is reached.
             str_starts_with($target, 'role:') => $this->chainFor($context)
-                ->first(fn (Employee $manager) => $this->isReachable($manager) && $manager->user->hasRole(substr($target, 5))),
+                ->first(fn (Employee $manager) => $this->isReachable($manager) && $manager->user->roles->contains('key', substr($target, 5))),
             default => null,
         };
     }

@@ -54,17 +54,14 @@ class EmployeeForm
                     ->preload(),
                 // Phase 8.4: a plain option list — the page hands the choice to
                 // HierarchyIntegrityService; a relationship field would write it directly.
+                // Organisation configurability §1.4.2: searched on the server over every assignable
+                // manager (the preloaded list used to stop at 500 people).
                 Select::make('reports_to_id')
                     ->label('Reports To')
-                    ->options(fn (?Employee $record): array => self::assignableManagers(Employee::query(), $record)
-                        ->orderBy('first_name')
-                        ->limit(500)
-                        ->get()
-                        ->when($record?->reportsTo !== null, fn ($managers) => $managers->push($record->reportsTo)->unique('id'))
-                        ->mapWithKeys(fn (Employee $manager) => [$manager->id => $manager->fullName().' ('.$manager->employee_code.')'])
-                        ->all())
-                    ->helperText('Current employees in your hierarchy; nobody in this employee\'s own reporting line can be chosen.')
-                    ->searchable(),
+                    ->searchable()
+                    ->getSearchResultsUsing(fn (string $search, ?Employee $record): array => self::searchManagers($search, $record))
+                    ->getOptionLabelUsing(fn (mixed $value): ?string => ($manager = Employee::query()->withTrashed()->find($value)) !== null ? self::managerLabel($manager) : null)
+                    ->helperText('Type a name or employee code. Current employees in your hierarchy; nobody in this employee\'s own reporting line can be chosen.'),
                 DatePicker::make('date_of_joining'),
                 Select::make('status')
                     ->options(self::statusOptions())
@@ -107,6 +104,32 @@ class EmployeeForm
             ->where('employees.status', EmployeeStatus::Active->value)
             ->when($visible !== null, fn (Builder $scoped) => $scoped->whereIn('employees.id', $visible))
             ->when($record !== null, fn (Builder $scoped) => $scoped->whereNotIn('employees.id', app(HierarchyService::class)->descendantIdsOf($record->id)));
+    }
+
+    /**
+     * Assignable managers matching every typed word in the first name, last name or employee code.
+     *
+     * @return array<int, string>
+     */
+    private static function searchManagers(string $search, ?Employee $record): array
+    {
+        $query = self::assignableManagers(Employee::query(), $record);
+
+        foreach (array_filter(preg_split('/\s+/', trim($search)) ?: []) as $word) {
+            $query->where(fn (Builder $matches) => $matches
+                ->where('first_name', 'like', "%{$word}%")
+                ->orWhere('last_name', 'like', "%{$word}%")
+                ->orWhere('employee_code', 'like', "%{$word}%"));
+        }
+
+        return $query->orderBy('first_name')->orderBy('last_name')->limit(50)->get()
+            ->mapWithKeys(fn (Employee $manager): array => [$manager->id => self::managerLabel($manager)])
+            ->all();
+    }
+
+    private static function managerLabel(Employee $manager): string
+    {
+        return $manager->fullName().' ('.$manager->employee_code.')';
     }
 
     /**

@@ -15,12 +15,14 @@ use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\RecruiterAction;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\Automation\AutomationContext;
 use App\Services\Automation\AutomationEngine;
 use App\Services\Automation\RecipientResolver;
 use App\Services\InterviewService;
 use Database\Seeders\RolePermissionSeeder;
+use Spatie\Permission\PermissionRegistrar;
 
 beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
@@ -67,6 +69,23 @@ test('each hierarchy level is resolved through the management chain', function (
         ->and($resolver->resolve('role:assistant_manager', $context)->id)->toBe($this->chain['assistant_manager']->id)
         ->and($resolver->resolve('role:manager', $context)->id)->toBe($this->chain['manager']->id)
         ->and($resolver->resolve('role:vp_hr', $context)->id)->toBe($this->chain['vp_hr']->id)
+        ->and($resolver->resolve('role:chro', $context)->id)->toBe($this->chain['chro']->id);
+});
+
+test('role targets follow the immutable role key, not the editable name: a renamed VP HR still receives and a look-alike role never does', function (): void {
+    // Organisation configurability §4.2.1: renaming the seeded vp_hr role used to break every
+    // role:vp_hr escalation, and a custom role that took the old name received them instead.
+    Role::byKey('vp_hr')->forceFill(['name' => 'HR Director'])->save();
+    $lookAlike = Role::query()->create(['name' => 'vp_hr', 'guard_name' => 'web']);
+    $this->chain['manager']->user->assignRole($lookAlike);
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+    $context = AutomationContext::for($this->application->fresh(), 'candidate.stage_changed');
+    $resolver = app(RecipientResolver::class);
+
+    expect($lookAlike->key)->toBeNull()
+        ->and($resolver->resolve('role:vp_hr', $context)->id)->toBe($this->chain['vp_hr']->id)
+        ->and($resolver->resolve('role:manager', $context)->id)->toBe($this->chain['manager']->id)
         ->and($resolver->resolve('role:chro', $context)->id)->toBe($this->chain['chro']->id);
 });
 
@@ -158,6 +177,34 @@ test('the escalate-now action notifies the target immediately and records it', f
     expect(AutomationExecution::query()->sole()->status)->toBe(AutomationExecutionStatus::Completed)
         ->and(AutomationEscalation::query()->sole()->status)->toBe(EscalationStatus::Sent)
         ->and(notificationsFor($this->chain['vp_hr']))->toBe(1);
+});
+
+test('a run whose actions all failed still schedules its escalation, so a notify that reached nobody never silences the chain', function (): void {
+    // Organisation configurability §4.2.2.
+    lifecycleFixture(fn () => $this->chain['assistant_manager']->update(['status' => EmployeeStatus::Inactive]));
+    AutomationRule::factory()->active()
+        ->withActions([['type' => 'notify', 'recipient' => 'role:assistant_manager', 'priority' => 'medium', 'title' => 'Heads up']])
+        ->create(['escalation' => ['steps' => [['after' => 2, 'unit' => 'hours', 'target' => 'role:manager']], 'stop_conditions' => null]]);
+    escalationInterview($this->application);
+
+    expect(AutomationExecution::query()->sole()->status)->toBe(AutomationExecutionStatus::Failed)
+        ->and(AutomationEscalation::query()->where('step', 1)->sole()->status)->toBe(EscalationStatus::Pending);
+
+    $this->travel(3)->hours();
+    $this->artisan('recruitment:automation:process')->assertSuccessful();
+
+    expect(AutomationEscalation::query()->where('step', 1)->sole()->status)->toBe(EscalationStatus::Sent)
+        ->and(notificationsFor($this->chain['manager']))->toBe(1);
+});
+
+test('an escalate-now action does not stop the rule\'s own escalation steps from being scheduled', function (): void {
+    AutomationRule::factory()->active()
+        ->withActions([['type' => 'escalate', 'target' => 'role:vp_hr', 'priority' => 'critical', 'message' => 'Urgent']])
+        ->create(['escalation' => ['steps' => [['after' => 24, 'unit' => 'hours', 'target' => 'role:chro']], 'stop_conditions' => null]]);
+    escalationInterview($this->application);
+
+    expect(AutomationEscalation::query()->where('step', '>=', 100)->sole()->status)->toBe(EscalationStatus::Sent)
+        ->and(AutomationEscalation::query()->where('step', 1)->sole()->status)->toBe(EscalationStatus::Pending);
 });
 
 test('cancelling an execution stops its pending escalation', function (): void {
