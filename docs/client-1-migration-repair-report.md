@@ -3,7 +3,7 @@
 **Date:** 2026-10-08 · **Stage A validation:** 2026-10-09 (§21) · **For:** release owner, database administrator / infrastructure, engineering
 **Scope:** repair and prove the Client #1 old-release → current-release migration path. Production was not accessed, queried or changed. Nothing was pushed or deployed.
 
-**Final status: STAGE A VALIDATED** — on synthetic data only; **not** ready for production migration (§19)
+**Final status: STAGE A VALIDATED** — on synthetic data only; **not** ready for production migration (§19). **Stage B: PREPARED, NOT RUN** (§22)
 
 ---
 
@@ -451,3 +451,68 @@ These are tenant tasks: run on their own they refuse with `MissingTenantContext`
 - Owner decisions: Tenant #1 owner, access reconciliation, renamed roles, `DB_TIMEZONE`.
 - Audit triggers (S7-12).
 - A browser smoke test of the upgraded copy.
+
+## 22. Stage B readiness (prepared 2026-10-09; NOT RUN)
+
+**What exists:**
+- **The procedure:** `docs/runbooks/client-1-stage-b-rehearsal.md`.
+- **The decisions:** `docs/client-1-stage-b-decision-register.md` (D1–D7, all OPEN).
+- **A read-only check script:** `docs/runbooks/client-1-preservation-check.sh` (`compare`, `counts`, `schema`, `migrations`). It refuses to run unless the server's `@@hostname` equals the expected rehearsal host. It was tested on the Stage A databases:
+  - it reproduces §21.5 line for line;
+  - it exits 3 on a database with different data;
+  - it exits 2 on a wrong host, the same database twice, or a missing database.
+
+No rehearsal has run on Client #1's data. **Every item below is NOT RUN.**
+
+### 22.1 Readiness checklist
+
+| # | Item | Owner of the item | Status |
+|---|---|---|---|
+| 1 | Decisions D1–D7 recorded | Release owner / Client #1 business owner | NOT RUN (all OPEN) |
+| 2 | Isolated rehearsal host, MySQL version recorded, no route to production, no outbound service (runbook §2) | Infrastructure | NOT RUN |
+| 3 | Database backup in the failed state, with checksum and time (IN-01) | DBA | NOT RUN |
+| 4 | Matching storage-volume backup and manifest (IN-02) | DBA / infrastructure | NOT RUN |
+| 5 | Source engine and time zone; source build fingerprint or UNKNOWN (IN-03, IN-04) | DBA / release owner | NOT RUN |
+| 6 | `TENANT_ONE_*`, `DB_TIMEZONE`, `APP_KEY` supplied securely (IN-07, IN-08, IN-10) | Owner / DBA | NOT RUN |
+| 7 | Restores verified identical; storage manifest identical (runbook §3) | DBA | NOT RUN |
+| 8 | Pre-migration diagnostic and fingerprints match the 81-migration references (runbook §4, §9) | DBA, reviewed by engineering | NOT RUN |
+| 9 | `ops:migrate`: exit 0, 98 / 98, duration recorded (runbook §5) | DBA | NOT RUN |
+| 10 | Post-migration 6.1–6.13 pass, including data preservation, the 179 schema reference, CHRO/owner and storage (runbook §6) | DBA, reviewed by engineering | NOT RUN |
+| 11 | Recovery drill passed; recovery point and restore time recorded (runbook §7) | DBA | NOT RUN |
+| 12 | Rehearsal signed (runbook §11, first table) | DBA, engineering, release owner | NOT RUN |
+| 13 | Production continuation approved (runbook §11, second table) | Release owner, Client #1 business owner | NOT DECIDED |
+
+### 22.2 Responsibilities
+
+| Who | Does |
+|---|---|
+| Release owner / Client #1 business owner | Decides D1–D7. Accepts the rehearsal evidence. Separately, approves (or not) production continuation |
+| DBA / infrastructure | Takes and verifies the backups. Builds the isolated host. Supplies secrets securely. Runs runbook §3–§7 and keeps the evidence store |
+| Engineering | Reviews evidence B-01…B-26 against the references. Explains any difference or stops. Re-derives the references if the MySQL version differs. Changes no code without a separately approved workstream |
+
+### 22.3 Stop conditions
+
+Runbook §8, S-01…S-12. In short, stop on any of these:
+- a checksum mismatch;
+- a route to production or an outbound call;
+- an identity mismatch;
+- a schema or migration fingerprint difference without an explanation;
+- a diagnostic deviation (C1.4 ≠ 2);
+- **no protected CHRO role and owner access (hard stop)**;
+- any migration failure;
+- any lost or altered original row;
+- a tenancy or integrity finding;
+- a time-zone offset mismatch;
+- a file lost;
+- an open decision.
+
+### 22.4 Rehearsal versus production approval
+
+A signed rehearsal shows that the repaired release upgrades **a copy** of Client #1's real data correctly and that the backup restores. It does **not** approve the production migration.
+
+Production continuation (§18 step 8) needs its own recorded approval, covering:
+- the release identity (D5);
+- the maintenance window and restore authority (D6);
+- a fresh, verified backup taken at the start of the window.
+
+Client #1 is not production-ready until both sign-offs exist.
