@@ -36,6 +36,10 @@ class OutboundGuard
         return false;
     }
 
+    /**
+     * The same number with or without its country code (one ends with the other), never a short
+     * fragment: both sides need at least 8 digits.
+     */
     public function allowsPhone(string $number): bool
     {
         $digits = preg_replace('/\D+/', '', $number) ?? '';
@@ -43,7 +47,7 @@ class OutboundGuard
         foreach ((array) config('communications.outbound_guard.allow_phones', []) as $allowed) {
             $allowedDigits = preg_replace('/\D+/', '', (string) $allowed) ?? '';
 
-            if ($allowedDigits !== '' && $digits !== '' && (str_ends_with($digits, $allowedDigits) || str_ends_with($allowedDigits, $digits))) {
+            if (strlen($allowedDigits) >= 8 && strlen($digits) >= 8 && (str_ends_with($digits, $allowedDigits) || str_ends_with($allowedDigits, $digits))) {
                 return true;
             }
         }

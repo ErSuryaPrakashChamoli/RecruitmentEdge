@@ -70,6 +70,17 @@ return [
      * when a slug is given, the first tenant with its owner (CHRO). Nothing has a default password —
      * an identity that already exists keeps its own. Remove the passwords from .env after the run.
      */
+    /*
+     * Programme PB-024: the internal demo / QA tenant (`db:seed --class=DemoTenantSeeder`), never in
+     * production. Synthetic people at DEMO_EMAIL_DOMAIN (reserved, undeliverable by default), all
+     * signing in with DEMO_PASSWORD (required; staff password policy). Keep the outbound guard on.
+     */
+    'demo' => [
+        'slug' => env('DEMO_TENANT_SLUG', 'demo'),
+        'password' => env('DEMO_PASSWORD'),
+        'email_domain' => env('DEMO_EMAIL_DOMAIN', 'demo.invalid'),
+    ],
+
     'bootstrap' => [
         'administrator' => [
             'name' => env('PLATFORM_ADMIN_NAME', 'Platform Administrator'),

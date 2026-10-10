@@ -58,7 +58,11 @@ test('a candidate SMS to a number not on the allow-list is blocked with the reas
     $allowed = CandidateCommunication::factory()->create(['channel' => CommunicationChannel::Sms, 'recipient' => '+919876543210']);
     $email = CandidateCommunication::factory()->create(['channel' => CommunicationChannel::Email, 'recipient' => 'priya@example.com']);
 
+    // A fragment of an allowed number is not that number.
+    $fragment = CandidateCommunication::factory()->create(['channel' => CommunicationChannel::Sms, 'recipient' => '43210']);
+
     expect($guard->suppressionReason($blocked))->toContain('Outbound guard')
+        ->and($guard->suppressionReason($fragment))->toContain('Outbound guard')
         ->and((string) $guard->suppressionReason($allowed))->not->toContain('Outbound guard')
         ->and($guard->suppressionReason($email))->toContain('Outbound guard');
 
