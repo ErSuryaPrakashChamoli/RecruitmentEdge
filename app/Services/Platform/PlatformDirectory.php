@@ -41,6 +41,7 @@ use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Billing\Money;
+use App\Services\Billing\PriceCatalogService;
 use App\Services\Entitlements\EntitlementService;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
@@ -464,9 +465,17 @@ class PlatformDirectory
             ->select('plan_versions.*')
             ->addSelect([
                 'tenants_count' => DB::table('tenant_plan_assignments')->selectRaw('count(distinct tenant_plan_assignments.tenant_id)')->whereColumn('tenant_plan_assignments.plan_version_id', 'plan_versions.id')->where('tenant_plan_assignments.is_current', true),
-                'current_prices' => DB::table('billing_prices')->selectRaw('count(*)')->whereColumn('billing_prices.plan_version_id', 'plan_versions.id')->where('billing_prices.is_current', true),
+                'retired_prices' => DB::table('billing_prices')->selectRaw('count(*)')->whereColumn('billing_prices.plan_version_id', 'plan_versions.id')->whereNull('billing_prices.is_current'),
             ])
-            ->with(['plan:id,code,name,description,status', 'entitlements']);
+            ->with(['plan:id,code,name,description,status', 'entitlements', 'currentPrices']);
+    }
+
+    /**
+     * Why a version cannot take a new catalog price, or null — the pricing service's own rule.
+     */
+    public function pricingIneligibility(PlanVersion $version): ?string
+    {
+        return app(PriceCatalogService::class)->ineligibility($version);
     }
 
     /**

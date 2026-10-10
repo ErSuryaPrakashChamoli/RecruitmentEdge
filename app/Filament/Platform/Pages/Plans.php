@@ -56,7 +56,13 @@ use UnitEnum;
  *
  * Prices (Set price, through TenantCommercialService → PriceCatalogService, or billing:price): what
  * new subscriptions to an offered version pay. A new amount retires the current price; nothing edits
- * a price, and subscriptions keep the one they started on. Platform administrators only.
+ * a price, and subscriptions keep the one they started on. Platform administrators only. Whether a
+ * version can be priced is PriceCatalogService::ineligibility: the action is shown to every catalog
+ * manager and disabled with that reason; the Prices column lists current prices by currency and
+ * interval, or says why there are none — never a bare count.
+ *
+ * Delete plan (TenantCommercialService → PlanCatalogService::delete): only a plan nothing ever used
+ * (PlanUsage); otherwise disabled with the reasons, and retirement remains the way out.
  */
 class Plans extends Page implements HasTable
 {
@@ -139,6 +145,50 @@ class Plans extends Page implements HasTable
         ]);
     }
 
+    /**
+     * This request's answers per version and per plan (the table asks several times per row).
+     *
+     * @var array<string, mixed>
+     */
+    private array $catalogAnswers = [];
+
+    private function pricingIneligibility(PlanVersion $record): ?string
+    {
+        $key = "price:{$record->getKey()}";
+
+        return array_key_exists($key, $this->catalogAnswers) ? $this->catalogAnswers[$key] : $this->catalogAnswers[$key] = app(PlatformDirectory::class)->pricingIneligibility($record);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function deletionBlockers(PlanVersion $record): array
+    {
+        return $this->catalogAnswers["delete:{$record->plan_id}"] ??= $record->plan === null ? ['the plan no longer exists'] : app(TenantCommercialService::class)->planDeletionBlockers($record->plan);
+    }
+
+    /**
+     * The version's current prices ("INR 4,999.00 / Monthly"), or one line saying why there is none.
+     *
+     * @return list<string>
+     */
+    private function pricingSummary(PlanVersion $record): array
+    {
+        $why = $this->pricingIneligibility($record);
+        $current = $record->currentPrices->sortBy(fn (BillingPrice $price): string => $price->currency.$price->interval->value)
+            ->map(fn (BillingPrice $price): string => "{$price->money()->format()} / {$price->interval->label()}".($why === null ? '' : ' · not sold'))
+            ->values()->all();
+        $history = (int) $record->getAttribute('retired_prices') > 0 ? " · {$record->getAttribute('retired_prices')} retired" : '';
+
+        return match (true) {
+            $why === null && $current === [] => ["No price — set one{$history}"],
+            $why === null => $current,
+            $record->status !== PlanVersionStatus::Published => [...$current, "Version retired — no new prices{$history}"],
+            $record->plan?->status === PlanStatus::Internal => [...$current, 'Priced per customer (agreement)'],
+            default => [...$current, "Plan retired — no new prices{$history}"],
+        };
+    }
+
     public function table(Table $table): Table
     {
         $directory = app(PlatformDirectory::class);
@@ -160,12 +210,20 @@ class Plans extends Page implements HasTable
                         PlanStatus::Retired => 'danger',
                     }),
                 TextColumn::make('version')->formatStateUsing(fn (int $state): string => "v{$state}"),
-                TextColumn::make('status')->label('Version')->badge()
+                TextColumn::make('status')->label('Version status')->badge()
                     ->formatStateUsing(fn (PlanVersionStatus $state): string => ucfirst($state->value))
                     ->color(fn (PlanVersionStatus $state): string => $state === PlanVersionStatus::Published ? 'success' : 'gray'),
-                TextColumn::make('published_at')->label('Published')->date()->placeholder('—'),
-                TextColumn::make('tenants_count')->label('Tenants on it')->numeric(),
-                TextColumn::make('current_prices')->label('Current prices')->numeric(),
+                // What new subscriptions to this version pay, by currency and interval — or why
+                // nothing (never a misleading zero).
+                TextColumn::make('pricing')->label('Prices (new subscriptions)')->badge()->wrap()
+                    ->state(fn (PlanVersion $record): array => $this->pricingSummary($record))
+                    ->color(fn (string $state): string => match (true) {
+                        str_starts_with($state, 'No price') => 'warning',
+                        str_ends_with($state, 'not sold') || ! str_contains($state, ' / ') => 'gray',
+                        default => 'success',
+                    }),
+                TextColumn::make('published_at')->label('Published')->date()->placeholder('—')->visibleFrom('lg'),
+                TextColumn::make('tenants_count')->label('Tenants on it')->numeric()->visibleFrom('md'),
             ])
             ->filters([
                 SelectFilter::make('plan_status')->label('Offered')
@@ -232,7 +290,11 @@ class Plans extends Page implements HasTable
                     Action::make('setPrice')
                         ->label('Set price')
                         ->icon('heroicon-o-banknotes')
-                        ->visible(fn (PlanVersion $record): bool => $this->permits(PlatformCapability::CommercialManage) && $record->status === PlanVersionStatus::Published && $record->plan?->status === PlanStatus::Active)
+                        // Offered to every catalog manager on every version; the pricing service's own
+                        // rule disables it, and says why (internal, retired) — never silently hidden.
+                        ->visible(fn (): bool => $this->permits(PlatformCapability::CommercialManage))
+                        ->disabled(fn (PlanVersion $record): bool => $this->pricingIneligibility($record) !== null)
+                        ->tooltip(fn (PlanVersion $record): ?string => $this->pricingIneligibility($record))
                         ->modalHeading(fn (PlanVersion $record): string => "Set the price of {$record->label()}")
                         ->modalDescription('WHAT: what new subscriptions to this version pay, in one currency and interval. EXISTING SUBSCRIPTIONS: keep the price they started on; issued invoices never change. REVERSIBLE: set another amount — the current price is retired and kept in its history, never edited.')
                         ->fillForm(['currency' => Money::currencies()[0] ?? null, 'interval' => BillingInterval::Month->value])
@@ -285,6 +347,23 @@ class Plans extends Page implements HasTable
                             self::availabilityField(withRetired: true),
                         ])
                         ->action(fn (array $data, PlanVersion $record) => self::perform(fn (User $operator) => app(TenantCommercialService::class)->updatePlan((string) $record->plan?->code, (string) $data['name'], $data['description'] ?? null, PlanStatus::from((string) $data['status']), $operator), 'Plan saved'))
+                        ->after(fn () => $this->forgetComparison()),
+                    Action::make('deletePlan')
+                        ->label('Delete plan')
+                        ->icon('heroicon-o-trash')
+                        ->color('danger')
+                        ->visible(fn (): bool => $this->permits(PlatformCapability::CommercialManage))
+                        ->disabled(fn (PlanVersion $record): bool => $this->deletionBlockers($record) !== [])
+                        ->tooltip(fn (PlanVersion $record): ?string => $this->deletionBlockers($record) === [] ? null : 'Cannot be deleted: '.implode('; ', $this->deletionBlockers($record)).'. Retire it instead.')
+                        ->requiresConfirmation()
+                        ->modalHeading(fn (PlanVersion $record): string => "Delete {$record->plan?->name} ({$record->plan?->code})")
+                        ->modalDescription('PERMANENT: the plan, every version of it and what they grant are removed. Possible only because no tenant, price, subscription, invoice or agreement has ever used it; the platform audit keeps a record of what was deleted. Anything ever used is retired instead.')
+                        ->schema(fn (PlanVersion $record): array => [
+                            TextInput::make('confirmation')->label("Type the plan's code ({$record->plan?->code}) to confirm")->required(),
+                            Textarea::make('reason')->required()->maxLength(255),
+                        ])
+                        ->modalSubmitActionLabel('Delete permanently')
+                        ->action(fn (array $data, PlanVersion $record) => self::perform(fn (User $operator) => app(TenantCommercialService::class)->deletePlan((string) $record->plan?->code, (string) $data['confirmation'], (string) $data['reason'], $operator), 'Plan deleted'))
                         ->after(fn () => $this->forgetComparison()),
                     Action::make('retireVersion')
                         ->label('Retire version')

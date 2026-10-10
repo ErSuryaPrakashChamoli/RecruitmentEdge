@@ -13,6 +13,7 @@ use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\BillingSubscription;
+use App\Models\Plan;
 use App\Models\PlanVersion;
 use App\Models\Tenant;
 use App\Models\User;
@@ -26,6 +27,7 @@ use App\Services\Platform\Commercial\EntitlementOverrideService;
 use App\Services\Platform\Commercial\PlanAssignmentService;
 use App\Services\Platform\Commercial\PlanCatalog;
 use App\Services\Platform\Commercial\PlanCatalogService;
+use App\Services\Platform\Commercial\PlanUsage;
 use App\Services\Platform\Commercial\ProvisioningRequest;
 use App\Services\Platform\Commercial\TenantProvisioningService;
 use App\Services\Tenancy\TenantContext;
@@ -160,6 +162,32 @@ class TenantCommercialService
         $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
 
         AuditLog::asPlatformOperator($operator, fn () => $this->catalog->update($code, $name, $description, $status, $operator));
+    }
+
+    /**
+     * Why a plan cannot be deleted (empty: it can) — the deletion's own checks, read without locks,
+     * for the catalog page. PlanCatalogService::delete checks again, under its locks.
+     *
+     * @return list<string>
+     */
+    public function planDeletionBlockers(Plan $plan): array
+    {
+        return PlanUsage::blockers($plan);
+    }
+
+    /**
+     * Deletes a plan nothing has ever used (PlanCatalogService::delete decides). The operator types
+     * the plan's code to confirm.
+     */
+    public function deletePlan(string $code, string $confirmation, string $reason, User $operator): void
+    {
+        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+
+        if (trim($confirmation) !== $code) {
+            throw new DomainException("Type the plan's code ({$code}) to confirm the deletion.");
+        }
+
+        AuditLog::asPlatformOperator($operator, fn () => $this->catalog->delete($code, $reason, $operator));
     }
 
     public function retirePlanVersion(int $versionId, User $operator): void

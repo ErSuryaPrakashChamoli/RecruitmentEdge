@@ -8,10 +8,12 @@ use App\Enums\PlanVersionStatus;
 use App\Enums\PlatformCapability;
 use App\Models\AuditLog;
 use App\Models\Plan;
+use App\Models\PlanEntitlement;
 use App\Models\PlanVersion;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use DomainException;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -164,6 +166,62 @@ class PlanCatalogService
 
             return $plan;
         }));
+    }
+
+    /**
+     * Deletes a plan nothing has ever used (PlanUsage), with its versions and what they grant — the
+     * one way a plan leaves the catalog for good; anything ever used is retired instead. Decided
+     * inside one transaction: the plan and its versions are locked, the usage is read again with
+     * locking reads, and the RESTRICT foreign keys on every plan_version_id refuse a reference that
+     * appears at the same moment (the transaction then rolls back and nothing is deleted). The
+     * platform audit keeps what was deleted: code, name, availability and each version's grants.
+     *
+     * Published versions and their entitlements refuse a model delete (they are immutable while
+     * anything may use them); here, with no use possible, they are removed by query.
+     */
+    public function delete(string $code, string $reason, ?User $operator = null): void
+    {
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw new DomainException('A reason is required to delete a plan.');
+        }
+
+        try {
+            TenantContext::current()->runWithoutTenant(fn () => DB::transaction(function () use ($code, $reason, $operator): void {
+                $plan = Plan::query()->where('code', $code)->lockForUpdate()->first() ?? throw new DomainException("There is no plan \"{$code}\".");
+                $versions = PlanVersion::query()->where('plan_id', $plan->id)->orderBy('version')->with('entitlements')->lockForUpdate()->get();
+                $blockers = PlanUsage::blockers($plan, lock: true);
+
+                if ($blockers !== []) {
+                    throw new DomainException("{$plan->name} cannot be deleted: ".implode('; ', $blockers).'. Retire it instead (Edit plan → Retired, or Retire version): everything that used it stays as it is.');
+                }
+
+                AuditLog::record($plan, 'plan_deleted', [
+                    'plan' => $plan->code,
+                    'name' => $plan->name,
+                    'description' => $plan->description,
+                    'status' => $plan->status->value,
+                    'versions' => $versions->mapWithKeys(fn (PlanVersion $version): array => ["v{$version->version}" => [
+                        'status' => $version->status->value,
+                        'entitlements' => $version->entitlements->mapWithKeys(fn (PlanEntitlement $row): array => [$row->key => ['enabled' => (bool) $row->enabled, 'limit_value' => $row->limit_value, 'is_unlimited' => (bool) $row->is_unlimited]])->all(),
+                    ]])->all(),
+                ], ['by_user_id' => $operator?->getKey()], $reason);
+
+                PlanEntitlement::query()->whereIn('plan_version_id', $versions->modelKeys())->delete();
+                PlanVersion::query()->whereKey($versions->modelKeys())->delete();
+                Plan::query()->whereKey($plan->id)->delete();
+                Log::notice('platform.plan_deleted', ['plan' => $plan->code, 'versions' => $versions->count()]);
+            }));
+        } catch (QueryException $e) {
+            // A foreign key refused: something started using the plan while it was being deleted.
+            if ((string) $e->getCode() === '23000' || str_contains($e->getMessage(), 'FOREIGN KEY')) {
+                throw new DomainException("The plan \"{$code}\" was used by something else while it was being deleted: nothing was deleted. Retire it instead.", previous: $e);
+            }
+
+            throw $e;
+        }
     }
 
     /**

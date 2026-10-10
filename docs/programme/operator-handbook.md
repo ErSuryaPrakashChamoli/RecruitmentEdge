@@ -83,7 +83,20 @@ Invoices are due after the agreement's payment terms (or on issue). **Tax is not
 
 **Create or change plans:**
 1. Commercial → Plan catalog: *Create plan* or *Publish new version*. Published versions never change; customers stay on their version until moved.
-2. *Set price* per currency and interval.
+2. *Set price* per currency and interval. The **Prices** column shows what new subscriptions pay in each currency and interval:
+   - *No price — set one*: the version is on sale but has no price yet. Nothing is priced automatically.
+   - *Priced per customer (agreement)*: the plan is **internal**. Internal plans have no list price; each customer's price is in their agreement. To give the plan a list price, *Edit plan* → Offered.
+   - *Version retired* / *Plan retired*: no new prices.
+
+   When *Set price* is greyed out, hover over it for the reason. A new price never changes what existing customers pay or any issued invoice.
+
+**Delete a plan:** only a plan **nothing has ever used** can be deleted:
+- never priced;
+- never assigned to a tenant;
+- never subscribed, invoiced or named in an agreement;
+- not part of the built-in catalog.
+
+Plan catalog → ⋮ → *Delete plan*; type the plan's code and a reason. It is permanent; the platform audit keeps a record of what was deleted. When *Delete plan* is greyed out, hover over it for the reasons, and retire the plan instead (*Edit plan* → Retired, or *Retire version*).
 
 **Suspend, reactivate or cancel a customer:** Tenant → Lifecycle. Cancelling is final. Deleting data needs a request and a second person's approval, then 30 days.
 

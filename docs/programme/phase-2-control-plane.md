@@ -91,6 +91,18 @@ A platform role never opens a tenant and never shows candidate data. A tenant's 
    - no proration.
 10. Trials can be extended. Scheduled cancellation runs at period end. A suspension caused by billing lifts on payment; a manual suspension never lifts automatically.
 
+**Catalog pricing rules** (`PriceCatalogService::ineligibility`, shared by the service and the page):
+- A catalog price can be published for a **published version of an offered plan**, in any configured currency (`billing.currencies`, with its own decimals) and interval (month, year).
+- Internal plans are priced per customer, through an agreement.
+- Retired versions and retired plans take no new price.
+- Republishing the amount in force is a no-op. Publishing a new amount retires the old price (kept, with its end date).
+- Existing subscriptions and issued invoices keep their snapshot.
+- Zero is a free plan; a negative amount or extra decimals are refused.
+
+**Plan deletion** (`PlanCatalogService::delete`, reasons from `PlanUsage`):
+- **Deletable:** a plan never priced, never assigned to a tenant (now or before), never subscribed, invoiced or named in an agreement, not named by a tenant still being provisioned, and not in the code catalog.
+- **Procedure:** checked again inside the transaction with locking reads. The RESTRICT foreign keys refuse a concurrent reference, so the deletion rolls back whole. The audit keeps the plan's snapshot. Owners and administrators only; the code is typed to confirm.
+
 **Tenant lifecycle:** provisioning → trial or active → past due → suspended → cancelled → deletion pending → deleted.
 - Only Trial, Active and Past due are usable.
 - Deletion needs a second operator and a 30-day grace period.

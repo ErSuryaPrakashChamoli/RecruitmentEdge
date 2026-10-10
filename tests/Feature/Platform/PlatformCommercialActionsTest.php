@@ -328,7 +328,8 @@ test('a price needs an amount in the currency\'s decimals, and only a published 
 
     app(TenantCommercialService::class)->updatePlan('growth', 'Growth', null, PlanStatus::Internal, $this->platform->administrator);
 
-    Livewire::test(Plans::class)->assertActionHidden(TestAction::make('setPrice')->table($growth->fresh()));
+    // Never silently hidden: shown, disabled, with the pricing service's reason (plan-catalog fix).
+    Livewire::test(Plans::class)->assertActionVisible(TestAction::make('setPrice')->table($growth->fresh()))->assertActionDisabled(TestAction::make('setPrice')->table($growth->fresh()));
 
     expect(fn () => app(TenantCommercialService::class)->publishPrice($growth->fresh(), '5499.00', 'INR', BillingInterval::Month->value, $this->platform->administrator))->toThrow(DomainException::class, 'not offered')
         ->and(BillingPrice::query()->orderBy('id')->get(['id', 'amount_minor', 'is_current'])->toArray())->toBe($prices);
