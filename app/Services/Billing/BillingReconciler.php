@@ -4,7 +4,6 @@ namespace App\Services\Billing;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentStatus;
-use App\Enums\PlatformCapability;
 use App\Models\AuditLog;
 use App\Models\BillingCustomer;
 use App\Models\BillingInvoice;
@@ -38,7 +37,7 @@ class BillingReconciler
      */
     public function reconcile(bool $apply = false, ?User $operator = null): array
     {
-        PlatformOperatorGate::assert($operator, PlatformCapability::BillingManage);
+        PlatformOperatorGate::assertBilling($operator);
         $report = ['match' => 0, 'mismatch' => 0, 'unresolved' => 0, 'applied' => 0, 'findings' => []];
 
         $this->checkInvoices($report);

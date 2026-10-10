@@ -4,7 +4,6 @@ namespace App\Services\Billing;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentStatus;
-use App\Enums\PlatformCapability;
 use App\Models\AuditLog;
 use App\Models\BillingInvoice;
 use App\Models\BillingSubscription;
@@ -82,7 +81,7 @@ class InvoiceService
      */
     public function void(BillingInvoice $invoice, string $reason, ?User $operator = null): BillingInvoice
     {
-        PlatformOperatorGate::assert($operator, PlatformCapability::BillingManage);
+        PlatformOperatorGate::assertBilling($operator);
         $reason = trim($reason);
 
         if ($reason === '') {

@@ -37,8 +37,41 @@ final class PlatformOperatorGate
         }
 
         if (! app(PlatformAuthorization::class)->can($operator, $capability)) {
-            throw new DomainException("This needs the platform capability {$capability->value}.");
+            throw new DomainException("This needs a platform administrator, or a platform operator with the capability {$capability->value}.");
         }
+    }
+
+    /**
+     * The plan catalog, prices and subscriptions (platform.commercial.manage). Billing services ask
+     * by intention, so the tenant plane never names a platform capability (IdentityPlaneArchitectureTest).
+     */
+    public static function assertCommercial(?User $operator): void
+    {
+        self::assert($operator, PlatformCapability::CommercialManage);
+    }
+
+    /**
+     * Money on existing invoices: payments, refunds, voids, reconciliation (platform.billing.manage).
+     */
+    public static function assertBilling(?User $operator): void
+    {
+        self::assert($operator, PlatformCapability::BillingManage);
+    }
+
+    /**
+     * Proposing or withdrawing a commercial agreement (platform.agreements.propose).
+     */
+    public static function assertProposal(?User $operator): void
+    {
+        self::assert($operator, PlatformCapability::AgreementsPropose);
+    }
+
+    /**
+     * Approving or rejecting a commercial agreement (platform.agreements.approve).
+     */
+    public static function assertApproval(?User $operator): void
+    {
+        self::assert($operator, PlatformCapability::AgreementsApprove);
     }
 
     /**

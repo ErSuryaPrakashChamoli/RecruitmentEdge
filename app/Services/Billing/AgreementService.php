@@ -7,7 +7,6 @@ use App\Enums\AgreementStatus;
 use App\Enums\BillingInterval;
 use App\Enums\PlanStatus;
 use App\Enums\PlanVersionStatus;
-use App\Enums\PlatformCapability;
 use App\Enums\SubscriptionStatus;
 use App\Enums\TenantStatus;
 use App\Models\AuditLog;
@@ -52,7 +51,7 @@ class AgreementService
      */
     public function propose(Tenant $tenant, PlanVersion $version, array $terms, string $reason, ?User $operator = null): BillingAgreement
     {
-        PlatformOperatorGate::assert($operator, PlatformCapability::AgreementsPropose);
+        PlatformOperatorGate::assertProposal($operator);
         $reason = self::reason($reason);
         $values = $this->validated($version, $terms);
 
@@ -90,7 +89,7 @@ class AgreementService
      */
     public function approve(BillingAgreement $agreement, string $reason, ?User $approver = null): BillingAgreement
     {
-        PlatformOperatorGate::assert($approver, PlatformCapability::AgreementsApprove);
+        PlatformOperatorGate::assertApproval($approver);
         $reason = self::reason($reason);
 
         return $this->decide($agreement, function (BillingAgreement $locked, Tenant $tenant) use ($reason, $approver): BillingAgreement {
@@ -112,7 +111,7 @@ class AgreementService
 
     public function reject(BillingAgreement $agreement, string $reason, ?User $approver = null): BillingAgreement
     {
-        PlatformOperatorGate::assert($approver, PlatformCapability::AgreementsApprove);
+        PlatformOperatorGate::assertApproval($approver);
         $reason = self::reason($reason);
 
         return $this->decide($agreement, function (BillingAgreement $locked) use ($reason, $approver): BillingAgreement {
@@ -132,7 +131,7 @@ class AgreementService
      */
     public function withdraw(BillingAgreement $agreement, string $reason, ?User $operator = null): BillingAgreement
     {
-        PlatformOperatorGate::assert($operator, PlatformCapability::AgreementsPropose);
+        PlatformOperatorGate::assertProposal($operator);
         $reason = self::reason($reason);
 
         return $this->decide($agreement, function (BillingAgreement $locked) use ($reason, $operator): BillingAgreement {
