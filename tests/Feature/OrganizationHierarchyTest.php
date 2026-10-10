@@ -100,3 +100,18 @@ test('hierarchy drill-down links pass filters under the filters query key the li
         ->and($queryOf($page->vacanciesUrl(7))['filters']['manager']['value'])->toBe('7')
         ->and($queryOf($page->performanceUrl(7))['filters']['employee']['value'])->toBe('7');
 });
+
+test('the org chart header describes this organisation, not an assumed CHRO → Recruiter chain', function (): void {
+    $root = Employee::factory()->create(['first_name' => 'Head', 'last_name' => 'Office', 'reports_to_id' => null]);
+    Employee::factory()->reportingTo($root)->create();
+    Employee::factory()->create(['reports_to_id' => null]);
+
+    $user = User::factory()->create();
+    $user->assignRole('chro');
+
+    actingAs($user)
+        ->get('/admin/acme/organization-hierarchy')
+        ->assertSuccessful()
+        ->assertSee('3 people in 2 reporting lines, up to 2 levels deep')
+        ->assertDontSee('CHRO → VP HR → Manager → Assistant Manager → Recruiter');
+});

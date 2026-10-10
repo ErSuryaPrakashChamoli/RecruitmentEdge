@@ -44,9 +44,56 @@ class OrganizationHierarchy extends Page
     }
 
     /**
+     * @var array<int, array{employee: Employee, team_size: int, children: array<int, array<string, mixed>>}>|null
+     */
+    private ?array $trees = null;
+
+    /**
      * @return array<int, array{employee: Employee, team_size: int, children: array<int, array<string, mixed>>}>
      */
     public function getTrees(): array
+    {
+        return $this->trees ??= $this->buildTrees();
+    }
+
+    /**
+     * The header, from the organisation shown — never an assumed chain of role titles, since each
+     * customer names and layers its roles differently.
+     */
+    public function getSummary(): string
+    {
+        $trees = $this->getTrees();
+
+        if ($trees === []) {
+            return 'No reporting lines to show.';
+        }
+
+        $people = array_sum(array_map(fn (array $tree): int => $this->countPeople($tree), $trees));
+        $levels = max(array_map(fn (array $tree): int => $this->countLevels($tree), $trees));
+
+        return $people.' '.str('person')->plural($people).' in '.count($trees).' reporting '.str('line')->plural(count($trees)).', up to '.$levels.' '.str('level')->plural($levels).' deep';
+    }
+
+    /**
+     * @param  array{children: array<int, array<string, mixed>>}  $node
+     */
+    private function countPeople(array $node): int
+    {
+        return 1 + array_sum(array_map(fn (array $child): int => $this->countPeople($child), $node['children']));
+    }
+
+    /**
+     * @param  array{children: array<int, array<string, mixed>>}  $node
+     */
+    private function countLevels(array $node): int
+    {
+        return 1 + ($node['children'] === [] ? 0 : max(array_map(fn (array $child): int => $this->countLevels($child), $node['children'])));
+    }
+
+    /**
+     * @return array<int, array{employee: Employee, team_size: int, children: array<int, array<string, mixed>>}>
+     */
+    private function buildTrees(): array
     {
         /** @var User $user */
         $user = Filament::auth()->user();

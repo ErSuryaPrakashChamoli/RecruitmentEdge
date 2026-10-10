@@ -40,6 +40,7 @@ class IdentityAuditor
         private readonly EmployeeLifecycleService $lifecycle,
         private readonly AuthorityGuard $authority,
         private readonly MfaService $mfa,
+        private readonly HierarchyClosure $closure,
     ) {}
 
     /**
@@ -126,6 +127,27 @@ class IdentityAuditor
             ->whereNotExists(fn ($query) => $query->from('employees')->whereColumn('employees.id', 'employee_hierarchy.descendant_id')->whereColumn('employees.reports_to_id', 'employee_hierarchy.ancestor_id'))
             ->limit($limit)->pluck('descendant_id')
             ->each(fn (int $id) => $this->add(self::ERROR, 'stale_closure_link', "EMP-{$id}", 'The hierarchy table keeps a direct link that the reporting line no longer has.'));
+
+        // The whole closure — self links and every depth — against the reporting lines (the direct
+        // checks above cannot see a missing or wrong deeper link).
+        $difference = $this->closure->compare(TenantContext::current()->requireId());
+
+        if ($difference['loop_at'] !== null) {
+            $this->add(self::ERROR, 'hierarchy_loop', "EMP-{$difference['loop_at']}", 'This reporting line loops back on itself, so the hierarchy cannot be checked or repaired. Fix the reporting line first.');
+
+            return;
+        }
+
+        $sample = fn (array $links): string => collect($links)->map(fn (string $link): string => 'EMP-'.explode(':', $link)[1])->unique()->take(5)->implode(', ');
+        $repair = ' Repair: php artisan db:seed --class=ProductionBaselineSeeder --force (adds the missing links and removes the wrong ones only).';
+
+        if ($difference['missing'] !== []) {
+            $this->add(self::ERROR, 'closure_missing_links', '—', count($difference['missing']).' hierarchy link(s) the reporting lines require are missing (for example under '.$sample(array_keys($difference['missing'])).').'.$repair);
+        }
+
+        if ($difference['wrong'] !== []) {
+            $this->add(self::ERROR, 'closure_wrong_links', '—', count($difference['wrong']).' hierarchy link(s) disagree with the reporting lines (for example under '.$sample($difference['wrong']).').'.$repair);
+        }
     }
 
     private function staleAiActions(int $limit): void
