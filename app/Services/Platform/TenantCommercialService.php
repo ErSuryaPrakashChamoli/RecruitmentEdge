@@ -4,6 +4,7 @@ namespace App\Services\Platform;
 
 use App\Enums\BillingInterval;
 use App\Enums\Entitlement;
+use App\Enums\PlanStatus;
 use App\Enums\PlatformCapability;
 use App\Enums\SubscriptionSource;
 use App\Models\AuditLog;
@@ -11,15 +12,18 @@ use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\BillingSubscription;
+use App\Models\PlanVersion;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\Money;
 use App\Services\Billing\PaymentService;
+use App\Services\Billing\PriceCatalogService;
 use App\Services\Billing\SubscriptionService;
 use App\Services\Platform\Commercial\EntitlementOverrideService;
 use App\Services\Platform\Commercial\PlanAssignmentService;
 use App\Services\Platform\Commercial\PlanCatalog;
+use App\Services\Platform\Commercial\PlanCatalogService;
 use App\Services\Platform\Commercial\ProvisioningRequest;
 use App\Services\Platform\Commercial\TenantProvisioningService;
 use App\Services\Tenancy\TenantContext;
@@ -43,14 +47,21 @@ class TenantCommercialService
      */
     public const string UNLIMITED = PlanCatalog::UNLIMITED;
 
+    /**
+     * The largest number a limit can hold.
+     */
+    public const int MAX_LIMIT = PlanCatalog::MAX_LIMIT;
+
     public function __construct(
         private readonly PlatformAuthorization $authorization,
         private readonly TenantProvisioningService $provisioning,
         private readonly PlanAssignmentService $plans,
         private readonly EntitlementOverrideService $overrides,
+        private readonly PlanCatalogService $catalog,
         private readonly SubscriptionService $subscriptions,
         private readonly PaymentService $payments,
         private readonly InvoiceService $invoices,
+        private readonly PriceCatalogService $prices,
     ) {}
 
     /**
@@ -92,13 +103,80 @@ class TenantCommercialService
     }
 
     /**
-     * Moves the tenant to the latest published version of an offered plan (tenants:plan).
+     * Moves the tenant to the latest published version of a plan (tenants:plan) — an offered plan,
+     * or an internal one when the operator chose it as such (tenants:plan --internal).
      */
-    public function assignPlan(Tenant $tenant, string $planCode, string $reason, User $operator): void
+    public function assignPlan(Tenant $tenant, string $planCode, string $reason, User $operator, bool $allowInternal = false): void
     {
         $this->authorization->authorize($operator, PlatformCapability::TenantsManage);
 
-        AuditLog::asPlatformOperator($operator, fn () => $this->plans->assign($tenant, $this->plans->latestVersion($planCode), 'platform', $reason, $operator));
+        AuditLog::asPlatformOperator($operator, fn () => $this->plans->assign($tenant, $this->plans->latestVersion($planCode), 'platform', $reason, $operator, allowInternal: $allowInternal));
+    }
+
+    /**
+     * Sets every entitlement of the tenant at once: a value equal to the plan's follows the plan, any
+     * other value becomes an override (EntitlementOverrideService::apply).
+     *
+     * @param  array<string, bool|int|string>  $values  registry key => true/false for a feature; an integer or self::UNLIMITED for a limit
+     * @return array{set: list<Entitlement>, removed: list<Entitlement>}
+     */
+    public function customiseEntitlements(Tenant $tenant, array $values, string $reason, ?CarbonInterface $endsAt, User $operator): array
+    {
+        $this->authorization->authorize($operator, PlatformCapability::TenantsManage);
+
+        return AuditLog::asPlatformOperator($operator, fn (): array => $this->overrides->apply($tenant, $values, $reason, $endsAt, $operator));
+    }
+
+    /**
+     * Creates a plan with its v1 (Plan catalog → Create plan).
+     *
+     * @param  array<string, bool|int|string>  $values  registry key => true/false for a feature; an integer or self::UNLIMITED for a limit
+     */
+    public function createPlan(string $code, string $name, ?string $description, PlanStatus $status, array $values, ?string $notes, User $operator): PlanVersion
+    {
+        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+
+        return AuditLog::asPlatformOperator($operator, fn (): PlanVersion => $this->catalog->create($code, $name, $description, $status, $values, $notes, $operator));
+    }
+
+    /**
+     * Publishes a plan's next version (Plan catalog → Publish new version). Nobody moves to it.
+     *
+     * @param  array<string, bool|int|string>  $values  registry key => true/false for a feature; an integer or self::UNLIMITED for a limit
+     */
+    public function publishPlanVersion(string $code, array $values, ?string $notes, User $operator): PlanVersion
+    {
+        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+
+        return AuditLog::asPlatformOperator($operator, fn (): PlanVersion => $this->catalog->publish($code, $values, $notes, $operator));
+    }
+
+    public function updatePlan(string $code, string $name, ?string $description, PlanStatus $status, User $operator): void
+    {
+        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+
+        AuditLog::asPlatformOperator($operator, fn () => $this->catalog->update($code, $name, $description, $status, $operator));
+    }
+
+    public function retirePlanVersion(int $versionId, User $operator): void
+    {
+        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+
+        AuditLog::asPlatformOperator($operator, fn () => $this->catalog->retire($versionId, $operator));
+    }
+
+    /**
+     * Publishes what a plan version costs in one currency and interval (billing:price). A new amount
+     * replaces the current price for new subscriptions; subscriptions keep the price they bought,
+     * and the same amount again returns the current price unchanged.
+     */
+    public function publishPrice(PlanVersion $version, string $amount, string $currency, string $interval, User $operator): BillingPrice
+    {
+        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+
+        $billingInterval = BillingInterval::tryFrom($interval) ?? throw new DomainException('The interval is month or year.');
+
+        return AuditLog::asPlatformOperator($operator, fn (): BillingPrice => $this->prices->publish($version, $this->money($amount, $currency), $billingInterval, $operator));
     }
 
     /**

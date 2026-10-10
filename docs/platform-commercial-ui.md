@@ -4,7 +4,7 @@
 
 **Branch:** `feature/platform-commercial-ui`, based on `3e2f2fb`.
 
-**This workstream does not implement A1/A2/A3/A4/A5/A6.** They are documented below as extension points (§14–§20).
+**A1 (plan authoring) is now implemented (§15). A2/A3/A4/A5/A6 are not.** They are documented below as extension points (§14–§20).
 
 ---
 
@@ -312,6 +312,7 @@ Each needs its own approved backend workstream first.
 | Client #1 | None (it stays on `legacy`) |
 | Approach | Versioned publishing (never edit in place); Plan catalog page actions "Publish new version" / "Retire"; tests mirroring `PlanCatalogTest` |
 | Classification | **Backend service required** (no database change) |
+| **Status (2026-10-10)** | **Implemented.** Plan catalog: *Create plan* (name, code, description, Offered or Custom/internal, a checkbox per module, Limited/Unlimited with a number per limit), *Publish new version* (starts from the chosen version), *Edit plan* (name, description, availability incl. Retired), *Retire version*; Capability `CommercialManage`. Tenant detail: *Customise modules & limits* (the whole set at once: a value equal to the plan's follows the plan, any other becomes an override; `TenantsManage`), and *Change plan* also lists Custom/internal plans. `sync()` now only creates what is missing. Not done: moving tenants on vN to vN+1 in bulk; provisioning or subscribing on an internal plan (provisioning and billing accept offered plans only) |
 
 ## 16. A2 — Platform settings
 
@@ -418,7 +419,7 @@ Each needs its own approved backend workstream first.
 
 | Command | Status |
 |---|---|
-| `plans:sync` | A1 |
+| `plans:sync` | Publishes the code catalog; creates only what is missing (A1 authoring is in the panel) |
 | `billing:price` | Pricing is read-only in this UI. A thin adapter is possible later, no migration needed |
 | `billing:payment` (partial amounts) | G1 |
 | `billing:subscription subscribe --source=provider` | Provider billing |

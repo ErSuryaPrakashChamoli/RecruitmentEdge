@@ -13,3 +13,6 @@ Billing state enters SaaS-3 only through CommercialSubscriptionService::sync() (
 
 ## PlanCatalog::UNGRANTED keys are in no plan
 api.access and integrations.webhooks are listed in PlanCatalog::UNGRANTED: no plan version grants them and assertComplete exempts them, so published versions stay unchanged. Tenants get them by platform override (tenants:entitlement <slug> api.access on). Adding them to a plan is an owner decision (D-S6-O11) and needs a new plan version.
+
+## Plans are authored in the panel; plans:sync only creates what is missing
+A1: platform admins create plans and publish versions from data (PlanCatalogService::create/publish/update/retire, via TenantCommercialService). Versions stay immutable; publish() refuses a set identical to the latest version and moves nobody. sync() never overwrites an existing plan's name, description or status (UI-owned after first publish); a version number published in the UI and later defined differently in PlanCatalog makes sync() refuse. A tenant's whole set goes through EntitlementOverrideService::apply (value == plan → follow plan, else override; one transaction). Billing still subscribes only Active plans, so internal (client-specific) plans can't be billed.

@@ -367,14 +367,75 @@ class PlatformDirectory
      */
     public function offeredPlans(): array
     {
+        return collect($this->assignablePlans())
+            ->reject(fn (array $plan): bool => $plan['internal'])
+            ->map(fn (array $plan): array => ['label' => $plan['label'], 'grants' => $plan['grants']])
+            ->all();
+    }
+
+    /**
+     * Plans an operator may move a tenant to: the offered plans and the internal ones (a client's
+     * own package, legacy), each at its highest published version.
+     *
+     * @return array<string, array{label: string, grants: array<string, string>, internal: bool}> plan code => details
+     */
+    public function assignablePlans(): array
+    {
         return Plan::query()
-            ->where('status', PlanStatus::Active->value)
+            ->whereIn('status', [PlanStatus::Active->value, PlanStatus::Internal->value])
             ->orderBy('name')
             ->with(['versions' => fn ($versions) => $versions->where('status', PlanVersionStatus::Published->value)->orderByDesc('version')->with('entitlements')])
             ->get()
             ->filter(fn (Plan $plan): bool => $plan->versions->isNotEmpty())
-            ->mapWithKeys(fn (Plan $plan): array => [$plan->code => ['label' => "{$plan->name} (v{$plan->versions->first()->version})", 'grants' => $this->grants($plan->versions->first())]])
+            ->mapWithKeys(fn (Plan $plan): array => [$plan->code => [
+                'label' => "{$plan->name} (v{$plan->versions->first()->version})",
+                'grants' => $this->grants($plan->versions->first()),
+                'internal' => $plan->status === PlanStatus::Internal,
+            ]])
             ->all();
+    }
+
+    /**
+     * What a plan version grants, by registry key, as values (true / false, a number, "unlimited")
+     * — to start a new version from it. A key it leaves out is not included.
+     *
+     * @return array<string, bool|int|string> registry key => value
+     */
+    public function versionValues(PlanVersion $version): array
+    {
+        $rows = $version->entitlements->keyBy('key');
+
+        return collect(Entitlement::cases())->mapWithKeys(function (Entitlement $entitlement) use ($rows): array {
+            $row = $rows->get($entitlement->value);
+
+            return [$entitlement->value => self::value($entitlement, (bool) $row?->enabled, $row?->limit_value === null ? null : (int) $row->limit_value, (bool) $row?->is_unlimited)];
+        })->all();
+    }
+
+    /**
+     * Every plan a tenant can still be assigned (offered or internal), each at its highest published
+     * version, side by side by registry key — the plan catalog's comparison.
+     *
+     * @return array{plans: list<string>, rows: list<array{entitlement: string, values: list<string>}>}
+     */
+    public function planComparison(): array
+    {
+        $columns = Plan::query()
+            ->where('status', '!=', PlanStatus::Retired->value)
+            ->orderBy('id')
+            ->with(['versions' => fn ($versions) => $versions->where('status', PlanVersionStatus::Published->value)->orderByDesc('version')->with('entitlements')])
+            ->get()
+            ->filter(fn (Plan $plan): bool => $plan->versions->isNotEmpty())
+            ->map(fn (Plan $plan): array => ['label' => "{$plan->name} v{$plan->versions->first()->version}", 'grants' => $this->grants($plan->versions->first())])
+            ->values();
+
+        return [
+            'plans' => $columns->pluck('label')->all(),
+            'rows' => array_map(fn (Entitlement $entitlement): array => [
+                'entitlement' => $entitlement->label(),
+                'values' => $columns->map(fn (array $column): string => $column['grants'][$entitlement->label()])->all(),
+            ], Entitlement::cases()),
+        ];
     }
 
     /**
@@ -427,7 +488,7 @@ class PlatformDirectory
      * Each registry entitlement for the tenant: what its plan grants, its current override, and what
      * EntitlementService decides (the only evaluation — nothing is recomputed here).
      *
-     * @return list<array{entitlement: Entitlement, plan: string, override: ?string, override_reason: ?string, override_ends: ?string, effective: string, source: string, usage: ?int}>
+     * @return list<array{entitlement: Entitlement, plan: string, plan_value: bool|int|string, override: ?string, override_value: bool|int|string|null, override_reason: ?string, override_ends: ?string, effective: string, source: string, usage: ?int}>
      */
     public function entitlements(Tenant $tenant): array
     {
@@ -452,7 +513,9 @@ class PlatformDirectory
             return [
                 'entitlement' => $entitlement,
                 'plan' => $granted === null ? 'Not included' : self::describe($entitlement, (bool) $granted->enabled, $granted->limit_value === null ? null : (int) $granted->limit_value, (bool) $granted->is_unlimited),
+                'plan_value' => self::value($entitlement, (bool) $granted?->enabled, $granted?->limit_value === null ? null : (int) $granted->limit_value, (bool) $granted?->is_unlimited),
                 'override' => $override === null ? null : self::describe($entitlement, (bool) $override->enabled, $override->limit_value === null ? null : (int) $override->limit_value, (bool) $override->is_unlimited),
+                'override_value' => $override === null ? null : self::value($entitlement, (bool) $override->enabled, $override->limit_value === null ? null : (int) $override->limit_value, (bool) $override->is_unlimited),
                 'override_reason' => $override?->reason,
                 'override_ends' => $override?->ends_at,
                 'effective' => self::describe($entitlement, $effective->enabled, $effective->limit, $effective->unlimited),
@@ -649,6 +712,20 @@ class PlatformDirectory
     public function recentEvents(Tenant $tenant, int $limit = 10): Collection
     {
         return PlatformEvent::query()->where('tenant_id', $tenant->getKey())->latest('id')->limit($limit)->get();
+    }
+
+    /**
+     * A stored grant as the value the commercial services take: true / false for a feature; a number
+     * or "unlimited" for a limit (a limit not granted at all allows 0).
+     */
+    private static function value(Entitlement $entitlement, bool $enabled, ?int $limit, bool $unlimited): bool|int|string
+    {
+        return match (true) {
+            $entitlement->type() === EntitlementType::Feature => $enabled,
+            $enabled && $unlimited => TenantCommercialService::UNLIMITED,
+            $enabled => (int) $limit,
+            default => 0,
+        };
     }
 
     /**

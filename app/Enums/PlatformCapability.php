@@ -52,7 +52,7 @@ enum PlatformCapability: string
             self::AuditView => 'View the platform audit',
             self::OperationsView => 'View operations',
             self::DeletionManage => 'Request, approve and cancel tenant deletion',
-            self::CommercialManage => 'View and manage subscriptions, invoices and payments',
+            self::CommercialManage => 'Manage the plan catalog, subscriptions, invoices and payments',
         };
     }
 }
