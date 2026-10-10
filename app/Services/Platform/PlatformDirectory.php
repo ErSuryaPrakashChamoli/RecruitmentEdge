@@ -3,6 +3,7 @@
 namespace App\Services\Platform;
 
 use App\Enums\AccessState;
+use App\Enums\AgreementStatus;
 use App\Enums\AutomationRuleStatus;
 use App\Enums\BillingInterval;
 use App\Enums\ConnectionStatus;
@@ -15,10 +16,13 @@ use App\Enums\JobPostingStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\PlanStatus;
 use App\Enums\PlanVersionStatus;
+use App\Enums\PlatformCapability;
 use App\Enums\PlatformEventSeverity;
 use App\Enums\RequisitionStatus;
 use App\Enums\SubscriptionStatus;
+use App\Enums\SupportCaseStatus;
 use App\Enums\SupportGrantStatus;
+use App\Enums\SupportSeverity;
 use App\Enums\TemplateStatus;
 use App\Enums\TenantStatus;
 use App\Models\AuditLog;
@@ -32,6 +36,7 @@ use App\Models\PlanVersion;
 use App\Models\PlatformEvent;
 use App\Models\PlatformOperator;
 use App\Models\SupportAccessGrant;
+use App\Models\SupportCase;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
@@ -72,6 +77,8 @@ class PlatformDirectory
         'billing_overpayment', 'billing_payment_after_end', 'billing_outcome_refused', 'billing_commercial_state_not_applied',
         // Programme PB-006: commercial agreements.
         'agreement_proposed', 'agreement_approved', 'agreement_rejected', 'agreement_withdrawn', 'agreement_activated', 'agreement_superseded', 'agreement_expired', 'subscription_agreement_applied',
+        // Programme PB-015: support cases about a tenant (in its stream, so its administrators see them).
+        'support_case_opened', 'support_case_updated', 'support_case_verified', 'support_case_closed',
     ];
 
     /**
@@ -311,6 +318,59 @@ class PlatformDirectory
     }
 
     /**
+     * Programme PB-015: support cases with their tenant and people (platform records).
+     *
+     * @return Builder<SupportCase>
+     */
+    public function supportCases(): Builder
+    {
+        return SupportCase::query()->with(['tenant:id,name,slug,status', 'assignee:id,name', 'opener:id,name', 'verifier:id,name']);
+    }
+
+    /**
+     * Open support cases, how many are critical and how many nobody owns.
+     *
+     * @return array{open: int, critical: int, unassigned: int}
+     */
+    public function supportCaseCounts(): array
+    {
+        $open = SupportCase::query()->whereNotIn('status', [SupportCaseStatus::Resolved->value, SupportCaseStatus::Closed->value]);
+
+        return [
+            'open' => (clone $open)->count(),
+            'critical' => (clone $open)->where('severity', SupportSeverity::Critical->value)->count(),
+            'unassigned' => (clone $open)->whereNull('assigned_to')->count(),
+        ];
+    }
+
+    /**
+     * Platform operators who work support cases, for assigning one.
+     *
+     * @return array<int, string> user id => name
+     */
+    public function supportAssigneeOptions(): array
+    {
+        $authorization = app(PlatformAuthorization::class);
+
+        return User::query()->whereIn('id', PlatformOperator::query()->whereNull('revoked_at')->select('user_id'))->orderBy('name')->get(['id', 'name', 'email', 'disabled_at'])
+            ->filter(fn (User $user): bool => $authorization->can($user, PlatformCapability::SupportCasesManage))
+            ->mapWithKeys(fn (User $user): array => [$user->id => $user->name])
+            ->all();
+    }
+
+    /**
+     * Every tenant that still exists, for choosing one on a form.
+     *
+     * @return array<int, string> tenant id => "{name} ({slug})"
+     */
+    public function tenantOptions(): array
+    {
+        return Tenant::query()->where('status', '!=', TenantStatus::Deleted->value)->orderBy('name')->limit(1000)->get(['id', 'name', 'slug'])
+            ->mapWithKeys(fn (Tenant $tenant): array => [$tenant->id => "{$tenant->name} ({$tenant->slug})"])
+            ->all();
+    }
+
+    /**
      * Programme PB-005: the platform team — every platform role ever granted, current and revoked.
      * A platform record, never tenant data.
      *
@@ -349,6 +409,46 @@ class PlatformDirectory
                 ->map(fn (BillingInvoice $row): string => Money::of((int) $row->getAttribute('due'), (string) $row->currency)->format())->all(),
             'failed_payments' => BillingPayment::query()->withoutTenancy()->where('status', PaymentStatus::Failed->value)->where('attempted_at', '>=', now()->subDays(30))->count(),
             'provisioning_errors' => Tenant::query()->where('status', TenantStatus::Provisioning->value)->whereNotNull('provisioning_error')->count(),
+        ];
+    }
+
+    /**
+     * Programme PB-010: what the business team acts on next, each from stored records — no
+     * forecasting, no converted amounts:
+     * - invoices past their due date (payment terms, PB-008);
+     * - trials ending within 7 days; tenants in use whose owner has not joined yet;
+     * - annual subscriptions renewing, and agreements whose term ends, within $renewalDays;
+     * - agreements awaiting approval;
+     * - tenants at $usagePercent % or more of a numeric limit (EntitlementService decides each
+     *   limit and its usage; at most 500 tenants in use are checked, oldest first).
+     *
+     * @return array{overdue_invoices: int, trials_ending: int, awaiting_owner: int, annual_renewals: int, agreements_ending: int, agreements_pending: int, usage_warnings: list<array{tenant: string, slug: string, label: string, used: int, limit: int}>}
+     */
+    public function accountHealth(int $renewalDays = 60, int $usagePercent = 80): array
+    {
+        $inUse = [TenantStatus::Trial->value, TenantStatus::Active->value, TenantStatus::PastDue->value];
+        $warnings = [];
+
+        Tenant::query()->whereIn('status', $inUse)->orderBy('id')->limit(500)->get()->each(function (Tenant $tenant) use ($usagePercent, &$warnings): void {
+            foreach (TenantContext::current()->run($tenant, fn (): array => app(EntitlementService::class)->overview()) as $line) {
+                $effective = $line['effective'];
+
+                if ($line['usage'] !== null && $effective->enabled && ! $effective->unlimited && $effective->limit !== null && $effective->limit > 0 && $effective->limit * $usagePercent <= $line['usage'] * 100) {
+                    $warnings[] = ['tenant' => $tenant->name, 'slug' => $tenant->slug, 'label' => $line['entitlement']->label(), 'used' => (int) $line['usage'], 'limit' => (int) $effective->limit];
+                }
+            }
+        });
+
+        return [
+            'overdue_invoices' => BillingInvoice::query()->withoutTenancy()->where('status', InvoiceStatus::Open->value)->where('due_at', '<', now())->count(),
+            'trials_ending' => Tenant::query()->where('status', TenantStatus::Trial->value)->whereBetween('trial_ends_at', [now(), now()->addDays(7)])->count(),
+            'awaiting_owner' => Tenant::query()->whereIn('status', $inUse)
+                ->whereNotExists(fn (QueryBuilder $owner) => $owner->from('tenant_memberships')->whereColumn('tenant_memberships.tenant_id', 'tenants.id')->where('tenant_memberships.is_owner', true))
+                ->count(),
+            'annual_renewals' => BillingSubscription::query()->withoutTenancy()->where('is_live', true)->where('status', SubscriptionStatus::Active->value)->where('interval', BillingInterval::Year->value)->whereBetween('current_period_end', [now(), now()->addDays($renewalDays)])->count(),
+            'agreements_ending' => BillingAgreement::query()->withoutTenancy()->where('is_current', true)->whereNotNull('ends_on')->whereBetween('ends_on', [today(), today()->addDays($renewalDays)])->count(),
+            'agreements_pending' => BillingAgreement::query()->withoutTenancy()->where('status', AgreementStatus::Proposed->value)->count(),
+            'usage_warnings' => $warnings,
         ];
     }
 

@@ -3,6 +3,7 @@
 namespace App\Filament\Platform\Pages;
 
 use App\Filament\Platform\Concerns\InteractsWithPlatform;
+use App\Filament\Platform\Widgets\AccountHealth;
 use App\Filament\Platform\Widgets\CommercialOverview;
 use App\Filament\Platform\Widgets\PlatformOverview;
 use App\Filament\Platform\Widgets\RecentPlatformAudit;
@@ -12,9 +13,10 @@ use Filament\Pages\Dashboard as BaseDashboard;
 use Filament\Widgets\Widget;
 
 /**
- * SaaS-5: the platform's home — what needs an operator now (PlatformOverview), and the commercial
- * picture with the latest events and platform activity. Its widgets are listed explicitly: other
- * platform widgets (a tenant's members) belong on their own pages.
+ * SaaS-5: the platform's home — what needs an operator now (PlatformOverview), the commercial
+ * picture, the accounts needing the business team (programme PB-010), the latest events and
+ * platform activity. Its widgets are listed explicitly: other platform widgets (a tenant's members)
+ * belong on their own pages.
  */
 class Dashboard extends BaseDashboard
 {
@@ -32,6 +34,6 @@ class Dashboard extends BaseDashboard
      */
     public function getWidgets(): array
     {
-        return [PlatformOverview::class, CommercialOverview::class, RecentPlatformEvents::class, RecentPlatformAudit::class];
+        return [PlatformOverview::class, CommercialOverview::class, AccountHealth::class, RecentPlatformEvents::class, RecentPlatformAudit::class];
     }
 }

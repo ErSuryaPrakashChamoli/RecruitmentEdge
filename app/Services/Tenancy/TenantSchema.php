@@ -185,6 +185,8 @@ final class TenantSchema
         'tenant_deletion_requests',
         'compliance_exports',
         'platform_events',
+        // Programme PB-015: support cases about a tenant (or the platform); kept on purge.
+        'support_cases',
     ];
 
     /**

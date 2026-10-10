@@ -55,6 +55,12 @@ enum PlatformCapability: string
     case TeamManage = 'platform.team.manage';
 
     /**
+     * Programme PB-015: open, work and close support cases (no access to any tenant's data — that
+     * still needs the tenant's own support grant).
+     */
+    case SupportCasesManage = 'platform.support_cases.manage';
+
+    /**
      * The smallest safe mapping of the SaaS-2 roles (docs/saas-5-decision-register.md D-S5-01),
      * extended by programme decision PD-02. Administrator keeps exactly what it had, plus the finer
      * capabilities its old ones covered; Owner is Administrator plus team management. Support and
@@ -82,6 +88,7 @@ enum PlatformCapability: string
             self::AgreementsPropose => [$owner, $administrator, PlatformRole::Sales],
             self::AgreementsApprove => [$owner, $administrator, PlatformRole::Finance],
             self::TeamManage => [$owner],
+            self::SupportCasesManage => [$owner, $administrator, PlatformRole::Support, PlatformRole::CustomerSuccess],
         };
     }
 
@@ -102,6 +109,7 @@ enum PlatformCapability: string
             self::AgreementsPropose => 'Propose commercial agreements',
             self::AgreementsApprove => 'Approve commercial agreements',
             self::TeamManage => 'Manage the platform team',
+            self::SupportCasesManage => 'Work support cases',
         };
     }
 }
