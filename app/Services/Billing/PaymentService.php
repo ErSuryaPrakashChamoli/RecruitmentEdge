@@ -4,6 +4,7 @@ namespace App\Services\Billing;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\PlatformCapability;
 use App\Enums\SubscriptionSource;
 use App\Models\AuditLog;
 use App\Models\BillingCustomer;
@@ -164,7 +165,7 @@ class PaymentService
      */
     private function recordManual(BillingInvoice $invoice, ?Money $amount, string $externalReference, string $reason, ?User $operator): BillingPayment
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::BillingManage);
 
         if (trim($reason) === '' || trim($externalReference) === '') {
             throw new DomainException('A manual payment needs its external reference and a reason.');
@@ -242,7 +243,7 @@ class PaymentService
      */
     private function refundAmount(BillingPayment $payment, ?Money $amount, string $reason, ?User $operator): BillingPayment
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::BillingManage);
 
         if (trim($reason) === '') {
             throw new DomainException('A reason is required to refund a payment.');

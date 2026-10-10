@@ -56,6 +56,7 @@ test('the platform administrator is created with the configured password and ope
     expect($administrator->name)->toBe('Ops Admin')
         ->and(Hash::check('Platform-Admin-42!', $administrator->password))->toBeTrue()
         ->and(app(PlatformAccess::class)->holds($administrator, PlatformRole::Administrator))->toBeTrue()
+        ->and(app(PlatformAccess::class)->holds($administrator, PlatformRole::Owner))->toBeTrue()
         ->and($administrator->canAccessPanel(Filament::getPanel('platform')))->toBeTrue()
         ->and($administrator->canAccessPanel(Filament::getPanel('admin')))->toBeFalse();
     expect(Tenant::query()->where('slug', '!=', 'acme')->exists())->toBeFalse();

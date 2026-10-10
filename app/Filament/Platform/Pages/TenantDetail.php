@@ -237,7 +237,7 @@ class TenantDetail extends Page
                 Tab::make('Overview')->key('overview')->icon('heroicon-o-building-office-2')->schema($this->overviewTab()),
                 Tab::make('Commercial')->key('commercial')->icon('heroicon-o-rectangle-stack')->schema($this->commercialTab()),
                 Tab::make('Subscription & billing')->key('billing')->icon('heroicon-o-banknotes')
-                    ->visible(fn (): bool => $this->permits(PlatformCapability::CommercialManage))
+                    ->visible(fn (): bool => $this->permits(PlatformCapability::CommercialView))
                     ->schema($this->billingTab()),
                 Tab::make('Members')->key('members')->icon('heroicon-o-users')
                     ->visible(fn (): bool => $this->permits(PlatformCapability::TenantsManage))
@@ -560,7 +560,7 @@ class TenantDetail extends Page
                 Action::make('extendTrial')
                     ->label('Extend trial')
                     ->icon('heroicon-o-clock')
-                    ->visible(fn (): bool => $this->permits(PlatformCapability::TenantsManage) && in_array($this->tenant->status, [TenantStatus::Trial, TenantStatus::Suspended], true))
+                    ->visible(fn (): bool => $this->permits(PlatformCapability::TenantsOnboard) && in_array($this->tenant->status, [TenantStatus::Trial, TenantStatus::Suspended], true))
                     ->schema([
                         TextInput::make('days')->numeric()->integer()->minValue(1)->maxValue(90)->required(),
                         Textarea::make('reason')->required()->maxLength(255),

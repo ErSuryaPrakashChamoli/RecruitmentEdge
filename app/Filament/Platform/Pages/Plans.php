@@ -74,7 +74,7 @@ class Plans extends Page implements HasTable
 
     public static function canAccess(): bool
     {
-        return self::allows(PlatformCapability::CommercialManage);
+        return self::allows(PlatformCapability::CommercialView);
     }
 
     /**
@@ -175,6 +175,7 @@ class Plans extends Page implements HasTable
             ->headerActions([
                 Action::make('createPlan')
                     ->label('Create plan')
+                    ->visible(fn (): bool => $this->permits(PlatformCapability::CommercialManage))
                     ->icon('heroicon-o-plus')
                     ->modalHeading('Create a plan')
                     ->modalDescription('WHAT: a new plan, published as v1 with the modules and limits you choose. WHEN: now; no tenant is on it until one is assigned. REVERSIBLE: a published version never changes — publish a new version, or retire it.')
@@ -231,7 +232,7 @@ class Plans extends Page implements HasTable
                     Action::make('setPrice')
                         ->label('Set price')
                         ->icon('heroicon-o-banknotes')
-                        ->visible(fn (PlanVersion $record): bool => $record->status === PlanVersionStatus::Published && $record->plan?->status === PlanStatus::Active)
+                        ->visible(fn (PlanVersion $record): bool => $this->permits(PlatformCapability::CommercialManage) && $record->status === PlanVersionStatus::Published && $record->plan?->status === PlanStatus::Active)
                         ->modalHeading(fn (PlanVersion $record): string => "Set the price of {$record->label()}")
                         ->modalDescription('WHAT: what new subscriptions to this version pay, in one currency and interval. EXISTING SUBSCRIPTIONS: keep the price they started on; issued invoices never change. REVERSIBLE: set another amount — the current price is retired and kept in its history, never edited.')
                         ->fillForm(['currency' => Money::currencies()[0] ?? null, 'interval' => BillingInterval::Month->value])
@@ -256,7 +257,7 @@ class Plans extends Page implements HasTable
                     Action::make('publishVersion')
                         ->label('Publish new version')
                         ->icon('heroicon-o-document-plus')
-                        ->visible(fn (PlanVersion $record): bool => $record->plan?->status !== PlanStatus::Retired)
+                        ->visible(fn (PlanVersion $record): bool => $this->permits(PlatformCapability::CommercialManage) && $record->plan?->status !== PlanStatus::Retired)
                         ->modalHeading(fn (PlanVersion $record): string => "Publish the next version of {$record->plan?->name}")
                         ->modalDescription(fn (PlanVersion $record): string => "Starts from v{$record->version}. WHAT: a new version with the modules and limits you choose; every published version stays as it is. WHO MOVES: nobody — tenants stay on their version until their plan is changed (Change plan assigns the latest version). REVERSIBLE: retire the new version; it never changes once published.")
                         ->modalWidth(Width::FourExtraLarge)
@@ -273,6 +274,7 @@ class Plans extends Page implements HasTable
                         ->after(fn () => $this->forgetComparison()),
                     Action::make('editPlan')
                         ->label('Edit plan')
+                        ->visible(fn (): bool => $this->permits(PlatformCapability::CommercialManage))
                         ->icon('heroicon-o-pencil-square')
                         ->modalHeading(fn (PlanVersion $record): string => "Edit {$record->plan?->name}")
                         ->modalDescription('WHAT: the plan\'s name, description and availability — never what a published version grants. Retiring stops new assignments; tenants on the plan keep it. WHEN: immediately. REVERSIBLE: yes.')
@@ -289,7 +291,7 @@ class Plans extends Page implements HasTable
                         ->icon('heroicon-o-archive-box-x-mark')
                         ->color('danger')
                         ->requiresConfirmation()
-                        ->visible(fn (PlanVersion $record): bool => $record->status === PlanVersionStatus::Published)
+                        ->visible(fn (PlanVersion $record): bool => $this->permits(PlatformCapability::CommercialManage) && $record->status === PlanVersionStatus::Published)
                         ->modalHeading(fn (PlanVersion $record): string => "Retire {$record->label()}")
                         ->modalDescription(fn (PlanVersion $record): string => "WHAT: {$record->label()} can no longer be assigned. TENANTS ON IT: {$record->tenants_count} — they keep it, and what it grants, until their plan is changed. REVERSIBLE: no — publish a new version instead.")
                         ->modalSubmitActionLabel('Retire')

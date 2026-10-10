@@ -4,6 +4,7 @@ namespace App\Services\Platform\Commercial;
 
 use App\Enums\InvitationStatus;
 use App\Enums\PlanStatus;
+use App\Enums\PlatformCapability;
 use App\Enums\PlatformEventSeverity;
 use App\Enums\TenantStatus;
 use App\Models\AuditLog;
@@ -35,7 +36,7 @@ use Throwable;
  *    Provisioning; provisioning the same slug again resumes. Two concurrent requests serialise on
  *    the tenant row and the second finds the work done.
  *
- * Platform only (PlatformOperatorGate). Audited: started, retried, failed, provisioned.
+ * Platform only (PlatformOperatorGate: platform.tenants.onboard). Audited: started, retried, failed, provisioned.
  */
 class TenantProvisioningService
 {
@@ -48,8 +49,13 @@ class TenantProvisioningService
 
     public function provision(ProvisioningRequest $request, ?User $operator = null): Tenant
     {
-        PlatformOperatorGate::assert($operator);
+        // Programme PD-02: onboarding staff (sales, customer success) provision too. The plan
+        // assignment and the trial or activation are steps of this one authorised operation.
+        return PlatformOperatorGate::within($operator, PlatformCapability::TenantsOnboard, fn (): Tenant => $this->provisionAuthorised($request, $operator));
+    }
 
+    private function provisionAuthorised(ProvisioningRequest $request, ?User $operator): Tenant
+    {
         $version = $this->plans->latestVersion($request->planCode);
 
         if ($version->plan->status !== PlanStatus::Active) {

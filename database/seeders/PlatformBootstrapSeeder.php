@@ -66,6 +66,8 @@ class PlatformBootstrapSeeder extends Seeder
         }
 
         app(PlatformAccess::class)->grant($administrator, PlatformRole::Administrator, 'Initial platform administrator (PlatformBootstrapSeeder)');
+        // Programme PB-005: the first administrator also owns the platform team (Platform team page).
+        app(PlatformAccess::class)->grant($administrator, PlatformRole::Owner, 'Initial platform owner (PlatformBootstrapSeeder)');
     }
 
     private function firstTenant(): void

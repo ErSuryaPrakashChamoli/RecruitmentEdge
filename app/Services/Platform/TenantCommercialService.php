@@ -72,7 +72,7 @@ class TenantCommercialService
      */
     public function provision(array $input, User $operator): Tenant
     {
-        $this->authorization->authorize($operator, PlatformCapability::TenantsManage);
+        $this->authorization->authorize($operator, PlatformCapability::TenantsOnboard);
 
         $arguments = [
             'slug' => trim($input['slug']),
@@ -262,7 +262,7 @@ class TenantCommercialService
      */
     public function recordFullPayment(Tenant $tenant, int $invoiceId, string $externalReference, string $reason, User $operator): BillingPayment
     {
-        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+        $this->authorization->authorize($operator, PlatformCapability::BillingManage);
         $invoice = $this->invoice($tenant, $invoiceId);
 
         return AuditLog::asPlatformOperator($operator, fn (): BillingPayment => $this->payments->recordManualPaymentOfBalance($invoice, $externalReference, $reason, $operator));
@@ -275,7 +275,7 @@ class TenantCommercialService
      */
     public function refundRemaining(Tenant $tenant, int $paymentId, string $reason, User $operator): BillingPayment
     {
-        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+        $this->authorization->authorize($operator, PlatformCapability::BillingManage);
         $payment = $this->payment($tenant, $paymentId);
 
         return AuditLog::asPlatformOperator($operator, fn (): BillingPayment => $this->payments->refundRemainder($payment, $reason, $operator));
@@ -286,7 +286,7 @@ class TenantCommercialService
      */
     public function voidInvoice(Tenant $tenant, int $invoiceId, string $reason, User $operator): BillingInvoice
     {
-        $this->authorization->authorize($operator, PlatformCapability::CommercialManage);
+        $this->authorization->authorize($operator, PlatformCapability::BillingManage);
         $invoice = $this->invoice($tenant, $invoiceId);
 
         return AuditLog::asPlatformOperator($operator, fn (): BillingInvoice => $this->invoices->void($invoice, $reason, $operator));

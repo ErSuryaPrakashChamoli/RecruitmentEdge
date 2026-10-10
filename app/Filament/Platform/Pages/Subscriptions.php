@@ -51,7 +51,7 @@ class Subscriptions extends Page implements HasTable
 
     public static function canAccess(): bool
     {
-        return self::allows(PlatformCapability::CommercialManage);
+        return self::allows(PlatformCapability::CommercialView);
     }
 
     public function content(Schema $schema): Schema

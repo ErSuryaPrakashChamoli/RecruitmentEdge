@@ -56,7 +56,7 @@ class Invoices extends Page implements HasTable
 
     public static function canAccess(): bool
     {
-        return self::allows(PlatformCapability::CommercialManage);
+        return self::allows(PlatformCapability::CommercialView);
     }
 
     public function content(Schema $schema): Schema
@@ -116,7 +116,7 @@ class Invoices extends Page implements HasTable
                     ->label('Record payment')
                     ->icon('heroicon-o-banknotes')
                     ->color('success')
-                    ->visible(fn (BillingInvoice $record): bool => $this->permits(PlatformCapability::CommercialManage) && $record->status === InvoiceStatus::Open && $record->amount_due_minor > 0 && $record->subscription?->source !== SubscriptionSource::Provider)
+                    ->visible(fn (BillingInvoice $record): bool => $this->permits(PlatformCapability::BillingManage) && $record->status === InvoiceStatus::Open && $record->amount_due_minor > 0 && $record->subscription?->source !== SubscriptionSource::Provider)
                     ->requiresConfirmation()
                     ->modalHeading(fn (BillingInvoice $record): string => "Record a payment of {$record->amountDue()->format()}")
                     ->modalDescription(fn (BillingInvoice $record): string => "WHAT: records that {$record->tenant?->name} paid the whole balance of invoice {$record->number} outside the platform (bank transfer, cheque). AMOUNT: {$record->amountDue()->format()} — the balance as stored; part payments are recorded with billing:payment. CURRENT: Open, {$record->amountPaid()->format()} paid of {$record->total()->format()}. RESULT: the invoice becomes Paid, and billing updates the subscription (for example Pending or Past due becomes Active when nothing else is owed). REVERSIBLE: no — a refund can be recorded later; the payment stays on record.")
@@ -129,7 +129,7 @@ class Invoices extends Page implements HasTable
                 Action::make('void')
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
-                    ->visible(fn (BillingInvoice $record): bool => $this->permits(PlatformCapability::CommercialManage) && $record->status === InvoiceStatus::Open && $record->amount_paid_minor === 0)
+                    ->visible(fn (BillingInvoice $record): bool => $this->permits(PlatformCapability::BillingManage) && $record->status === InvoiceStatus::Open && $record->amount_paid_minor === 0)
                     ->requiresConfirmation()
                     ->modalHeading(fn (BillingInvoice $record): string => "Void invoice {$record->number}")
                     ->modalDescription(fn (BillingInvoice $record): string => "WHAT: {$record->tenant?->name}'s invoice {$record->number} for {$record->total()->format()} is withdrawn; nothing is due on it any more and its number stays used. CURRENT: Open, nothing paid. RESULT: Void; the subscription itself is not changed by this. REVERSIBLE: no.")

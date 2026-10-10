@@ -5,6 +5,7 @@ namespace App\Services\Platform\Commercial;
 use App\Enums\Entitlement;
 use App\Enums\PlanStatus;
 use App\Enums\PlanVersionStatus;
+use App\Enums\PlatformCapability;
 use App\Models\AuditLog;
 use App\Models\Plan;
 use App\Models\PlanVersion;
@@ -34,7 +35,7 @@ class PlanCatalogService
      */
     public function sync(?User $operator = null): array
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
         $result = ['published' => [], 'unchanged' => []];
 
         TenantContext::current()->runWithoutTenant(function () use ($operator, &$result): void {
@@ -74,7 +75,7 @@ class PlanCatalogService
      */
     public function create(string $code, string $name, ?string $description, PlanStatus $status, array $values, ?string $notes = null, ?User $operator = null): PlanVersion
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
         $code = trim($code);
         $name = trim($name);
 
@@ -117,7 +118,7 @@ class PlanCatalogService
      */
     public function publish(string $code, array $values, ?string $notes = null, ?User $operator = null): PlanVersion
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
 
         return TenantContext::current()->runWithoutTenant(fn (): PlanVersion => DB::transaction(function () use ($code, $values, $notes, $operator): PlanVersion {
             $plan = Plan::query()->where('code', $code)->lockForUpdate()->first() ?? throw new DomainException("There is no plan \"{$code}\".");
@@ -144,7 +145,7 @@ class PlanCatalogService
      */
     public function update(string $code, string $name, ?string $description, PlanStatus $status, ?User $operator = null): Plan
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
         $name = trim($name);
 
         if ($name === '') {
@@ -171,7 +172,7 @@ class PlanCatalogService
      */
     public function retire(int $versionId, ?User $operator = null): PlanVersion
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
 
         return TenantContext::current()->runWithoutTenant(fn (): PlanVersion => DB::transaction(function () use ($versionId, $operator): PlanVersion {
             $version = PlanVersion::query()->whereKey($versionId)->lockForUpdate()->with('plan')->first() ?? throw new DomainException('There is no such plan version.');

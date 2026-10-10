@@ -59,7 +59,7 @@ class CreateTenant extends Page implements HasForms
 
     public static function canAccess(): bool
     {
-        return self::allows(PlatformCapability::TenantsManage);
+        return self::allows(PlatformCapability::TenantsOnboard);
     }
 
     public function mount(): void

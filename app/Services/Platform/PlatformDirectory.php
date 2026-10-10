@@ -29,6 +29,7 @@ use App\Models\BillingSubscription;
 use App\Models\Plan;
 use App\Models\PlanVersion;
 use App\Models\PlatformEvent;
+use App\Models\PlatformOperator;
 use App\Models\SupportAccessGrant;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
@@ -283,6 +284,17 @@ class PlatformDirectory
         return SupportAccessGrant::query()->withoutTenancy()
             ->with(['tenant:id,name,slug,status', 'operator.user:id,name,email'])
             ->when($operatorUserId !== null, fn (Builder $query) => $query->whereHas('operator', fn (Builder $operator) => $operator->where('user_id', $operatorUserId)));
+    }
+
+    /**
+     * Programme PB-005: the platform team — every platform role ever granted, current and revoked.
+     * A platform record, never tenant data.
+     *
+     * @return Builder<PlatformOperator>
+     */
+    public function team(): Builder
+    {
+        return PlatformOperator::query()->with('user:id,name,email,disabled_at');
     }
 
     /**

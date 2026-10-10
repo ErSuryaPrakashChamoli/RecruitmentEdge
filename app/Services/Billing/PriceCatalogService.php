@@ -5,6 +5,7 @@ namespace App\Services\Billing;
 use App\Enums\BillingInterval;
 use App\Enums\PlanStatus;
 use App\Enums\PlanVersionStatus;
+use App\Enums\PlatformCapability;
 use App\Models\AuditLog;
 use App\Models\BillingPrice;
 use App\Models\PlanVersion;
@@ -25,7 +26,7 @@ class PriceCatalogService
 {
     public function publish(PlanVersion $version, Money $amount, BillingInterval $interval, ?User $operator = null): BillingPrice
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
         $version->loadMissing('plan');
 
         if ($version->status !== PlanVersionStatus::Published || $version->plan->status !== PlanStatus::Active) {

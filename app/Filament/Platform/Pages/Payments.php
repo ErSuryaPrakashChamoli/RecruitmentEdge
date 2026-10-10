@@ -53,7 +53,7 @@ class Payments extends Page implements HasTable
 
     public static function canAccess(): bool
     {
-        return self::allows(PlatformCapability::CommercialManage);
+        return self::allows(PlatformCapability::CommercialView);
     }
 
     public function content(Schema $schema): Schema
@@ -109,7 +109,7 @@ class Payments extends Page implements HasTable
                 Action::make('refund')
                     ->icon('heroicon-o-arrow-uturn-left')
                     ->color('danger')
-                    ->visible(fn (BillingPayment $record): bool => $this->permits(PlatformCapability::CommercialManage) && in_array($record->status, [PaymentStatus::Succeeded, PaymentStatus::PartiallyRefunded], true) && self::remaining($record)->isZero() === false)
+                    ->visible(fn (BillingPayment $record): bool => $this->permits(PlatformCapability::BillingManage) && in_array($record->status, [PaymentStatus::Succeeded, PaymentStatus::PartiallyRefunded], true) && self::remaining($record)->isZero() === false)
                     ->requiresConfirmation()
                     ->modalHeading(fn (BillingPayment $record): string => 'Refund '.self::remaining($record)->format())
                     ->modalDescription(fn (BillingPayment $record): string => "WHAT: refunds what remains of {$record->tenant?->name}'s payment on invoice {$record->invoice?->number} — ".($record->method === 'manual' ? 'recorded here as refunded outside the platform' : 'requested from the payment provider').'. AMOUNT: '.self::remaining($record)->format().' (part refunds are recorded with billing:payment). CURRENT: '.$record->status->label().', '.$record->amount()->format().' paid. RESULT: Refunded; the invoice is not re-opened and the subscription is not changed. REVERSIBLE: no.')

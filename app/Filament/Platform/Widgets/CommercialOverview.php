@@ -23,7 +23,7 @@ class CommercialOverview extends StatsOverviewWidget
 
     public static function canView(): bool
     {
-        return self::allows(PlatformCapability::CommercialManage);
+        return self::allows(PlatformCapability::CommercialView);
     }
 
     protected function getStats(): array

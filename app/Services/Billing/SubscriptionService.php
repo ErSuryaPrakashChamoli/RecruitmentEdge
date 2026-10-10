@@ -6,6 +6,7 @@ use App\Enums\BillingInterval;
 use App\Enums\InvoiceStatus;
 use App\Enums\PlanStatus;
 use App\Enums\PlanVersionStatus;
+use App\Enums\PlatformCapability;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Enums\TenantStatus;
@@ -54,7 +55,7 @@ class SubscriptionService
      */
     public function subscribe(Tenant $tenant, SubscriptionSource $source, string $reason, ?User $operator = null, ?BillingPrice $price = null, ?PlanVersion $contractPlan = null, ?Money $contractAmount = null, ?BillingInterval $contractInterval = null, ?string $contractReference = null): BillingSubscription
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
         $reason = trim($reason);
 
         if ($reason === '') {
@@ -168,7 +169,7 @@ class SubscriptionService
      */
     public function changePlan(BillingSubscription $subscription, BillingPrice $price, string $reason, ?User $operator = null): BillingSubscription
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
 
         if (trim($reason) === '' || ! $price->is_current) {
             throw new DomainException('A plan change needs a reason and a current price.');
@@ -221,7 +222,7 @@ class SubscriptionService
      */
     public function cancelForPlatform(BillingSubscription $subscription, string $reason, ?User $operator = null, bool $immediately = false): BillingSubscription
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
 
         if (trim($reason) === '') {
             throw new DomainException('A reason is required to cancel a subscription.');
