@@ -67,7 +67,7 @@ Test results are in §6.
 | D-01 | Automation **escalations keep running after a downgrade** removes `automation.rules` | `EscalationService::processDue/process` have no entitlement check; `ProcessAutomationQueue` calls them after the gated engine | Medium (commercial leakage, unwanted notifications) |
 | D-02 | The careers **`feed.xml` bypasses `distribution.job_boards`** | `CareerSiteController::feed` serves every live posting with no check | Medium |
 | D-03 | **Override expiry is silent**: no sweep, audit or notice; expired rows stay `is_current` | `EntitlementService` evaluates `ends_at` only at read time | Low–Medium |
-| D-04 | A **rehire seat bypasses the atomic seat check** | `IdentityProvisioningService::joinCurrentTenant` creates an Active membership without `consume()` (non-atomic backstop only) | Low |
+| D-04 | ~~A rehire seat bypasses the atomic seat check~~ **Withdrawn after verification:** the create branch is unreachable from rehire, which finds an existing membership; `StaffAccessService::restore` consumes the seat | `IdentityProvisioningService::joinCurrentTenant`, `User::linkedToEmployee` | None |
 | D-05 | A **negotiated (contract) price is lost on any plan change** | `SubscriptionService::changePlan` overwrites `amount_minor` with the catalog price | High for a sales-led business |
 | D-06 | **The invoice due date equals the issue date**, so the "overdue" filter matches every open invoice | `InvoiceService` sets `due_at = issued_at` | Medium |
 | D-07 | **The candidate privacy consent is validated but never stored** | `CareerSiteController.php:64` drops `privacy_consent`; the API intake does the same | High where consent is the lawful basis |

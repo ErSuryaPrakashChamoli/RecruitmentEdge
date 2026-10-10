@@ -299,12 +299,17 @@ class AutomationRuleService
 
     /**
      * Built-in notifications:dispatch-alerts checks that an Active template-based rule now does
-     * instead (see AutomationTemplateCatalog::replaces_alert).
+     * instead (see AutomationTemplateCatalog::replaces_alert). None without automation.rules
+     * (programme PB-009): the engine runs no rule then, so the built-in alerts must keep running.
      *
      * @return array<int, string>
      */
     public function supersededAlertChecks(): array
     {
+        if (! app(EntitlementService::class)->allows(Entitlement::AutomationRules)) {
+            return [];
+        }
+
         return AutomationRule::query()
             ->active()
             ->whereNotNull('template_key')

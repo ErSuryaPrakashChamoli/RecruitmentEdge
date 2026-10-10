@@ -156,6 +156,43 @@ class EntitlementOverrideService
     }
 
     /**
+     * Programme PB-009 (D-03): closes overrides whose end has passed (tenants:lifecycle-sweep,
+     * hourly). The entitlement already follows the plan from that moment — EntitlementService ignores
+     * an ended override, and its cached map lives at most ten minutes — so this records the fact: the
+     * row stops being current, the tenant's audit says so (platform view included) and its cached
+     * entitlements are renewed. A limit that falls below current usage removes nothing: only new
+     * additions are refused.
+     *
+     * @return int how many overrides ended
+     */
+    public function expireDue(): int
+    {
+        $ended = 0;
+
+        Tenant::query()->orderBy('id')->each(function (Tenant $tenant) use (&$ended): void {
+            $due = fn () => TenantEntitlementOverride::query()->where('is_current', true)->whereNotNull('ends_at')->where('ends_at', '<=', now());
+
+            if (TenantContext::current()->run($tenant, fn (): bool => $due()->doesntExist())) {
+                return;
+            }
+
+            DB::transaction(function () use ($tenant, $due, &$ended): void {
+                $locked = Tenant::query()->whereKey($tenant->getKey())->lockForUpdate()->firstOrFail();
+
+                TenantContext::current()->run($locked, function () use ($locked, $due, &$ended): void {
+                    foreach ($due()->orderBy('id')->lockForUpdate()->get() as $override) {
+                        $override->forceFill(['is_current' => null])->save();
+                        CommercialChange::record($locked, 'entitlement_override_expired', ['key' => $override->key, 'value' => $this->describe($override)], ['key' => $override->key, 'ended_at' => $override->ends_at->toIso8601String()], null, 'system');
+                        $ended++;
+                    }
+                });
+            });
+        });
+
+        return $ended;
+    }
+
+    /**
      * Whether a plan row or an override grants exactly $value (no row grants nothing).
      */
     private static function holds(Entitlement $entitlement, PlanEntitlement|TenantEntitlementOverride|null $row, bool|int|string $value): bool

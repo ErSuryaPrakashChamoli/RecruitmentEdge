@@ -65,7 +65,7 @@ class PlatformDirectory
         // panel, the console or billing's own processes. Tenant-side billing details and high-volume
         // provider traffic (webhooks, payment attempts) stay the tenant's.
         'tenant_provisioned', 'tenant_provisioning_started', 'tenant_provisioning_failed', 'tenant_provisioning_retried',
-        'plan_changed', 'entitlement_override_created', 'entitlement_override_changed',
+        'plan_changed', 'entitlement_override_created', 'entitlement_override_changed', 'entitlement_override_expired',
         'subscription_created', 'subscription_plan_changed', 'subscription_pending', 'subscription_trialing', 'subscription_active', 'subscription_past_due', 'subscription_unpaid', 'subscription_cancelling', 'subscription_cancelled', 'subscription_expired',
         'invoice_issued', 'invoice_paid', 'invoice_voided',
         'payment_recorded_manually', 'payment_succeeded', 'payment_failed', 'payment_refund_requested', 'payment_refunded',

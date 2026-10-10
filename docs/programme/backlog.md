@@ -29,7 +29,7 @@ This is the **single authoritative backlog** of the six-phase programme (from 20
 | PB-006 | 2 | Commercial agreements: negotiated price, discount, contract reference, effective and term dates, renewal mode, payment terms; propose, then approve by a second person; never changes the catalog price | P0 for negotiated deals | Open | Fixes D-05. Decision PD-03 |
 | PB-007 | 2 | Approval for sensitive money actions (refund and void above a threshold, immediate cancellation) | P1 | Open | The threshold is an owner decision (OD-22) |
 | PB-008 | 2 | Invoice payment terms (`due_at` = issue + terms); "overdue" means past due | P1 | Open | Fixes D-06 |
-| PB-009 | 2 | Entitlement enforcement: escalations (D-01), `feed.xml` (D-02), override expiry sweep and audit (D-03), rehire seat (D-04) | P1 | Open | |
+| PB-009 | 2 | Entitlement enforcement: escalations (D-01), `feed.xml` (D-02), override expiry sweep and audit (D-03), rehire seat (D-04) | P1 | **Done** | D-01, D-02 and D-03 fixed with tests. D-04 is **not a defect**: rehire finds the person through `linkedToEmployee()` (their membership in this tenant), so the create branch is unreachable, and `StaffAccessService::restore` already consumes the seat atomically |
 | PB-010 | 2 | Commercial dashboard: renewals and agreement expiries due, overdue invoices, failed payments, usage warnings (≥ 80 %), onboarding status, open support cases | P1 | Open | Only metrics backed by stored data |
 | PB-011 | 2 | Two-person rule for granting Owner or Administrator | P1 | Open | With PB-005 |
 | PB-012 | 2/5 | Two-person rule (or tenant notice) for compliance exports | P1 | Open | S-04 |
