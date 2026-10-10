@@ -19,7 +19,7 @@ use LogicException;
  * catalog for it. Its status moves only through SubscriptionStateMachine. At most one live
  * (non-terminal) subscription per tenant: is_live true, unique per tenant; ended ones keep null.
  */
-#[Fillable(['billing_customer_id', 'plan_version_id', 'billing_price_id', 'source', 'provider', 'provider_subscription_ref', 'status', 'is_live', 'currency', 'interval', 'amount_minor', 'activated_at', 'current_period_start', 'current_period_end', 'trial_start', 'trial_end', 'cancel_at', 'cancelled_at', 'ended_at', 'past_due_since', 'grace_ends_at', 'contract_reference', 'created_by'])]
+#[Fillable(['billing_customer_id', 'plan_version_id', 'billing_price_id', 'billing_agreement_id', 'source', 'provider', 'provider_subscription_ref', 'status', 'is_live', 'currency', 'interval', 'amount_minor', 'activated_at', 'current_period_start', 'current_period_end', 'trial_start', 'trial_end', 'cancel_at', 'cancelled_at', 'ended_at', 'past_due_since', 'grace_ends_at', 'contract_reference', 'created_by'])]
 class BillingSubscription extends Model
 {
     use BelongsToTenant;
@@ -72,6 +72,16 @@ class BillingSubscription extends Model
     public function price(): BelongsTo
     {
         return $this->belongsTo(BillingPrice::class, 'billing_price_id');
+    }
+
+    /**
+     * Programme PB-006: the agreement whose terms this subscription bills, if any.
+     *
+     * @return BelongsTo<BillingAgreement, $this>
+     */
+    public function agreement(): BelongsTo
+    {
+        return $this->belongsTo(BillingAgreement::class, 'billing_agreement_id');
     }
 
     /**

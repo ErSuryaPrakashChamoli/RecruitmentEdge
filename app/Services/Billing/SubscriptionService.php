@@ -2,6 +2,7 @@
 
 namespace App\Services\Billing;
 
+use App\Enums\AgreementStatus;
 use App\Enums\BillingInterval;
 use App\Enums\InvoiceStatus;
 use App\Enums\PlanStatus;
@@ -11,6 +12,7 @@ use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Enums\TenantStatus;
 use App\Models\AuditLog;
+use App\Models\BillingAgreement;
 use App\Models\BillingInvoice;
 use App\Models\BillingPrice;
 use App\Models\BillingSubscription;
@@ -52,14 +54,26 @@ class SubscriptionService
      * Subscribes $tenant to a catalog price (provider or manual billing), or — for a contract — to a
      * plan version at a negotiated amount. During a running SaaS-3 trial the subscription trials
      * until the trial ends; otherwise it awaits its first payment (a contract starts active).
+     *
+     * Programme PB-006: with $agreement (an approved agreement being activated, AgreementService) the
+     * contract's plan, amount, interval and reference are the agreement's, the subscription records
+     * it, and an internal (client-specific) plan may be bought.
      */
-    public function subscribe(Tenant $tenant, SubscriptionSource $source, string $reason, ?User $operator = null, ?BillingPrice $price = null, ?PlanVersion $contractPlan = null, ?Money $contractAmount = null, ?BillingInterval $contractInterval = null, ?string $contractReference = null): BillingSubscription
+    public function subscribe(Tenant $tenant, SubscriptionSource $source, string $reason, ?User $operator = null, ?BillingPrice $price = null, ?PlanVersion $contractPlan = null, ?Money $contractAmount = null, ?BillingInterval $contractInterval = null, ?string $contractReference = null, ?BillingAgreement $agreement = null): BillingSubscription
     {
         PlatformOperatorGate::assert($operator, PlatformCapability::CommercialManage);
         $reason = trim($reason);
 
         if ($reason === '') {
             throw new DomainException('A reason is required to subscribe a tenant.');
+        }
+
+        if ($agreement !== null) {
+            if ($source !== SubscriptionSource::Contract || $agreement->status !== AgreementStatus::Active) {
+                throw new DomainException('Only an agreement in force is billed, as a contract.');
+            }
+
+            [$contractPlan, $contractAmount, $contractInterval, $contractReference] = [$agreement->planVersion, $agreement->money(), $agreement->interval, $agreement->reference];
         }
 
         [$plan, $amount, $interval] = $source === SubscriptionSource::Contract
@@ -80,20 +94,22 @@ class SubscriptionService
 
         $plan->loadMissing('plan');
 
-        if ($plan->status !== PlanVersionStatus::Published || $plan->plan->status !== PlanStatus::Active) {
+        $purchasable = $agreement !== null ? [PlanStatus::Active, PlanStatus::Internal] : [PlanStatus::Active];
+
+        if ($plan->status !== PlanVersionStatus::Published || ! in_array($plan->plan->status, $purchasable, true)) {
             throw new DomainException("{$plan->label()} cannot be purchased.");
         }
 
         $provider = $source === SubscriptionSource::Provider ? $this->providers->default() : null;
 
-        [$subscription, $invoice] = TenantContext::current()->run($tenant, function () use ($tenant, $source, $reason, $operator, $price, $plan, $amount, $interval, $contractReference, $provider): array {
+        [$subscription, $invoice] = TenantContext::current()->run($tenant, function () use ($tenant, $source, $reason, $operator, $price, $plan, $amount, $interval, $contractReference, $provider, $agreement): array {
             $customer = $this->customers->forCurrentTenant();
 
             if ($provider !== null) {
                 $customer = $this->customers->ensureProviderCustomer($customer, $provider);
             }
 
-            return DB::transaction(function () use ($tenant, $customer, $source, $reason, $operator, $price, $plan, $amount, $interval, $contractReference, $provider): array {
+            return DB::transaction(function () use ($tenant, $customer, $source, $reason, $operator, $price, $plan, $amount, $interval, $contractReference, $provider, $agreement): array {
                 $locked = BillingLock::tenant((int) $tenant->getKey());
 
                 if (in_array($locked->status, [TenantStatus::Provisioning, TenantStatus::Cancelled, TenantStatus::DeletionPending, TenantStatus::Deleted], true)) {
@@ -121,6 +137,7 @@ class SubscriptionService
                     'billing_customer_id' => $customer->id,
                     'plan_version_id' => $plan->id,
                     'billing_price_id' => $price?->id,
+                    'billing_agreement_id' => $agreement?->id,
                     'source' => $source,
                     'provider' => $provider?->name(),
                     'status' => $status,
@@ -137,7 +154,7 @@ class SubscriptionService
                     'created_by' => $operator?->getKey(),
                 ]);
 
-                AuditLog::record($subscription, 'subscription_created', null, ['status' => $status->value, 'source' => $source->value, 'plan_version_id' => $plan->id, 'amount' => $amount->decimal(), 'currency' => $amount->currency, 'interval' => $interval->value, 'contract_reference' => $subscription->contract_reference, 'by_user_id' => $operator?->getKey()], $reason);
+                AuditLog::record($subscription, 'subscription_created', null, ['status' => $status->value, 'source' => $source->value, 'plan_version_id' => $plan->id, 'amount' => $amount->decimal(), 'currency' => $amount->currency, 'interval' => $interval->value, 'contract_reference' => $subscription->contract_reference, 'agreement_id' => $agreement?->id, 'by_user_id' => $operator?->getKey()], $reason);
                 Log::notice('platform.billing_subscription_created', ['tenant_id' => $tenant->getKey(), 'subscription_id' => $subscription->id, 'status' => $status->value]);
 
                 // Billed in advance: the first period's invoice now (a trial's at its end).
@@ -193,6 +210,14 @@ class SubscriptionService
                 throw new DomainException("The new price must be in {$locked->currency}, {$locked->interval->label()}: currency and interval do not change mid-subscription.");
             }
 
+            // Programme PB-006 (D-05): a negotiated price is never replaced by a catalog price behind
+            // the agreement's back — the change is an amendment, approved like the agreement was.
+            $governing = $locked->billing_agreement_id === null ? null : BillingAgreement::query()->whereKey($locked->billing_agreement_id)->first();
+
+            if ($governing?->status === AgreementStatus::Active) {
+                throw new DomainException("This subscription bills agreement {$governing->reference}: propose an amended agreement instead of a catalog plan change.");
+            }
+
             if ((int) $locked->billing_price_id === (int) $price->id) {
                 return $locked;
             }
@@ -204,6 +229,56 @@ class SubscriptionService
 
             return $locked;
         }));
+    }
+
+    /**
+     * Programme PB-006: puts an agreement that has just come into force onto the tenant's
+     * subscription — subscribing the tenant under it when there is none, otherwise moving the live
+     * subscription to its plan, amount and reference (billed as a contract). Inside AgreementService's
+     * transaction, the tenant locked. Like a plan change, what the tenant may use changes at once and
+     * the new amount is billed from the next period: an issued invoice is never changed and nothing
+     * is prorated.
+     */
+    public function applyAgreement(Tenant $tenant, BillingAgreement $agreement): BillingSubscription
+    {
+        /** @var BillingSubscription|null $live */
+        $live = BillingSubscription::query()->where('is_live', true)->lockForUpdate()->first();
+
+        if ($live === null) {
+            return $this->subscribe($tenant, SubscriptionSource::Contract, "Agreement {$agreement->reference} in force", agreement: $agreement);
+        }
+
+        self::assertCanTake($live, $agreement);
+        $old = ['source' => $live->source->value, 'plan_version_id' => $live->plan_version_id, 'billing_price_id' => $live->billing_price_id, 'agreement_id' => $live->billing_agreement_id, 'amount' => $live->money()->decimal()];
+        $live->forceFill(['source' => SubscriptionSource::Contract, 'plan_version_id' => $agreement->plan_version_id, 'billing_price_id' => null, 'billing_agreement_id' => $agreement->id, 'amount_minor' => $agreement->amount_minor, 'contract_reference' => $agreement->reference])->save();
+        AuditLog::record($live, 'subscription_agreement_applied', $old, ['source' => SubscriptionSource::Contract->value, 'plan_version_id' => $agreement->plan_version_id, 'agreement_id' => $agreement->id, 'amount' => $agreement->money()->decimal()], "Agreement {$agreement->reference} in force");
+        $this->machine->resync($live);
+
+        return $live;
+    }
+
+    /**
+     * Whether the tenant's live subscription can move onto $agreement: offline-billed, in the same
+     * currency and interval, and not on its way out. Checked when the agreement is proposed,
+     * approved and applied.
+     */
+    public static function assertCanTake(?BillingSubscription $live, BillingAgreement $agreement): void
+    {
+        if ($live === null) {
+            return;
+        }
+
+        if ($live->source === SubscriptionSource::Provider) {
+            throw new DomainException('The live subscription is collected by the payment provider: cancel it before an agreement can take over.');
+        }
+
+        if ($live->currency !== $agreement->currency || $live->interval !== $agreement->interval) {
+            throw new DomainException("The live subscription is billed in {$live->currency}, {$live->interval->label()}: an agreement in another currency or interval needs the subscription to end first.");
+        }
+
+        if (! in_array($live->status, [SubscriptionStatus::Trialing, SubscriptionStatus::Pending, SubscriptionStatus::Active, SubscriptionStatus::PastDue], true)) {
+            throw new DomainException("A {$live->status->label()} subscription cannot take an agreement.");
+        }
     }
 
     /**

@@ -36,6 +36,21 @@ return [
     'grace_days' => (int) env('BILLING_GRACE_DAYS', 7),
 
     /*
+     * Programme PB-008: days between issuing an invoice and its due date, unless the tenant's
+     * agreement says otherwise. 0 = due on issue (the SaaS-4 behaviour). Only the due date and the
+     * "overdue" views use it; nothing is suspended on it.
+     */
+    'payment_terms_days' => (int) env('BILLING_PAYMENT_TERMS_DAYS', 0),
+
+    /*
+     * Programme PB-006: a commercial agreement is approved by someone other than its proposer.
+     * Switch off only where one person runs the platform alone (every approval is still audited).
+     */
+    'agreements' => [
+        'second_approver' => (bool) env('BILLING_AGREEMENT_SECOND_APPROVER', true),
+    ],
+
+    /*
      * The platform's single invoice series: {prefix}/{financial year}/{number}, gap-free per
      * financial year. year_starts_month 4 = the Indian financial year (April–March). Owner decision.
      */

@@ -8,6 +8,7 @@ use App\Enums\PlanStatus;
 use App\Enums\PlatformCapability;
 use App\Enums\SubscriptionSource;
 use App\Models\AuditLog;
+use App\Models\BillingAgreement;
 use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\BillingPrice;
@@ -15,6 +16,7 @@ use App\Models\BillingSubscription;
 use App\Models\PlanVersion;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Billing\AgreementService;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\Money;
 use App\Services\Billing\PaymentService;
@@ -62,6 +64,8 @@ class TenantCommercialService
         private readonly PaymentService $payments,
         private readonly InvoiceService $invoices,
         private readonly PriceCatalogService $prices,
+        private readonly AgreementService $agreements,
+        private readonly PlatformDirectory $directory,
     ) {}
 
     /**
@@ -290,6 +294,54 @@ class TenantCommercialService
         $invoice = $this->invoice($tenant, $invoiceId);
 
         return AuditLog::asPlatformOperator($operator, fn (): BillingInvoice => $this->invoices->void($invoice, $reason, $operator));
+    }
+
+    /**
+     * Programme PB-006: proposes the tenant's commercial agreement (sales). Its terms are checked by
+     * AgreementService; nothing bills until someone else approves it.
+     *
+     * @param  array{reference: string, plan_version_id: int, currency: string, interval: string, amount?: ?string, discount_percent?: ?string, payment_terms_days?: ?int, starts_on: string, ends_on?: ?string, renewal: string, notice_days?: ?int, notes?: ?string}  $terms
+     */
+    public function proposeAgreement(Tenant $tenant, array $terms, string $reason, User $operator): BillingAgreement
+    {
+        $this->authorization->authorize($operator, PlatformCapability::AgreementsPropose);
+        $version = $this->directory->planVersion((int) ($terms['plan_version_id'] ?? 0)) ?? throw new DomainException('Choose the package the agreement sells.');
+
+        try {
+            return AuditLog::asPlatformOperator($operator, fn (): BillingAgreement => $this->agreements->propose($tenant, $version, $terms, $reason, $operator));
+        } catch (InvalidArgumentException $e) {
+            throw new DomainException($e->getMessage(), previous: $e);
+        }
+    }
+
+    public function approveAgreement(Tenant $tenant, int $agreementId, string $reason, User $operator): BillingAgreement
+    {
+        $this->authorization->authorize($operator, PlatformCapability::AgreementsApprove);
+        $agreement = $this->agreement($tenant, $agreementId);
+
+        return AuditLog::asPlatformOperator($operator, fn (): BillingAgreement => $this->agreements->approve($agreement, $reason, $operator));
+    }
+
+    public function rejectAgreement(Tenant $tenant, int $agreementId, string $reason, User $operator): BillingAgreement
+    {
+        $this->authorization->authorize($operator, PlatformCapability::AgreementsApprove);
+        $agreement = $this->agreement($tenant, $agreementId);
+
+        return AuditLog::asPlatformOperator($operator, fn (): BillingAgreement => $this->agreements->reject($agreement, $reason, $operator));
+    }
+
+    public function withdrawAgreement(Tenant $tenant, int $agreementId, string $reason, User $operator): BillingAgreement
+    {
+        $this->authorization->authorize($operator, PlatformCapability::AgreementsPropose);
+        $agreement = $this->agreement($tenant, $agreementId);
+
+        return AuditLog::asPlatformOperator($operator, fn (): BillingAgreement => $this->agreements->withdraw($agreement, $reason, $operator));
+    }
+
+    private function agreement(Tenant $tenant, int $agreementId): BillingAgreement
+    {
+        return TenantContext::current()->run($tenant, fn (): ?BillingAgreement => BillingAgreement::query()->find($agreementId))
+            ?? throw new DomainException("That agreement is not one of {$tenant->name}'s.");
     }
 
     private function liveSubscription(Tenant $tenant): BillingSubscription

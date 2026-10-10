@@ -44,6 +44,7 @@ return [
          */
         'retain_tables' => [
             'audit_logs',
+            'billing_agreements',
             'billing_customers',
             'billing_events',
             'billing_invoices',

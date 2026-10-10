@@ -22,6 +22,7 @@ use App\Enums\SupportGrantStatus;
 use App\Enums\TemplateStatus;
 use App\Enums\TenantStatus;
 use App\Models\AuditLog;
+use App\Models\BillingAgreement;
 use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\BillingPrice;
@@ -69,6 +70,8 @@ class PlatformDirectory
         'invoice_issued', 'invoice_paid', 'invoice_voided',
         'payment_recorded_manually', 'payment_succeeded', 'payment_failed', 'payment_refund_requested', 'payment_refunded',
         'billing_overpayment', 'billing_payment_after_end', 'billing_outcome_refused', 'billing_commercial_state_not_applied',
+        // Programme PB-006: commercial agreements.
+        'agreement_proposed', 'agreement_approved', 'agreement_rejected', 'agreement_withdrawn', 'agreement_activated', 'agreement_superseded', 'agreement_expired', 'subscription_agreement_applied',
     ];
 
     /**
@@ -287,6 +290,27 @@ class PlatformDirectory
     }
 
     /**
+     * Programme PB-006: commercial agreements across tenants, with their tenant and plan — the
+     * approval queue and the record of every customer's deal.
+     *
+     * @return Builder<BillingAgreement>
+     */
+    public function agreements(): Builder
+    {
+        return BillingAgreement::query()->withoutTenancy()->with(['tenant:id,name,slug,status', 'planVersion.plan:id,code,name', 'proposer:id,name', 'decider:id,name']);
+    }
+
+    /**
+     * One tenant's agreements, newest first.
+     *
+     * @return Collection<int, BillingAgreement>
+     */
+    public function tenantAgreements(Tenant $tenant): Collection
+    {
+        return TenantContext::current()->run($tenant, fn (): Collection => BillingAgreement::query()->with(['planVersion.plan:id,code,name', 'proposer:id,name', 'decider:id,name'])->orderByDesc('id')->limit(20)->get());
+    }
+
+    /**
      * Programme PB-005: the platform team — every platform role ever granted, current and revoked.
      * A platform record, never tenant data.
      *
@@ -456,6 +480,47 @@ class PlatformDirectory
     public function planOptions(): array
     {
         return Plan::query()->orderBy('name')->pluck('name', 'code')->all();
+    }
+
+    /**
+     * Programme PB-006: published versions of plans that are not retired — offered and internal
+     * (client-specific) ones — for an agreement.
+     *
+     * @return array<int, string> plan version id => "{plan} v{n}"
+     */
+    public function agreementPlanOptions(): array
+    {
+        return PlanVersion::query()
+            ->where('status', PlanVersionStatus::Published->value)
+            ->whereHas('plan', fn ($plan) => $plan->where('status', '!=', PlanStatus::Retired->value))
+            ->with('plan')
+            ->orderBy('plan_id')->orderByDesc('version')
+            ->get()
+            ->mapWithKeys(fn (PlanVersion $version): array => [$version->id => $version->label().($version->plan->status === PlanStatus::Internal ? ' (internal)' : '')])
+            ->all();
+    }
+
+    /**
+     * The plan version an operator chose on a form (resolved here, the reviewed reader of plans).
+     */
+    public function planVersion(int $id): ?PlanVersion
+    {
+        return PlanVersion::query()->with('plan')->find($id);
+    }
+
+    /**
+     * Tenants that can take an agreement (not provisioning or closed), for choosing one.
+     *
+     * @return array<int, string> tenant id => "{name} ({slug})"
+     */
+    public function agreementTenantOptions(): array
+    {
+        return Tenant::query()
+            ->whereNotIn('status', [TenantStatus::Provisioning->value, TenantStatus::Cancelled->value, TenantStatus::DeletionPending->value, TenantStatus::Deleted->value])
+            ->orderBy('name')->limit(1000)
+            ->get(['id', 'name', 'slug'])
+            ->mapWithKeys(fn (Tenant $tenant): array => [$tenant->id => "{$tenant->name} ({$tenant->slug})"])
+            ->all();
     }
 
     /**

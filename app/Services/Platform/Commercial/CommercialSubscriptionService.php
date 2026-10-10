@@ -92,7 +92,9 @@ class CommercialSubscriptionService
             return;
         }
 
-        $this->plans->assign($tenant->fresh(), $subscription->planVersion()->firstOrFail(), 'billing', "Subscription #{$subscription->id} ({$subscription->status->value})", $operator, ['billing_subscription_id' => $subscription->id]);
+        // Programme PB-006: an internal (client-specific) plan is assignable when an approved
+        // agreement is what the subscription bills — the decision was taken there, by two people.
+        $this->plans->assign($tenant->fresh(), $subscription->planVersion()->firstOrFail(), 'billing', "Subscription #{$subscription->id} ({$subscription->status->value})", $operator, ['billing_subscription_id' => $subscription->id], allowInternal: $subscription->billing_agreement_id !== null);
     }
 
     private function ensureUsable(Tenant $tenant, BillingSubscription $subscription, ?User $operator, mixed $accessEndsAt): void
