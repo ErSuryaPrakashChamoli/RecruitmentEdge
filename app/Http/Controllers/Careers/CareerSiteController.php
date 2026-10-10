@@ -63,7 +63,7 @@ class CareerSiteController extends Controller
         try {
             $applications->apply(
                 $posting,
-                [...$request->safe()->except(['resume', 'privacy_consent', 'website']), 'consent_email' => $request->boolean('consent_email'), 'consent_whatsapp' => $request->boolean('consent_whatsapp')],
+                [...$request->safe()->except(['resume', 'privacy_consent', 'website']), 'privacy_consent' => $request->boolean('privacy_consent'), 'consent_email' => $request->boolean('consent_email'), 'consent_whatsapp' => $request->boolean('consent_whatsapp')],
                 $request->file('resume'),
                 ['channel' => filled($attribution['source'] ?? null) ? 'career_site:'.$attribution['source'] : 'career_site', 'source' => $attribution['source'] ?? null, 'campaign_id' => $attribution['campaign_id'] ?? null],
             );

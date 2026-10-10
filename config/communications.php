@@ -40,6 +40,18 @@ return [
         'stuck_sending_minutes' => 30,
     ],
 
+    /*
+     * Programme PB-016 (PD-07): outside production nothing reaches a real person unless allowed.
+     * On by default unless APP_ENV is production (production preflight refuses it on; staging
+     * preflight refuses it off). Comma-separated lists: addresses or "@domain"; phone numbers.
+     */
+    'outbound_guard' => [
+        'enabled' => (bool) env('OUTBOUND_GUARD', env('APP_ENV', 'production') !== 'production'),
+        'allow_emails' => array_values(array_filter(array_map('trim', explode(',', (string) env('OUTBOUND_ALLOW_EMAILS', ''))))),
+        'allow_phones' => array_values(array_filter(array_map('trim', explode(',', (string) env('OUTBOUND_ALLOW_PHONES', ''))))),
+        'redirect_mail_to' => env('OUTBOUND_REDIRECT_MAIL_TO'),
+    ],
+
     // Default country calling code for mobile numbers stored without one (E.164 for SMS/WhatsApp).
     'default_country_code' => env('COMMUNICATIONS_DEFAULT_COUNTRY_CODE', '91'),
 

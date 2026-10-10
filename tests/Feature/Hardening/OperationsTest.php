@@ -44,6 +44,9 @@ function operationsSafeProduction(string $environment = 'production'): void
         'queue.default' => 'database',
         'mail.default' => 'smtp',
         'platform.notify_email' => 'platform-ops@example.com',
+        // Programme PB-013 / PB-016: production enforces MFA and contacts real people.
+        'identity.mfa.enforce' => true,
+        'communications.outbound_guard.enabled' => $environment !== 'production',
     ]);
 }
 
@@ -155,6 +158,8 @@ test('preflight blocks an unsafe production configuration', function (array $uns
     'trusted hosts without the application\'s own host' => [['app.trusted_hosts' => ['other.example.com']], 'trusted_hosts_app_url'],
     'no platform alert recipient' => [['platform.notify_email' => null], 'platform_alerts'],
     'an invalid platform alert recipient' => [['platform.notify_email' => 'platform-ops'], 'platform_alerts'],
+    'two-factor authentication not enforced' => [['identity.mfa.enforce' => false], 'mfa_enforce'],
+    'the outbound guard left on' => [['communications.outbound_guard.enabled' => true], 'outbound_guard_on'],
 ]);
 
 test('staging applies the security rules but only warns on what production alone needs', function (): void {
