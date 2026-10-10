@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Careers;
 
+use App\Enums\Entitlement;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Careers\ApplyRequest;
 use App\Models\JobPosting;
 use App\Services\Distribution\CareerApplicationService;
 use App\Services\Distribution\RecruitmentCampaignService;
+use App\Services\Entitlements\EntitlementService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -61,7 +63,7 @@ class CareerSiteController extends Controller
         try {
             $applications->apply(
                 $posting,
-                [...$request->safe()->except(['resume', 'privacy_consent', 'website']), 'consent_email' => $request->boolean('consent_email'), 'consent_whatsapp' => $request->boolean('consent_whatsapp')],
+                [...$request->safe()->except(['resume', 'privacy_consent', 'website']), 'privacy_consent' => $request->boolean('privacy_consent'), 'consent_email' => $request->boolean('consent_email'), 'consent_whatsapp' => $request->boolean('consent_whatsapp')],
                 $request->file('resume'),
                 ['channel' => filled($attribution['source'] ?? null) ? 'career_site:'.$attribution['source'] : 'career_site', 'source' => $attribution['source'] ?? null, 'campaign_id' => $attribution['campaign_id'] ?? null],
             );
@@ -79,8 +81,14 @@ class CareerSiteController extends Controller
         return view('careers.applied', ['posting' => JobPosting::query()->where('public_slug', $slug)->firstOrFail()]);
     }
 
+    /**
+     * The XML job feed is how job boards and aggregators pick postings up: job-board distribution,
+     * not the careers site (programme PB-009, D-02). A tenant without it has no feed.
+     */
     public function feed(): Response
     {
+        abort_unless(app(EntitlementService::class)->allows(Entitlement::DistributionJobBoards), 404);
+
         $postings = JobPosting::query()->live()->with('requisition.location', 'requisition.department')->latest('published_at')->limit(500)->get();
 
         return response()->view('careers.feed', ['postings' => $postings])->header('Content-Type', 'application/xml; charset=UTF-8');

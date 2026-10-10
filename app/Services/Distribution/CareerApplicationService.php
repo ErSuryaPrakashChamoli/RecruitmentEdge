@@ -19,6 +19,7 @@ use App\Models\CandidateDocument;
 use App\Models\CandidateSource;
 use App\Models\Employee;
 use App\Models\JobPosting;
+use App\Services\Branding;
 use App\Services\CandidateDuplicateDetector;
 use App\Services\CandidateIdentityNormalizer;
 use App\Services\CandidateTimelineService;
@@ -57,6 +58,16 @@ class CareerApplicationService
      *
      * @var array<string, string>
      */
+    /**
+     * Programme PB-020: the processing notice an applicant agrees to — shown on the careers form and
+     * recorded with the consent, so the record always says what was agreed. The wording is a
+     * placeholder until the owner's legal text is supplied (OD-23).
+     */
+    public static function privacyNotice(): string
+    {
+        return 'I agree to '.Branding::tenantName().' processing my details for recruitment.';
+    }
+
     public const array SOURCE_CODES = [
         'naukri' => 'SRC-001',
         'indeed' => 'SRC-002',
@@ -195,6 +206,13 @@ class CareerApplicationService
 
             if ($data['consent_whatsapp'] ?? false) {
                 $this->preferences->set($candidate, CommunicationChannel::WhatsApp, PreferenceStatus::Allowed, self::consentSource($attribution), reason: 'Consented when applying online');
+            }
+
+            // Programme PB-020 (D-07): the candidate's agreement to the processing of their
+            // application, with the exact notice they agreed to — kept in the append-only audit.
+            if (filter_var($data['privacy_consent'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $notice = self::privacyNotice();
+                AuditLog::record($candidate, 'candidate_privacy_consent', null, ['application_id' => $application->id, 'channel' => $attribution['channel'] ?? 'career_site', 'notice' => $notice, 'notice_sha256' => hash('sha256', $notice), 'given_at' => now()->toIso8601String()]);
             }
 
             $this->timeline->record(

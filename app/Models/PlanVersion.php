@@ -53,6 +53,16 @@ class PlanVersion extends Model
         return $this->hasMany(PlanEntitlement::class);
     }
 
+    /**
+     * The catalog prices in force for new subscriptions — one per currency and interval.
+     *
+     * @return HasMany<BillingPrice, $this>
+     */
+    public function currentPrices(): HasMany
+    {
+        return $this->hasMany(BillingPrice::class)->where('is_current', true);
+    }
+
     public function label(): string
     {
         return "{$this->plan->name} v{$this->version}";

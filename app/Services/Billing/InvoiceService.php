@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
  * start) from the subscription's price snapshot — the amount it was bought or changed at, never
  * today's catalog price. Numbered from the platform's single series at issue; immutable after.
  * Tax: none is calculated (owner decision D-S4-O7); the structure (tax_minor, tax_details) is there.
+ * Due: after the agreement's payment terms, else billing.payment_terms_days (programme PB-008).
  */
 class InvoiceService
 {
@@ -63,7 +64,8 @@ class InvoiceService
             'plan_version_id' => $subscription->plan_version_id,
             'billing_price_id' => $subscription->billing_price_id,
             'issued_at' => now(),
-            'due_at' => now(),
+            // Programme PB-008: the agreement's payment terms, else the platform default (0 = on issue).
+            'due_at' => now()->addDays($subscription->billing_agreement_id !== null ? (int) $subscription->agreement?->payment_terms_days : (int) config('billing.payment_terms_days', 0)),
             'paid_at' => $free ? now() : null,
         ]);
 
@@ -79,7 +81,7 @@ class InvoiceService
      */
     public function void(BillingInvoice $invoice, string $reason, ?User $operator = null): BillingInvoice
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assertBilling($operator);
         $reason = trim($reason);
 
         if ($reason === '') {

@@ -3,6 +3,7 @@
 namespace App\Services\Automation;
 
 use App\Enums\ActionPriority;
+use App\Enums\Entitlement;
 use App\Enums\EscalationStatus;
 use App\Enums\RecruiterActionStatus;
 use App\Enums\RecruiterActionType;
@@ -11,6 +12,7 @@ use App\Models\AutomationEscalation;
 use App\Models\AutomationExecution;
 use App\Models\RecruiterAction;
 use App\Services\Automation\Actions\Handlers\SendCommunicationAction;
+use App\Services\Entitlements\EntitlementService;
 use App\Services\NotificationDispatchService;
 use App\Services\RecruiterActionService;
 use Carbon\CarbonInterface;
@@ -93,6 +95,12 @@ class EscalationService
 
             if ($execution === null || $context === null || $execution->rule === null || ! $execution->rule->isActive()) {
                 return $this->close($escalation, EscalationStatus::Cancelled, 'Rule is no longer active or the record no longer exists.');
+            }
+
+            // Programme PB-009 (D-01): an escalation is automation — like AutomationEngine::run, a plan
+            // without automation.rules sends nothing more and the pending step is cancelled.
+            if (! app(EntitlementService::class)->allows(Entitlement::AutomationRules)) {
+                return $this->close($escalation, EscalationStatus::Cancelled, 'Automation is not part of the current plan.');
             }
 
             // Phase 8.7 (SEC-87-06, D8.7-016/023): an escalation acts on the rule owner's authority,

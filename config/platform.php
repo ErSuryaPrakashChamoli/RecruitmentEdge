@@ -44,6 +44,7 @@ return [
          */
         'retain_tables' => [
             'audit_logs',
+            'billing_agreements',
             'billing_customers',
             'billing_events',
             'billing_invoices',
@@ -61,5 +62,39 @@ return [
         'disk' => 'local',
         // Rows read per query while exporting.
         'chunk' => 1000,
+    ],
+
+    /*
+     * The first sign-ins of a new install, created once by
+     * `php artisan db:seed --class=PlatformBootstrapSeeder --force`: the platform administrator and,
+     * when a slug is given, the first tenant with its owner (CHRO). Nothing has a default password —
+     * an identity that already exists keeps its own. Remove the passwords from .env after the run.
+     */
+    /*
+     * Programme PB-024: the internal demo / QA tenant (`db:seed --class=DemoTenantSeeder`), never in
+     * production. Synthetic people at DEMO_EMAIL_DOMAIN (reserved, undeliverable by default), all
+     * signing in with DEMO_PASSWORD (required; staff password policy). Keep the outbound guard on.
+     */
+    'demo' => [
+        'slug' => env('DEMO_TENANT_SLUG', 'demo'),
+        'password' => env('DEMO_PASSWORD'),
+        'email_domain' => env('DEMO_EMAIL_DOMAIN', 'demo.invalid'),
+    ],
+
+    'bootstrap' => [
+        'administrator' => [
+            'name' => env('PLATFORM_ADMIN_NAME', 'Platform Administrator'),
+            'email' => env('PLATFORM_ADMIN_EMAIL'),
+            'password' => env('PLATFORM_ADMIN_PASSWORD'),
+        ],
+        'tenant' => [
+            'slug' => env('BOOTSTRAP_TENANT_SLUG'),
+            'name' => env('BOOTSTRAP_TENANT_NAME'),
+            'plan' => env('BOOTSTRAP_TENANT_PLAN', 'enterprise'),
+            'owner_name' => env('BOOTSTRAP_OWNER_NAME', 'Administrator'),
+            'owner_email' => env('BOOTSTRAP_OWNER_EMAIL'),
+            // Empty: the owner is invited by email and chooses a password from the link instead.
+            'owner_password' => env('BOOTSTRAP_OWNER_PASSWORD'),
+        ],
     ],
 ];

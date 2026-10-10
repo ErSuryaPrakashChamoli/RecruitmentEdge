@@ -20,16 +20,21 @@ use Illuminate\Support\Facades\Log;
  * amount retires the current price (kept, with its end) and starts the new one — subscriptions keep
  * the snapshot they bought, and an invoice never uses a later price. Platform only; audited in the
  * platform stream. Production prices are an owner decision: nothing here seeds any.
+ *
+ * Which versions take a catalog price is decided once, by ineligibility(): a published version of an
+ * offered plan. Internal plans are sold only through a customer's agreement (its negotiated amount);
+ * retired plans and retired versions are no longer sold. The panel asks the same method, so the
+ * "Set price" action and the service never disagree. A missing price stays missing until someone
+ * publishes one: nothing creates prices on its own.
  */
 class PriceCatalogService
 {
     public function publish(PlanVersion $version, Money $amount, BillingInterval $interval, ?User $operator = null): BillingPrice
     {
-        PlatformOperatorGate::assert($operator);
-        $version->loadMissing('plan');
+        PlatformOperatorGate::assertCommercial($operator);
 
-        if ($version->status !== PlanVersionStatus::Published || $version->plan->status !== PlanStatus::Active) {
-            throw new DomainException("{$version->label()} is not offered for sale.");
+        if (($reason = $this->ineligibility($version)) !== null) {
+            throw new DomainException($reason);
         }
 
         return TenantContext::current()->runWithoutTenant(fn (): BillingPrice => DB::transaction(function () use ($version, $amount, $interval, $operator): BillingPrice {
@@ -58,6 +63,21 @@ class PriceCatalogService
 
             return $price;
         }));
+    }
+
+    /**
+     * Why $version cannot take a new catalog price, or null when it can.
+     */
+    public function ineligibility(PlanVersion $version): ?string
+    {
+        $version->loadMissing('plan');
+
+        return match (true) {
+            $version->status !== PlanVersionStatus::Published => "Version {$version->version} of {$version->plan->name} is retired and not offered for sale: a retired version takes no new price. Publish a new version to sell the plan again.",
+            $version->plan->status === PlanStatus::Retired => "{$version->plan->name} is retired and not offered for sale: offer it again (Edit plan) before pricing it.",
+            $version->plan->status === PlanStatus::Internal => "{$version->plan->name} is internal and not offered for sale at a list price: each customer's price is set in their agreement. To give it a list price, offer it (Edit plan → Offered).",
+            default => null,
+        };
     }
 
     public function current(PlanVersion $version, string $currency, BillingInterval $interval): ?BillingPrice
