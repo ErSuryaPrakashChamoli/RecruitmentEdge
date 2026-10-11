@@ -11,7 +11,8 @@ use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsureStaffMfa;
 use App\Http\Middleware\ResolveTenantFromRoute;
 use Illuminate\Support\Facades\Route;
-//stage 1
+
+// stage 1
 Route::get('/', function () {
     return view('welcome');
 });

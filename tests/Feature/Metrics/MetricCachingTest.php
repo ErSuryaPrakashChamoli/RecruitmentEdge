@@ -9,8 +9,10 @@ use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Metrics\MetricQuery;
+use App\Services\Metrics\MetricResult;
 use App\Services\Metrics\MetricService;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Phase 8.5 (D14): a cacheable metric is reused only for the same metric version, viewer scope,
@@ -66,11 +68,11 @@ test('a cached result survives a store that never unserializes objects', functio
     $second = app(MetricService::class)->get('hiring.time_to_hire', $query);
     $offers = app(MetricService::class)->get('outcome.status_observations', $query);
 
-    expect($second)->toBeInstanceOf(\App\Services\Metrics\MetricResult::class)
+    expect($second)->toBeInstanceOf(MetricResult::class)
         ->and($second->toArray())->toBe($first->toArray())
         ->and(app(MetricService::class)->get('outcome.status_observations', $query)->toArray())->toBe($offers->toArray());
 
-    \Illuminate\Support\Facades\Cache::store('file')->flush();
+    Cache::store('file')->flush();
 });
 
 test('a real-time metric is never cached', function (): void {
