@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\PlanStatus;
+use App\Enums\PlanVersionStatus;
 use App\Enums\PlatformCapability;
 use App\Enums\SubscriptionSource;
 use App\Filament\Platform\Pages\Invoices;
@@ -14,12 +16,15 @@ use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\BillingSubscription;
 use App\Models\Department;
+use App\Models\Plan;
 use App\Models\PlanVersion;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Services\Billing\PaymentService;
 use App\Services\Billing\SubscriptionService;
+use App\Services\Platform\Commercial\PlanCatalog;
 use App\Services\Platform\PlatformAuthorization;
+use App\Services\Platform\PlatformDirectory;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -151,6 +156,40 @@ test('the plan catalog lists every published version with its grants, prices and
         ->assertTableActionDoesNotExist('delete')
         ->mountTableAction('view', $growth)
         ->assertMountedActionModalSee(['Staff seats', 'INR 4,999.00', 'INR 49,990.00', 'Current']);
+});
+
+test('the plan comparison shows every assignable plan at its latest published version, side by side — never a retired plan or version', function (): void {
+    $growth = Plan::query()->where('code', 'growth')->sole();
+
+    foreach ([2 => [PlanVersionStatus::Published, 40], 3 => [PlanVersionStatus::Retired, 60]] as $number => [$status, $seats]) {
+        $version = PlanVersion::query()->create(['plan_id' => $growth->id, 'version' => $number, 'status' => $status, 'published_at' => now()]);
+
+        foreach ([...PlanCatalog::definitions()['growth']['versions'][1], 'members.active.max' => $seats] as $key => $value) {
+            $version->entitlements()->create(['key' => $key, ...PlanCatalog::stored($value)]);
+        }
+    }
+
+    Plan::query()->where('code', 'enterprise')->update(['status' => PlanStatus::Retired]);
+
+    $comparison = app(PlatformDirectory::class)->planComparison();
+
+    expect($comparison)->toBe([
+        'plans' => ['Legacy (all features, no limits) v1', 'Starter v1', 'Growth v2'],
+        'rows' => [
+            ['entitlement' => 'AI assistant', 'values' => ['Included', 'Not included', 'Included']],
+            ['entitlement' => 'Automation', 'values' => ['Included', 'Not included', 'Included']],
+            ['entitlement' => 'Job board distribution', 'values' => ['Included', 'Included', 'Included']],
+            ['entitlement' => 'Data exports', 'values' => ['Included', 'Included', 'Included']],
+            ['entitlement' => 'Active requisitions', 'values' => ['Unlimited', '10', '50']],
+            ['entitlement' => 'Staff seats', 'values' => ['Unlimited', '5', '40']],
+            ['entitlement' => 'API access', 'values' => ['Not included', 'Not included', 'Not included']],
+            ['entitlement' => 'Webhooks', 'values' => ['Not included', 'Not included', 'Not included']],
+        ],
+    ]);
+
+    Livewire::test(Plans::class)
+        ->assertSeeInOrder(['Plan comparison', 'Legacy (all features, no limits) v1', 'Starter v1', 'Growth v2', 'Staff seats', 'Unlimited'])
+        ->assertDontSee(['Enterprise v1', 'Growth v3']);
 });
 
 test('subscriptions, invoices and payments list every tenant\'s records, narrowed on the server by filter or tenant', function (): void {

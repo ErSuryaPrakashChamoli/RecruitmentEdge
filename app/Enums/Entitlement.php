@@ -59,6 +59,23 @@ enum Entitlement: string
     }
 
     /**
+     * What the entitlement covers, for whoever decides what a plan or a client gets.
+     */
+    public function description(): string
+    {
+        return match ($this) {
+            self::AiAssistant => 'AI Copilot, summaries, indexing and AI insight — every call to an AI provider.',
+            self::AutomationRules => 'Creating and activating automation rules, and the engine running them.',
+            self::DistributionJobBoards => 'Publishing postings to external job boards. The careers site is always included.',
+            self::ExportsData => 'Table exports and report CSV downloads.',
+            self::RequisitionsActiveMax => 'Requisitions that are not closed or cancelled.',
+            self::MembersActiveMax => 'Staff members whose access to the organisation is active.',
+            self::ApiAccess => 'Issuing API credentials, and every request made with them.',
+            self::IntegrationsWebhooks => 'Outbound event delivery and inbound webhooks.',
+        };
+    }
+
+    /**
      * What a person sees when the entitlement stops them (never plan or platform internals).
      */
     public function unavailableMessage(): string

@@ -4,20 +4,25 @@ use App\Enums\BillingInterval;
 use App\Enums\Entitlement;
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\PlanStatus;
+use App\Enums\PlanVersionStatus;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Filament\Platform\Pages\Invoices;
 use App\Filament\Platform\Pages\Payments;
+use App\Filament\Platform\Pages\Plans;
 use App\Filament\Platform\Pages\TenantDetail;
 use App\Models\AuditLog;
 use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\BillingSubscription;
+use App\Models\PlanVersion;
 use App\Models\Tenant;
 use App\Services\Billing\PaymentService;
 use App\Services\Platform\PlatformDirectory;
 use App\Services\Platform\TenantCommercialService;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -230,6 +235,163 @@ test('a billing record of another tenant is never reached through the tenant on 
         ->and(fn () => $commercial->recordFullPayment($other, $invoice->id, 'X', 'Wrong tenant', $this->platform->administrator))->toThrow(DomainException::class, 'not one of')
         ->and(fn () => $commercial->refundRemaining($other, $payment->id, 'Wrong tenant', $this->platform->administrator))->toThrow(DomainException::class, 'not one of')
         ->and($payment->fresh()->status)->toBe(PaymentStatus::Succeeded);
+});
+
+test('an administrator builds a client\'s own plan by ticking modules and choosing limits, then moves the client to it', function (): void {
+    $tenant = $this->billing->tenant('paying');
+
+    Livewire::test(Plans::class)
+        ->callAction(TestAction::make('createPlan')->table(), data: [
+            'name' => 'Paying Co package', 'code' => 'paying-co', 'status' => PlanStatus::Internal->value,
+            'grant_AiAssistant' => true, 'grant_AutomationRules' => false, 'grant_DistributionJobBoards' => true, 'grant_ExportsData' => false, 'grant_ApiAccess' => true, 'grant_IntegrationsWebhooks' => false,
+            'grant_RequisitionsActiveMax_mode' => 'limited', 'grant_RequisitionsActiveMax' => 30,
+            'grant_MembersActiveMax_mode' => 'unlimited',
+        ])
+        ->assertHasNoFormErrors()
+        ->assertNotified('Paying Co package v1 published')
+        ->assertSee('Paying Co package v1');
+
+    commercialActionsOn($tenant)->callAction('changePlan', ['plan' => 'paying-co', 'reason' => 'Signed the custom package'])->assertNotified('Plan changed');
+
+    expect(collect(app(PlatformDirectory::class)->entitlements($tenant->fresh()))->mapWithKeys(fn (array $line): array => [$line['entitlement']->label() => $line['effective']])->all())->toBe([
+        'AI assistant' => 'Included', 'Automation' => 'Not included', 'Job board distribution' => 'Included', 'Data exports' => 'Not included',
+        'Active requisitions' => '30', 'Staff seats' => 'Unlimited', 'API access' => 'Included', 'Webhooks' => 'Not included',
+    ]);
+});
+
+test('creating a plan needs a name, a code of lowercase letters, digits and hyphens, and a number for each limit that is limited', function (): void {
+    $plans = DB::table('plans')->count();
+
+    Livewire::test(Plans::class)
+        ->callAction(TestAction::make('createPlan')->table(), data: ['name' => '', 'code' => 'Paying Co', 'grant_MembersActiveMax_mode' => 'limited', 'grant_MembersActiveMax' => null, 'grant_RequisitionsActiveMax_mode' => 'limited', 'grant_RequisitionsActiveMax' => -1])
+        ->assertHasFormErrors(['name' => 'required', 'code' => 'regex', 'grant_MembersActiveMax' => 'required', 'grant_RequisitionsActiveMax' => 'min']);
+
+    expect(DB::table('plans')->count())->toBe($plans);
+});
+
+test('a new version starts from the version it is published from, and moves nobody', function (): void {
+    $growth = PlanVersion::query()->whereHas('plan', fn ($plan) => $plan->where('code', 'growth'))->sole();
+    $tenant = $this->billing->tenant('paying');
+
+    Livewire::test(Plans::class)
+        ->mountAction(TestAction::make('publishVersion')->table($growth))
+        ->assertSchemaStateSet(['grant_AiAssistant' => true, 'grant_ApiAccess' => false, 'grant_RequisitionsActiveMax_mode' => 'limited', 'grant_RequisitionsActiveMax' => 50, 'grant_MembersActiveMax' => 25])
+        ->fillForm(['grant_MembersActiveMax' => 40, 'notes' => 'More seats'])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Growth v2 published');
+
+    expect(app(PlatformDirectory::class)->offeredPlans()['growth'])->toMatchArray(['label' => 'Growth (v2)'])
+        ->and(app(PlatformDirectory::class)->offeredPlans()['growth']['grants'])->toMatchArray(['Staff seats' => '40', 'Active requisitions' => '50', 'AI assistant' => 'Included', 'API access' => 'Not included'])
+        ->and(app(PlatformDirectory::class)->currentAssignment($tenant)['version'])->toBe(1);
+});
+
+test('an administrator sets a price from the plan catalog: the current price is retired and kept, and the same amount again changes nothing', function (): void {
+    $growth = PlanVersion::query()->whereHas('plan', fn ($plan) => $plan->where('code', 'growth'))->sole();
+    $setPrice = fn () => Livewire::test(Plans::class)
+        ->mountAction(TestAction::make('setPrice')->table($growth))
+        ->assertSchemaStateSet(['currency' => 'INR', 'interval' => BillingInterval::Month->value])
+        ->fillForm(['amount' => '5499.00'])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Growth v1: INR 5,499.00 / Monthly');
+
+    $setPrice();
+
+    $new = BillingPrice::query()->where('plan_version_id', $growth->id)->where('currency', 'INR')->where('interval', BillingInterval::Month->value)->where('is_current', true)->sole();
+    $prices = BillingPrice::query()->count();
+
+    expect($new)->amount_minor->toBe(549900)->created_by->toBe($this->platform->administrator->id)
+        ->and($this->billing->prices['growth']->fresh())->is_current->toBeNull()->status->toBe('retired')->amount_minor->toBe(499900)
+        ->and($this->billing->prices['growthYearly']->fresh()->is_current)->toBeTrue()
+        ->and(AuditLog::query()->withoutTenancy()->where('action', 'billing_price_published')->where('auditable_id', $new->id)->sole())
+        ->actor_kind->toBe('platform')
+        ->user_id->toBe($this->platform->administrator->id);
+
+    $setPrice();
+
+    expect(BillingPrice::query()->count())->toBe($prices)
+        ->and($new->fresh()->is_current)->toBeTrue();
+});
+
+test('a price needs an amount in the currency\'s decimals, and only a published version of an offered plan can be priced', function (): void {
+    $growth = PlanVersion::query()->whereHas('plan', fn ($plan) => $plan->where('code', 'growth'))->sole();
+    $prices = BillingPrice::query()->orderBy('id')->get(['id', 'amount_minor', 'is_current'])->toArray();
+
+    Livewire::test(Plans::class)
+        ->callAction(TestAction::make('setPrice')->table($growth), data: ['amount' => 'free'])
+        ->assertHasFormErrors(['amount' => 'regex']);
+
+    Livewire::test(Plans::class)
+        ->callAction(TestAction::make('setPrice')->table($growth), data: ['amount' => '5499.999'])
+        ->assertNotified('Not done');
+
+    app(TenantCommercialService::class)->updatePlan('growth', 'Growth', null, PlanStatus::Internal, $this->platform->administrator);
+
+    Livewire::test(Plans::class)->assertActionHidden(TestAction::make('setPrice')->table($growth->fresh()));
+
+    expect(fn () => app(TenantCommercialService::class)->publishPrice($growth->fresh(), '5499.00', 'INR', BillingInterval::Month->value, $this->platform->administrator))->toThrow(DomainException::class, 'not offered')
+        ->and(BillingPrice::query()->orderBy('id')->get(['id', 'amount_minor', 'is_current'])->toArray())->toBe($prices);
+});
+
+test('customising a client starts from what it has now; values that differ from its plan become overrides, values equal to it follow the plan', function (): void {
+    $tenant = $this->billing->tenant('paying');
+    app(TenantCommercialService::class)->setOverride($tenant, Entitlement::ExportsData, false, 'Exports paused', null, $this->platform->administrator);
+
+    commercialActionsOn($tenant)
+        ->mountAction('customiseEntitlements')
+        ->assertSchemaStateSet(['grant_ExportsData' => false, 'grant_AiAssistant' => true, 'grant_ApiAccess' => false, 'grant_MembersActiveMax_mode' => 'limited', 'grant_MembersActiveMax' => 25])
+        ->fillForm(['grant_ExportsData' => true, 'grant_ApiAccess' => true, 'grant_MembersActiveMax' => 12, 'reason' => 'Client package'])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Modules and limits saved');
+
+    expect(commercialActionsEntitlement($tenant, Entitlement::ExportsData))->override->toBeNull()->source->toBe('plan')->effective->toBe('Included')
+        ->and(commercialActionsEntitlement($tenant, Entitlement::ApiAccess))->source->toBe('override')->effective->toBe('Included')
+        ->and(commercialActionsEntitlement($tenant, Entitlement::MembersActiveMax))->source->toBe('override')->effective->toBe('12')
+        ->and(commercialActionsEntitlement($tenant, Entitlement::AiAssistant))->override->toBeNull()
+        ->and(AuditLog::query()->withoutTenancy()->where('tenant_id', $tenant->id)->where('action', 'entitlement_override_removed')->sole())
+        ->actor_kind->toBe('platform')
+        ->user_id->toBe($this->platform->administrator->id);
+});
+
+test('customising needs a reason and a whole number for each limited limit; nothing is saved otherwise', function (): void {
+    $tenant = $this->billing->tenant('paying');
+
+    commercialActionsOn($tenant)
+        ->mountAction('customiseEntitlements')
+        ->fillForm(['grant_MembersActiveMax' => -1, 'grant_RequisitionsActiveMax' => null, 'reason' => ''])
+        ->callMountedAction()
+        ->assertHasFormErrors(['grant_MembersActiveMax' => 'min', 'grant_RequisitionsActiveMax' => 'required', 'reason' => 'required']);
+
+    expect(DB::table('tenant_entitlement_overrides')->where('tenant_id', $tenant->id)->count())->toBe(0);
+});
+
+test('plan authoring and customising a client are for administrators only; the adapter refuses support and compliance on its own', function (): void {
+    $tenant = $this->billing->tenant('paying');
+    $growth = PlanVersion::query()->whereHas('plan', fn ($plan) => $plan->where('code', 'growth'))->sole();
+    $values = app(PlatformDirectory::class)->versionValues($growth);
+    $commercial = app(TenantCommercialService::class);
+    $versions = PlanVersion::query()->count();
+
+    foreach ([$this->platform->support, $this->platform->compliance] as $operator) {
+        $this->actingAs($operator);
+
+        commercialActionsOn($tenant)->assertActionHidden('customiseEntitlements');
+
+        expect(fn () => $commercial->createPlan('sneaky', 'Sneaky', null, PlanStatus::Active, $values, null, $operator))->toThrow(DomainException::class)
+            ->and(fn () => $commercial->publishPlanVersion('growth', [...$values, Entitlement::MembersActiveMax->value => 999], null, $operator))->toThrow(DomainException::class)
+            ->and(fn () => $commercial->updatePlan('growth', 'Growth', null, PlanStatus::Retired, $operator))->toThrow(DomainException::class)
+            ->and(fn () => $commercial->retirePlanVersion($growth->id, $operator))->toThrow(DomainException::class)
+            ->and(fn () => $commercial->publishPrice($growth, '1.00', 'INR', BillingInterval::Month->value, $operator))->toThrow(DomainException::class)
+            ->and(fn () => $commercial->customiseEntitlements($tenant, [Entitlement::ApiAccess->value => true], 'x', null, $operator))->toThrow(DomainException::class);
+    }
+
+    expect(PlanVersion::query()->count())->toBe($versions)
+        ->and($this->billing->prices['growth']->fresh()->is_current)->toBeTrue()
+        ->and($growth->fresh())->status->toBe(PlanVersionStatus::Published)
+        ->and(app(PlatformDirectory::class)->offeredPlans())->toHaveKey('growth')
+        ->and(DB::table('tenant_entitlement_overrides')->where('tenant_id', $tenant->id)->count())->toBe(0);
 });
 
 test('only administrators see or perform commercial actions; the adapter refuses support and compliance on its own', function (): void {

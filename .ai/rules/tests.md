@@ -31,3 +31,6 @@ Multi-tenant identity fixtures: Tests\Feature\IdentityAccess\IdentityWorld::buil
 
 ## Dispatch inside TenantContext::run() with a statement, not an arrow fn
 `run($tenant, fn () => SomeJob::dispatch())` returns the PendingDispatch, which dispatches when destroyed — after run() has restored the previous tenant, so the payload names the wrong tenant. Use `function (): void { SomeJob::dispatch(); }` so it is dispatched inside the tenant.
+
+## Tests must never read a cached app config
+phpunit.xml sets APP_CONFIG_CACHE=bootstrap/cache/config.testing.php. Without it, a `php artisan config:cache` made for local use replaces every phpunit <env> value and RefreshDatabase runs migrate:fresh on the database in .env (this wiped the local hrms DB on 2026-10-10). Never remove that line; a run that logs `local.` instead of `testing.` is hitting a real database — stop it.

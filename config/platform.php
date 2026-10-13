@@ -62,4 +62,27 @@ return [
         // Rows read per query while exporting.
         'chunk' => 1000,
     ],
+
+    /*
+     * The first sign-ins of a new install, created once by
+     * `php artisan db:seed --class=PlatformBootstrapSeeder --force`: the platform administrator and,
+     * when a slug is given, the first tenant with its owner (CHRO). Nothing has a default password —
+     * an identity that already exists keeps its own. Remove the passwords from .env after the run.
+     */
+    'bootstrap' => [
+        'administrator' => [
+            'name' => env('PLATFORM_ADMIN_NAME', 'Platform Administrator'),
+            'email' => env('PLATFORM_ADMIN_EMAIL'),
+            'password' => env('PLATFORM_ADMIN_PASSWORD'),
+        ],
+        'tenant' => [
+            'slug' => env('BOOTSTRAP_TENANT_SLUG'),
+            'name' => env('BOOTSTRAP_TENANT_NAME'),
+            'plan' => env('BOOTSTRAP_TENANT_PLAN', 'enterprise'),
+            'owner_name' => env('BOOTSTRAP_OWNER_NAME', 'Administrator'),
+            'owner_email' => env('BOOTSTRAP_OWNER_EMAIL'),
+            // Empty: the owner is invited by email and chooses a password from the link instead.
+            'owner_password' => env('BOOTSTRAP_OWNER_PASSWORD'),
+        ],
+    ],
 ];

@@ -10,6 +10,7 @@ use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Enums\SupportScope;
 use App\Enums\TenantStatus;
+use App\Filament\Platform\Concerns\EditsEntitlements;
 use App\Filament\Platform\Concerns\InteractsWithPlatform;
 use App\Filament\Platform\Widgets\TenantMembers;
 use App\Models\BillingInvoice;
@@ -40,6 +41,7 @@ use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Livewire;
@@ -48,6 +50,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -61,6 +64,7 @@ use Livewire\Attributes\Locked;
  */
 class TenantDetail extends Page
 {
+    use EditsEntitlements;
     use InteractsWithPlatform;
 
     protected static ?string $slug = 'tenants/{tenant}';
@@ -648,14 +652,42 @@ class TenantDetail extends Page
                 ->modalDescription(fn (): string => 'WHAT: the tenant moves to the chosen plan at its latest published version, and its entitlements change as compared below; overrides still apply. WHEN: immediately. CURRENT: '.($this->assignment === null ? 'no plan' : "{$this->assignment['plan']} v{$this->assignment['version']}").'. REVERSIBLE: yes — assign the previous plan again. A lower limit refuses new usage above it; existing data is kept.')
                 ->schema(fn (): array => [
                     Select::make('plan')->label('New plan')->required()->live()
-                        ->options(collect(app(PlatformDirectory::class)->offeredPlans())->map(fn (array $plan): string => $plan['label'])->all()),
+                        ->options(fn (): array => collect(app(PlatformDirectory::class)->assignablePlans())
+                            ->groupBy(fn (array $plan): string => $plan['internal'] ? 'Custom / internal' : 'Offered', preserveKeys: true)
+                            ->map(fn ($plans) => $plans->map(fn (array $plan): string => $plan['label'])->all())
+                            ->sortKeysDesc()
+                            ->all()),
                     KeyValueEntry::make('comparison')->label('Plan values: current → new')->keyLabel('Entitlement')->valueLabel('Change')
                         ->visible(fn (Get $get): bool => filled($get('plan')))
                         ->state(fn (Get $get): array => $this->planComparison((string) $get('plan'))),
                     Textarea::make('reason')->required()->maxLength(255),
                 ])
                 ->modalSubmitActionLabel('Change plan')
-                ->action(fn (array $data) => self::perform(fn (User $operator) => app(TenantCommercialService::class)->assignPlan($this->tenant, (string) $data['plan'], (string) $data['reason'], $operator), 'Plan changed')),
+                ->action(fn (array $data) => self::perform(fn (User $operator) => app(TenantCommercialService::class)->assignPlan($this->tenant, (string) $data['plan'], (string) $data['reason'], $operator, allowInternal: app(PlatformDirectory::class)->assignablePlans()[(string) $data['plan']]['internal'] ?? false), 'Plan changed')),
+            Action::make('customiseEntitlements')
+                ->label('Customise modules & limits')
+                ->icon('heroicon-o-squares-plus')
+                ->visible($manages)
+                ->modalHeading(fn (): string => "Customise {$this->tenant->name}'s modules and limits")
+                ->modalDescription(fn (): string => "WHAT: {$this->tenant->name} gets exactly what you set below. A value equal to the plan's follows the plan (and changes with it); any other value is an override, listed on the Commercial tab. WHEN: immediately. REVERSIBLE: yes — set the value back to the plan's.")
+                ->modalWidth(Width::FourExtraLarge)
+                ->fillForm(fn (): array => self::entitlementFormState($this->configuredValues()))
+                ->schema(fn (): array => [
+                    ...self::entitlementFields(fn (Entitlement $entitlement): string => 'Plan: '.($this->entitlementLine($entitlement->value)['plan'] ?? 'Not included').'. '.$entitlement->description()),
+                    DateTimePicker::make('ends_at')->label('Overrides end (optional)')->helperText('Each value that differs from the plan goes back to the plan at this time.')->after('now'),
+                    Textarea::make('reason')->required()->maxLength(255),
+                ])
+                ->modalSubmitActionLabel('Save')
+                ->action(fn (array $data) => self::perform(
+                    fn (User $operator): array => app(TenantCommercialService::class)->customiseEntitlements($this->tenant, self::entitlementValues($data), (string) $data['reason'], filled($data['ends_at'] ?? null) ? CarbonImmutable::parse((string) $data['ends_at']) : null, $operator),
+                    fn (array $changed): Notification => $changed['set'] === [] && $changed['removed'] === []
+                        ? Notification::make()->title('Nothing changed')->body('Every value was already in place.')->info()
+                        : Notification::make()->title('Modules and limits saved')->body(collect([
+                            $changed['set'] === [] ? null : 'Overridden: '.implode(', ', array_map(fn (Entitlement $entitlement): string => $entitlement->label(), $changed['set'])).'.',
+                            $changed['removed'] === [] ? null : 'Back to the plan: '.implode(', ', array_map(fn (Entitlement $entitlement): string => $entitlement->label(), $changed['removed'])).'.',
+                        ])->filter()->implode(' '))->success(),
+                ))
+                ->after(fn () => $this->forgetTenant()),
             Action::make('setOverride')
                 ->label('Set entitlement override')
                 ->icon('heroicon-o-adjustments-vertical')
@@ -822,7 +854,7 @@ class TenantDetail extends Page
      */
     private function planComparison(string $planCode): array
     {
-        $new = app(PlatformDirectory::class)->offeredPlans()[$planCode]['grants'] ?? [];
+        $new = app(PlatformDirectory::class)->assignablePlans()[$planCode]['grants'] ?? [];
 
         return collect($this->entitlements)->mapWithKeys(function (array $line) use ($new): array {
             $label = $line['entitlement']->label();
@@ -830,6 +862,21 @@ class TenantDetail extends Page
 
             return [$label => $line['plan'] === $after ? "{$after} (unchanged)" : "{$line['plan']} → {$after}"];
         })->all();
+    }
+
+    /**
+     * What each entitlement is set to for the tenant now: its override while in force, otherwise
+     * what the plan grants.
+     *
+     * @return array<string, bool|int|string> registry key => value
+     */
+    private function configuredValues(): array
+    {
+        return collect($this->entitlements)->mapWithKeys(fn (array $line): array => [
+            $line['entitlement']->value => $line['override_value'] !== null && ($line['override_ends'] === null || CarbonImmutable::parse($line['override_ends'])->isFuture())
+                ? $line['override_value']
+                : $line['plan_value'],
+        ])->all();
     }
 
     /**
