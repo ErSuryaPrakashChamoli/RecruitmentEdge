@@ -57,6 +57,7 @@ class DemoTenantSeeder extends Seeder
      * @var list<array{first: string, last: string, local: string, role: string, designation: string, interviewer?: bool}>
      */
     private const array TEAM = [
+        ['first' => 'Priya', 'last' => 'Nair', 'local' => 'hrhead', 'role' => 'vp_hr', 'designation' => 'DSG-VPHR'],
         ['first' => 'Meera', 'last' => 'Iyer', 'local' => 'manager', 'role' => 'manager', 'designation' => 'DSG-MGR'],
         ['first' => 'Arjun', 'last' => 'Mehta', 'local' => 'recruiter', 'role' => 'recruiter', 'designation' => 'DSG-RCT'],
         ['first' => 'Sara', 'last' => 'Khan', 'local' => 'recruiter2', 'role' => 'recruiter', 'designation' => 'DSG-RCT'],
