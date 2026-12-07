@@ -27,6 +27,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Platform/Commercial/** | .ai/rules/commercial.md |
 | app/Services/Communication/** | .ai/rules/communication.md |
 | resources/css/filament/admin/theme.css,resources/views/filament/components/theme-*.blade.php,app/Providers/Filament/AdminPanelProvider.php | .ai/rules/components-providers-filament.md |
+| app/Livewire/CommandPalette.php,app/Providers/Filament/AdminPanelProvider.php,resources/views/filament/components/command-palette-trigger.blade.php | .ai/rules/components.md |
 | app/Models/Concerns/Auditable.php,app/Models/*.php | .ai/rules/concerns-models.md |
 | app/Models/AuditLog.php,app/Jobs/Concerns/**,app/Providers/AppServiceProvider.php | .ai/rules/concerns-providers.md |
 | app/Models/AuditLog.php,app/Models/Concerns/Auditable.php | .ai/rules/concerns.md |

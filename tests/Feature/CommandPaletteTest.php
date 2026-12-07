@@ -10,6 +10,7 @@ use App\Models\Offer;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
+use Filament\Livewire\GlobalSearch;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -26,6 +27,19 @@ test('the command palette is rendered on the dashboard', function (): void {
         ->get('/admin/acme')
         ->assertSuccessful()
         ->assertSeeLivewire(CommandPalette::class);
+});
+
+test('the top-bar search box opens the palette, in place of Filament\'s own global search', function (): void {
+    $user = User::factory()->create();
+    $user->assignRole('chro');
+
+    actingAs($user)
+        ->get('/admin/acme')
+        ->assertSuccessful()
+        ->assertDontSeeLivewire(GlobalSearch::class)
+        ->assertSee('data-command-palette-trigger', false)
+        ->assertSee('x-on:click="$dispatch(\'open-command-palette\')"', false)
+        ->assertSee('@open-command-palette.window="$wire.open()"', false);
 });
 
 test('a chro sees every permission-gated command', function (): void {
@@ -160,4 +174,22 @@ test('jump-to navigation is filtered by the search term', function (): void {
     expect($labels)->toContain('Audit Logs')
         ->not->toContain('Candidates')
         ->not->toContain('Dashboard');
+});
+
+test('searching finds the other globally searchable records too, only where the user has access', function (): void {
+    User::factory()->create(['name' => 'Zqx Staffer']);
+
+    $chro = User::factory()->create();
+    $chro->assignRole('chro');
+    actingAs($chro);
+
+    $results = collect(Livewire::test(CommandPalette::class)->set('search', 'Zqx Staffer')->get('results'));
+
+    expect($results->where('group', 'Users')->pluck('title')->all())->toBe(['Zqx Staffer']);
+
+    $recruiter = User::factory()->create();
+    $recruiter->assignRole('recruiter');
+    actingAs($recruiter);
+
+    expect(collect(Livewire::test(CommandPalette::class)->set('search', 'Zqx Staffer')->get('results'))->pluck('group')->all())->not->toContain('Users');
 });

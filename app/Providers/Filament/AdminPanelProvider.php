@@ -97,6 +97,13 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::BODY_END,
                 fn (): string => Blade::render('<livewire:command-palette />'),
             )
+            // One search: the top-bar Search box opens the Ctrl/Cmd+K palette, which also finds every
+            // record Filament's global search did, so Filament's own field is off.
+            ->globalSearch(false)
+            ->renderHook(
+                PanelsRenderHook::GLOBAL_SEARCH_BEFORE,
+                fn (): string => view('filament.components.command-palette-trigger')->render(),
+            )
             // SaaS-3: a trial tenant sees when its trial ends.
             ->renderHook(
                 PanelsRenderHook::BODY_START,
