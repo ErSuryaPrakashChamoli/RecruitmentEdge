@@ -6,6 +6,7 @@ use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\User;
+use App\Services\Metrics\MetricPeriod;
 use Database\Seeders\RolePermissionSeeder;
 use Livewire\Livewire;
 
@@ -115,7 +116,7 @@ test('truncated risk groups show the full total, a view all link, days to DOJ, a
     CandidateJoining::factory()->count(JoiningControlCenterWidget::RISK_GROUP_LIMIT + 2)->create([
         'candidate_application_id' => fn () => CandidateApplication::factory()->create(['recruiter_id' => $recruiter->id])->id,
         'status' => JoiningStatus::Expected,
-        'expected_doj' => now()->addDays(20),
+        'expected_doj' => MetricPeriod::now()->addDays(20)->toDateString(),
     ]);
 
     $user = User::factory()->create(['employee_id' => $recruiter->id]);

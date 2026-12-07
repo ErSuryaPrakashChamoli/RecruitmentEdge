@@ -35,6 +35,7 @@ class PlatformOverview extends StatsOverviewWidget
         $usable = collect(TenantStatus::usableValues())->sum(fn (string $status): int => (int) ($byStatus[$status] ?? 0));
         $closed = (int) $byStatus->sum() - $usable;
         $support = app(PlatformDirectory::class)->supportCounts();
+        $cases = app(PlatformDirectory::class)->supportCaseCounts();
 
         return [
             Stat::make('Tenants in use', $usable)->description("{$closed} closed, suspended or provisioning"),
@@ -47,6 +48,10 @@ class PlatformOverview extends StatsOverviewWidget
                 ->color('danger'),
             Stat::make('Failed jobs', DB::table('failed_jobs')->count())->description('All tenants and the platform'),
             Stat::make('Compliance exports', ComplianceExport::query()->where('status', ComplianceExportStatus::Ready->value)->count())->description('Ready, until they expire'),
+            // Programme PB-015.
+            Stat::make('Open support cases', $cases['open'])
+                ->description("{$cases['critical']} critical · {$cases['unassigned']} unassigned")
+                ->color($cases['critical'] > 0 ? 'danger' : ($cases['open'] > 0 ? 'warning' : 'success')),
         ];
     }
 }

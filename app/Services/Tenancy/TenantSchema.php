@@ -123,6 +123,8 @@ final class TenantSchema
         'talent_pools',
         'talent_signal_snapshots',
         // SaaS-4: the tenant's billing identity, subscriptions, invoices and payments.
+        // Programme PB-006: its commercial agreements.
+        'billing_agreements',
         'billing_customers',
         'billing_invoices',
         'billing_payments',
@@ -183,6 +185,8 @@ final class TenantSchema
         'tenant_deletion_requests',
         'compliance_exports',
         'platform_events',
+        // Programme PB-015: support cases about a tenant (or the platform); kept on purge.
+        'support_cases',
     ];
 
     /**
@@ -553,6 +557,10 @@ final class TenantSchema
         ],
         'billing_subscriptions' => [
             'billing_customer_id' => 'billing_customers',
+            'billing_agreement_id' => 'billing_agreements',
+        ],
+        'billing_agreements' => [
+            'supersedes_id' => 'billing_agreements',
         ],
         'ai_messages' => [
             'conversation_id' => 'ai_conversations',

@@ -143,13 +143,13 @@ test('requisitions at risk come from the current Hiring Health snapshots of open
 });
 
 test('the Outcome Loop withholds averages, minimum and maximum below the minimum sample in the service', function (): void {
-    $snapshot = HiringOutcomeSnapshot::factory()->create(['joined_on' => now()->toDateString()]);
+    $snapshot = HiringOutcomeSnapshot::factory()->create(['joined_on' => MetricPeriod::now()->toDateString()]);
     app(OutcomeService::class)->record(OutcomeType::TimeToHire, "snapshot:{$snapshot->id}:time_to_hire", [
         'result' => OutcomeResult::Measured, 'confidence' => OutcomeConfidence::High, 'value' => 12, 'unit' => 'days',
         'observed_at' => now(), 'hiring_outcome_snapshot_id' => $snapshot->id, 'requisition_id' => null,
     ]);
 
-    $section = app(OutcomeAnalyticsService::class)->section('time_to_hire', null, ['from' => now()->subDays(5)->toDateString(), 'to' => now()->toDateString()]);
+    $section = app(OutcomeAnalyticsService::class)->section('time_to_hire', null, ['from' => MetricPeriod::now()->subDays(5)->toDateString(), 'to' => MetricPeriod::now()->toDateString()]);
 
     expect($section['sample_size'])->toBe(1)
         ->and($section['value'])->toBeNull()
@@ -167,7 +167,7 @@ test('the Outcome Loop offer outcome leaves withdrawn offers out (D4)', function
         app(OutcomeCalculator::class)->offer($offer->fresh());
     }
 
-    $offers = app(OutcomeAnalyticsService::class)->section('offers', null, ['from' => now()->subDays(5)->toDateString(), 'to' => now()->toDateString()]);
+    $offers = app(OutcomeAnalyticsService::class)->section('offers', null, ['from' => MetricPeriod::now()->subDays(5)->toDateString(), 'to' => MetricPeriod::now()->toDateString()]);
 
     expect($offers['value'])->toBe(66.7)
         ->and($offers['sample_size'])->toBe(3)

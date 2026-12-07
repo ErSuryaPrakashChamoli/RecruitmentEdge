@@ -56,7 +56,7 @@ class AuditLog extends Model
      */
     private static ?string $defaultActorKind = null;
 
-    public const array ACTOR_KINDS = ['user', 'candidate', 'automation', 'ai', 'scheduler', 'console', 'queue', 'system', 'platform', 'api', 'integration'];
+    public const array ACTOR_KINDS = ['user', 'candidate', 'automation', 'ai', 'scheduler', 'console', 'queue', 'system', 'platform', 'api', 'integration', 'self_service'];
 
     protected static function booted(): void
     {

@@ -18,7 +18,7 @@ use Illuminate\Console\Command;
 #[Signature('platform:operator
     {action : grant, revoke or list}
     {email? : The identity\'s email address}
-    {role? : administrator, support or compliance}
+    {role? : owner, administrator, sales, customer_success, finance, support or compliance}
     {--reason= : Why (required to grant or revoke)}')]
 #[Description('Grant, revoke or list platform operator roles (no tenant access is ever implied)')]
 class PlatformOperatorCommand extends Command
@@ -36,7 +36,7 @@ class PlatformOperatorCommand extends Command
         $role = PlatformRole::tryFrom((string) $this->argument('role'));
 
         if ($user === null || $role === null || ! in_array($this->argument('action'), ['grant', 'revoke'], true)) {
-            $this->error('Usage: platform:operator grant|revoke <email> administrator|support|compliance --reason="…"');
+            $this->error('Usage: platform:operator grant|revoke <email> '.implode('|', array_column(PlatformRole::cases(), 'value')).' --reason="…"');
 
             return self::FAILURE;
         }

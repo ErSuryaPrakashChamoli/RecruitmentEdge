@@ -14,6 +14,7 @@ use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruitmentDailyActivity;
 use App\Models\RecruitmentDailyTarget;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruiterDailyMetricsService;
 use App\Services\StageTransitionService;
 
@@ -82,12 +83,12 @@ test('counts interviews completed, offers made, and candidates joined for the re
         'scheduled_at' => now(),
     ]);
 
-    Offer::factory()->create(['candidate_application_id' => $application->id, 'offer_date' => now()]);
+    Offer::factory()->create(['candidate_application_id' => $application->id, 'offer_date' => MetricPeriod::now()->toDateString()]);
 
     CandidateJoining::factory()->create([
         'candidate_application_id' => $application->id,
         'status' => JoiningStatus::Joined,
-        'actual_doj' => now(),
+        'actual_doj' => MetricPeriod::now()->toDateString(),
     ]);
 
     expect($this->service->actualFor($recruiter, TargetMetric::Interviews, now(), now()))->toBe(1)

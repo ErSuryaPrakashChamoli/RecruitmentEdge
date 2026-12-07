@@ -97,6 +97,34 @@ test('an override can switch a feature on or off, and removing it restores the p
         ->and(fn () => app(EntitlementOverrideService::class)->set($starter, Entitlement::AiAssistant, true, ' '))->toThrow(DomainException::class, 'reason');
 });
 
+test('a whole set applied again, with the same values and end, writes no new override', function (): void {
+    $growth = $this->world->tenant('growth');
+    $values = [Entitlement::AiAssistant->value => false, Entitlement::MembersActiveMax->value => 12, Entitlement::RequisitionsActiveMax->value => 50];
+    app(EntitlementOverrideService::class)->apply($growth, $values, 'Client package', now()->addMonth());
+    $rows = DB::table('tenant_entitlement_overrides')->count();
+
+    $changed = app(EntitlementOverrideService::class)->apply($this->world->tenant('growth'), $values, 'Client package', now()->addMonth());
+
+    expect($changed)->toBe(['set' => [], 'removed' => []])
+        ->and(DB::table('tenant_entitlement_overrides')->count())->toBe($rows)
+        ->and(evaluationEffective($this->world, 'growth', Entitlement::MembersActiveMax))->toBe([true, 12, false, 'override'])
+        ->and(evaluationEffective($this->world, 'growth', Entitlement::RequisitionsActiveMax))->toBe([true, 50, false, 'plan']);
+});
+
+test('a whole set with a value of the wrong type, no reason or an end in the past is refused whole: nothing is applied', function (): void {
+    $overrides = app(EntitlementOverrideService::class);
+    $overrides->set($this->world->tenant('growth'), Entitlement::AiAssistant, false, 'AI paused');
+    $growth = $this->world->tenant('growth');
+    $rows = DB::table('tenant_entitlement_overrides')->get()->toArray();
+
+    // The AI override would be removed (back to the plan) before the seat override fails on its end.
+    expect(fn () => $overrides->apply($growth, [Entitlement::AiAssistant->value => true, Entitlement::MembersActiveMax->value => 12], 'Client package', now()->subDay()))->toThrow(DomainException::class, 'future')
+        ->and(fn () => $overrides->apply($growth, [Entitlement::AiAssistant->value => true, Entitlement::MembersActiveMax->value => 'many'], 'Client package'))->toThrow(DomainException::class, 'members.active.max')
+        ->and(fn () => $overrides->apply($growth, [Entitlement::AiAssistant->value => true], ' '))->toThrow(DomainException::class, 'reason')
+        ->and(DB::table('tenant_entitlement_overrides')->get()->toArray())->toEqual($rows)
+        ->and(evaluationEffective($this->world, 'growth', Entitlement::AiAssistant))->toBe([false, null, false, 'override']);
+});
+
 test('the cache is keyed by tenant and entitlement version, and a commercial change is never answered from the old entry', function (): void {
     $growth = $this->world->tenant('growth');
     $this->world->in('growth', fn () => app(EntitlementService::class)->allows(Entitlement::AiAssistant));

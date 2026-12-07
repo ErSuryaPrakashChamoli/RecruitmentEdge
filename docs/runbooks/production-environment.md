@@ -47,6 +47,7 @@ Only a production container refuses to start on a blocker (the entrypoint). `--s
 | `QUEUE_EXPECT_PROCESSES` | `true` | queue health reports silent workers and scheduler |
 | `QUEUE_HEALTH_TOKEN` | a stored secret | external monitoring of `GET /health/queue`, and the details of `GET /health/ready` |
 | `PLATFORM_NOTIFY_EMAIL` (SaaS-7) | the operations mailbox | critical platform events (silent worker or scheduler, failing scheduled task, failed purge) are mailed there at once; unset, they reach nobody. Preflight **blocker** in production (code closure) |
+| `PLATFORM_SIGNUP_ENABLED` and `PLATFORM_SIGNUP_*` | `false` until the owner opens sign-up; then the trial plan (`starter`), trial days (`14`), daily limit (`25`) and the terms page URL | visitors open a trial workspace at `/signup` and are invited by email as its owner. Off: `/signup` is not found. Each sign-up is an Info platform event; reaching the daily limit is a Warning |
 | `DB_SLOW_QUERY_MS` (SaaS-7) | `500` | queries slower than this are logged as `db.slow_query` (SQL only) |
 | `MAIL_TIMEOUT` (SaaS-7) | `30` | an unreachable SMTP server cannot hold a worker |
 | `WEBHOOK_TENANT_DELIVERIES_PER_MINUTE` / `WEBHOOK_TENANT_INBOUND_PER_MINUTE` (SaaS-7) | `120` / `120` (D-S7-O11) | one tenant's integrations cannot occupy the shared worker; excess waits, never dropped |

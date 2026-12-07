@@ -37,7 +37,7 @@ class BillingReconciler
      */
     public function reconcile(bool $apply = false, ?User $operator = null): array
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assertBilling($operator);
         $report = ['match' => 0, 'mismatch' => 0, 'unresolved' => 0, 'applied' => 0, 'findings' => []];
 
         $this->checkInvoices($report);

@@ -6,6 +6,7 @@ use App\Enums\TenantStatus;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Services\HierarchyMemo;
+use App\Services\Identity\HierarchyClosure;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -112,36 +113,16 @@ class ProductionBaselineSeeder extends Seeder
      */
     private function repairHierarchy(Tenant $tenant): void
     {
-        $managerOf = DB::table('employees')->where('tenant_id', $tenant->id)->pluck('reports_to_id', 'id')
-            ->mapWithKeys(fn (mixed $managerId, mixed $employeeId): array => [(int) $employeeId => $managerId === null ? null : (int) $managerId])
-            ->all();
+        $difference = app(HierarchyClosure::class)->compare($tenant->id);
 
-        $expected = [];
+        if ($difference['loop_at'] !== null) {
+            $this->command?->error("[{$tenant->slug}] Employee #{$difference['loop_at']}'s reporting line loops back on itself: the hierarchy was not repaired. Fix the reporting line, then run this again.");
 
-        foreach (array_keys($managerOf) as $employeeId) {
-            $ancestorId = $employeeId;
-            $depth = 0;
-
-            while ($ancestorId !== null) {
-                if ($depth > count($managerOf)) {
-                    $this->command?->error("[{$tenant->slug}] Employee #{$employeeId}'s reporting line loops back on itself: the hierarchy was not repaired. Fix the reporting line, then run this again.");
-
-                    return;
-                }
-
-                $expected["{$ancestorId}:{$employeeId}"] = $depth;
-                $managerId = $managerOf[$ancestorId];
-                $ancestorId = $managerId !== null && array_key_exists($managerId, $managerOf) ? $managerId : null;
-                $depth++;
-            }
+            return;
         }
 
-        $actual = DB::table('employee_hierarchy')->where('tenant_id', $tenant->id)->get(['ancestor_id', 'descendant_id', 'depth'])
-            ->mapWithKeys(fn (object $row): array => ["{$row->ancestor_id}:{$row->descendant_id}" => (int) $row->depth])
-            ->all();
-
-        $wrong = array_keys(array_diff_assoc($actual, $expected));
-        $missing = array_diff_assoc($expected, $actual);
+        $wrong = $difference['wrong'];
+        $missing = $difference['missing'];
 
         if ($wrong === [] && $missing === []) {
             return;

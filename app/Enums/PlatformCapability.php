@@ -18,20 +18,77 @@ enum PlatformCapability: string
     case DeletionManage = 'platform.deletion.manage';
 
     /**
-     * The smallest safe mapping of the SaaS-2 roles (docs/saas-5-decision-register.md D-S5-01).
+     * Commercial V1: the plan catalog and prices, and creating, changing and cancelling
+     * subscriptions. Owners and administrators.
+     */
+    case CommercialManage = 'platform.commercial.manage';
+
+    /**
+     * Programme Phase 2 (PD-02). Onboarding: create a tenant (which invites its owner) and extend a
+     * trial — the sales and customer-success part of tenant management, without suspend or cancel.
+     */
+    case TenantsOnboard = 'platform.tenants.onboard';
+
+    /**
+     * Read the plan catalog, prices, agreements, subscriptions, invoices and payments.
+     */
+    case CommercialView = 'platform.commercial.view';
+
+    /**
+     * Money on existing invoices: record a payment, refund, void, reconcile.
+     */
+    case BillingManage = 'platform.billing.manage';
+
+    /**
+     * Propose a tenant's commercial agreement (negotiated price, discount, term).
+     */
+    case AgreementsPropose = 'platform.agreements.propose';
+
+    /**
+     * Approve or reject a proposed agreement — never one's own (two-person rule, configurable).
+     */
+    case AgreementsApprove = 'platform.agreements.approve';
+
+    /**
+     * Add platform staff and grant or revoke their platform roles.
+     */
+    case TeamManage = 'platform.team.manage';
+
+    /**
+     * Programme PB-015: open, work and close support cases (no access to any tenant's data — that
+     * still needs the tenant's own support grant).
+     */
+    case SupportCasesManage = 'platform.support_cases.manage';
+
+    /**
+     * The smallest safe mapping of the SaaS-2 roles (docs/saas-5-decision-register.md D-S5-01),
+     * extended by programme decision PD-02. Administrator keeps exactly what it had, plus the finer
+     * capabilities its old ones covered; Owner is Administrator plus team management. Support and
+     * compliance are unchanged. No capability grants anything inside a tenant.
      *
      * @return list<PlatformRole>
      */
     public function rolesGranting(): array
     {
+        $owner = PlatformRole::Owner;
+        $administrator = PlatformRole::Administrator;
+
         return match ($this) {
-            self::TenantsView => [PlatformRole::Administrator, PlatformRole::Support, PlatformRole::Compliance],
-            self::TenantsManage => [PlatformRole::Administrator],
+            self::TenantsView => [$owner, $administrator, PlatformRole::Support, PlatformRole::Compliance, PlatformRole::Sales, PlatformRole::CustomerSuccess, PlatformRole::Finance],
+            self::TenantsManage => [$owner, $administrator],
             self::SupportManage => [PlatformRole::Support],
             self::ComplianceManage => [PlatformRole::Compliance],
-            self::AuditView => [PlatformRole::Administrator, PlatformRole::Compliance],
-            self::OperationsView => [PlatformRole::Administrator, PlatformRole::Support],
-            self::DeletionManage => [PlatformRole::Administrator, PlatformRole::Compliance],
+            self::AuditView => [$owner, $administrator, PlatformRole::Compliance, PlatformRole::Finance],
+            self::OperationsView => [$owner, $administrator, PlatformRole::Support, PlatformRole::CustomerSuccess],
+            self::DeletionManage => [$owner, $administrator, PlatformRole::Compliance],
+            self::CommercialManage => [$owner, $administrator],
+            self::TenantsOnboard => [$owner, $administrator, PlatformRole::Sales, PlatformRole::CustomerSuccess],
+            self::CommercialView => [$owner, $administrator, PlatformRole::Sales, PlatformRole::CustomerSuccess, PlatformRole::Finance],
+            self::BillingManage => [$owner, $administrator, PlatformRole::Finance],
+            self::AgreementsPropose => [$owner, $administrator, PlatformRole::Sales],
+            self::AgreementsApprove => [$owner, $administrator, PlatformRole::Finance],
+            self::TeamManage => [$owner],
+            self::SupportCasesManage => [$owner, $administrator, PlatformRole::Support, PlatformRole::CustomerSuccess],
         };
     }
 
@@ -45,6 +102,14 @@ enum PlatformCapability: string
             self::AuditView => 'View the platform audit',
             self::OperationsView => 'View operations',
             self::DeletionManage => 'Request, approve and cancel tenant deletion',
+            self::CommercialManage => 'Manage the plan catalog, prices and subscriptions',
+            self::TenantsOnboard => 'Create tenants and extend trials',
+            self::CommercialView => 'View plans, prices, agreements, subscriptions, invoices and payments',
+            self::BillingManage => 'Record payments, refunds and voids',
+            self::AgreementsPropose => 'Propose commercial agreements',
+            self::AgreementsApprove => 'Approve commercial agreements',
+            self::TeamManage => 'Manage the platform team',
+            self::SupportCasesManage => 'Work support cases',
         };
     }
 }

@@ -18,6 +18,7 @@ use App\Models\RecruitmentCampaign;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\Communication\CommunicationPreferenceService;
+use App\Services\Distribution\CareerApplicationService;
 use App\Services\Distribution\JobDistributionService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
@@ -139,6 +140,19 @@ describe('career site applications', function (): void {
             ...$overrides,
         ];
     }
+
+    test('the applicant\'s agreement to processing is recorded with the exact notice the form showed', function (): void {
+        $notice = CareerApplicationService::privacyNotice();
+        $this->get(route('careers.show', $this->posting->public_slug))->assertOk()->assertSee($notice);
+
+        $this->post(route('careers.apply', $this->posting->public_slug), applicationPayload())->assertRedirect(route('careers.applied', $this->posting->public_slug));
+
+        $consent = AuditLog::query()->where('action', 'candidate_privacy_consent')->sole();
+        expect($consent->auditable_id)->toBe(Candidate::query()->sole()->id)
+            ->and($consent->changes['notice'])->toBe($notice)
+            ->and($consent->changes['notice_sha256'])->toBe(hash('sha256', $notice))
+            ->and($consent->changes['application_id'])->toBe(CandidateApplication::query()->sole()->id);
+    });
 
     test('an online application creates the candidate and application in the existing pipeline', function (): void {
         Event::fake([CandidateAppliedOnline::class]);

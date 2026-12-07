@@ -204,6 +204,22 @@ class ProductionPreflight
             $add('platform_alerts', 'production', 'PLATFORM_NOTIFY_EMAIL is not a valid address: critical platform events (a silent worker or scheduler, a failing scheduled task, a failed purge) would reach nobody (S7-04, D-S7-O6).');
         }
 
+        // Programme PB-016: production must contact real people; every other install must not.
+        $guarded = (bool) config('communications.outbound_guard.enabled', false);
+
+        if ($this->tier() === 'production' && $guarded) {
+            $add('outbound_guard_on', 'production', 'OUTBOUND_GUARD is on in production: candidates and staff would receive only mail and messages sent to the test allow-list.');
+        }
+
+        if ($this->tier() !== 'production' && ! $guarded) {
+            $add('outbound_guard_off', 'all', 'OUTBOUND_GUARD is off outside production: this install can email, text and WhatsApp real candidates and staff.');
+        }
+
+        // Programme PB-013 (D-12): the platform panel's MFA follows this switch too.
+        if (! (bool) config('identity.mfa.enforce', true)) {
+            $add('mfa_enforce', 'production', 'IDENTITY_MFA_ENFORCE is off: platform operators and privileged staff could sign in without two-factor authentication.');
+        }
+
         if (blank(config('queue.health_token'))) {
             $add('health_token', 'advice', 'QUEUE_HEALTH_TOKEN is not set: /health/queue (and readiness details) cannot be monitored.');
         }

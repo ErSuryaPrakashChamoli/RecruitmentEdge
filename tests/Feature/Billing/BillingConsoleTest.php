@@ -68,3 +68,23 @@ test('the migration gives every tenant\'s CHRO the billing permissions, and nobo
             ->and(Role::byKeyOrFail('manager')->fresh()->hasPermissionTo('billing.view'))->toBeFalse();
     });
 });
+
+test('Billing Reliability: without an amount the console pays the whole balance and refunds the whole remainder, like the panel', function (): void {
+    $this->artisan('billing:subscription', ['slug' => 'other-co', 'action' => 'subscribe', '--plan' => 'enterprise', '--source' => 'contract', '--amount' => '250000.00', '--interval' => 'year', '--contract' => 'MSA-8', '--reason' => 'Signed MSA'])->assertSuccessful();
+    $number = $this->world->invoices('other')->sole()->number;
+
+    $this->artisan('billing:payment', ['action' => 'record', 'target' => $number, 'amount' => '100000.00', '--reference' => 'NEFT 1', '--reason' => 'Part'])->assertSuccessful();
+    $this->artisan('billing:payment', ['action' => 'record', 'target' => $number, '--reference' => 'NEFT 2', '--reason' => 'Balance'])->assertSuccessful();
+
+    $invoice = $this->world->invoices('other')->sole();
+    $reference = $this->world->lastPayment('other')->reference;
+
+    expect($invoice->status)->toBe(InvoiceStatus::Paid)
+        ->and($invoice->amount_paid_minor)->toBe(25000000)
+        ->and($this->world->lastPayment('other')->amount_minor)->toBe(15000000);
+
+    $this->artisan('billing:payment', ['action' => 'refund', 'target' => $reference, '--reason' => 'Goodwill'])->assertSuccessful();
+    $this->artisan('billing:payment', ['action' => 'refund', 'target' => $reference, '--reason' => 'Again'])->expectsOutputToContain('Only up to')->assertFailed();
+
+    expect($this->world->lastPayment('other')->amount_refunded_minor)->toBe(15000000);
+});

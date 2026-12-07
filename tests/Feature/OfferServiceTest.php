@@ -11,6 +11,7 @@ use App\Models\Offer;
 use App\Models\OfferStatusHistory;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\User;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Event;
@@ -134,8 +135,8 @@ test('creating an offer through the service writes its initial status history ro
 });
 
 test('expireLapsedOffers expires only released offers whose validity date has passed', function (): void {
-    $lapsed = Offer::factory()->create(['status' => OfferStatus::Released, 'offer_expiry' => now()->subDay()]);
-    $validToday = Offer::factory()->create(['status' => OfferStatus::Released, 'offer_expiry' => now()]);
+    $lapsed = Offer::factory()->create(['status' => OfferStatus::Released, 'offer_expiry' => MetricPeriod::now()->subDay()->toDateString()]);
+    $validToday = Offer::factory()->create(['status' => OfferStatus::Released, 'offer_expiry' => MetricPeriod::now()->toDateString()]);
     $notReleased = Offer::factory()->create(['status' => OfferStatus::Initiated, 'offer_expiry' => now()->subDays(3)]);
 
     expect($this->service->expireLapsedOffers())->toBe(1)

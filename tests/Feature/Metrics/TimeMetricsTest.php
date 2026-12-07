@@ -149,8 +149,8 @@ test('time in stage medians per stage once the sample is large enough', function
 });
 
 test('requisition ageing is never negative and a closed requisition stops ageing', function (): void {
-    $future = RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Open, 'opening_date' => now()->addDays(10)]);
-    $closed = lifecycleFixture(fn () => RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Closed, 'opening_date' => now()->subDays(60), 'closed_at' => now()->subDays(20)]));
+    $future = RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Open, 'opening_date' => MetricPeriod::now()->addDays(10)->toDateString()]);
+    $closed = lifecycleFixture(fn () => RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Closed, 'opening_date' => MetricPeriod::now()->subDays(60)->toDateString(), 'closed_at' => now()->subDays(20)]));
 
     expect($future->ageingInDays())->toBe(0)
         ->and($future->isNotYetOpen())->toBeTrue()
@@ -161,9 +161,9 @@ test('requisition ageing reports the median age and the overdue count of open re
     RecruitmentSetting::put('vacancy_ageing_alert_days', '30', 'int');
 
     foreach ([10, 35, 50] as $days) {
-        RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Open, 'opening_date' => now()->subDays($days)]);
+        RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Open, 'opening_date' => MetricPeriod::now()->subDays($days)->toDateString()]);
     }
-    RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Closed, 'opening_date' => now()->subDays(90)]);
+    RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Closed, 'opening_date' => MetricPeriod::now()->subDays(90)->toDateString()]);
 
     $result = app(MetricService::class)->get('requisition.ageing', MetricQuery::make(null, null));
 

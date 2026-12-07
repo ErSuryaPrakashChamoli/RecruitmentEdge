@@ -3,6 +3,7 @@
 namespace App\Services\Platform\Commercial;
 
 use App\Enums\Entitlement;
+use App\Enums\EntitlementType;
 use App\Enums\PlanStatus;
 
 /**
@@ -19,6 +20,11 @@ use App\Enums\PlanStatus;
 final class PlanCatalog
 {
     public const string UNLIMITED = 'unlimited';
+
+    /**
+     * The largest number a limit can hold (its stored column is an unsigned 32-bit integer).
+     */
+    public const int MAX_LIMIT = 4_294_967_295;
 
     /**
      * SaaS-6: registry keys no plan grants yet — whether a plan includes the API and webhooks is a
@@ -90,6 +96,17 @@ final class PlanCatalog
             Entitlement::RequisitionsActiveMax->value => self::UNLIMITED,
             Entitlement::MembersActiveMax->value => self::UNLIMITED,
         ];
+    }
+
+    /**
+     * A value of the entitlement's type: true / false for a feature; a whole number from 0 to
+     * MAX_LIMIT, or UNLIMITED, for a limit.
+     */
+    public static function isValid(Entitlement $entitlement, mixed $value): bool
+    {
+        return $entitlement->type() === EntitlementType::Feature
+            ? is_bool($value)
+            : (is_int($value) && $value >= 0 && $value <= self::MAX_LIMIT) || $value === self::UNLIMITED;
     }
 
     /**

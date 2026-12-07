@@ -4,6 +4,7 @@ namespace App\Services\Communication;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\CommunicationChannel;
 use App\Enums\InterviewStatus;
 use App\Enums\OfferStatus;
 use App\Enums\TemplateStatus;
@@ -34,6 +35,7 @@ use App\Models\User;
  *    sender; their rule owner is re-checked when the automation runs.
  *
  * Only changes after queueing count: a rejection notice queued for a rejected application is sent.
+ * Outside production the outbound guard also applies (programme PB-016, OutboundGuard).
  */
 class SendTimeGuard
 {
@@ -44,7 +46,10 @@ class SendTimeGuard
      */
     public const array POST_HIRE_KEY_PREFIXES = ['joining', 'onboarding'];
 
-    public function __construct(private readonly CommunicationPreferenceService $preferences) {}
+    public function __construct(
+        private readonly CommunicationPreferenceService $preferences,
+        private readonly OutboundGuard $outbound,
+    ) {}
 
     /**
      * What the message was about when it was queued. Ids and statuses only.
@@ -80,12 +85,38 @@ class SendTimeGuard
             return $reason;
         }
 
-        return $this->senderReason($communication)
+        return $this->outboundReason($communication)
+            ?? $this->senderReason($communication)
             ?? $this->applicationReason($communication, $queued)
             ?? $this->interviewReason($communication, $queued)
             ?? $this->offerReason($queued)
             ?? $this->hiredReason($communication, $queued)
             ?? $this->templateReason($communication);
+    }
+
+    /**
+     * Programme PB-016: outside production (OutboundGuard) only allowed recipients are contacted. An
+     * email to anyone else goes on only when it will be redirected to the test inbox.
+     */
+    private function outboundReason(CandidateCommunication $communication): ?string
+    {
+        if (! $this->outbound->active()) {
+            return null;
+        }
+
+        $recipient = (string) $communication->recipient;
+        $allowed = match ($communication->channel) {
+            CommunicationChannel::Email => $this->outbound->allowsEmail($recipient) || $this->outbound->redirectAddress() !== null,
+            CommunicationChannel::Sms, CommunicationChannel::WhatsApp => $this->outbound->allowsPhone($recipient),
+            default => true,
+        };
+
+        return $allowed ? null : "Outbound guard ({$this->environmentName()}): {$communication->channel->label()} to this recipient is not allowed outside production.";
+    }
+
+    private function environmentName(): string
+    {
+        return (string) app()->environment();
     }
 
     /**

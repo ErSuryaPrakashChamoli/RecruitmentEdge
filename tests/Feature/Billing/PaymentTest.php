@@ -156,3 +156,35 @@ test('collection is retried on the dunning schedule, not on every tick', functio
     expect($this->world->in('paying', fn () => app(BillingClock::class)->tick())['collected'])->toBe(1)
         ->and($this->world->in('paying', fn () => BillingPayment::query()->count()))->toBe(3);
 });
+
+test('Billing Reliability: the whole balance is decided on the stored invoice, so a copy read before a part payment never overpays', function (): void {
+    $this->world->subscribe('paying', 'growth', SubscriptionSource::Manual);
+    $stale = $this->world->invoices('paying')->sole();
+    $payments = app(PaymentService::class);
+
+    $payments->recordManualPayment($stale->fresh(), Money::parse('1000.00', 'INR'), 'r1', 'part');
+    $payments->recordManualPaymentOfBalance($stale, 'r2', 'the rest');
+
+    $invoice = $this->world->invoices('paying')->sole();
+
+    expect($invoice->status)->toBe(InvoiceStatus::Paid)
+        ->and($invoice->amount_paid_minor)->toBe($invoice->total_minor)
+        ->and($this->world->in('paying', fn () => (int) BillingPayment::query()->where('billing_invoice_id', $invoice->id)->sum('amount_minor')))->toBe($invoice->total_minor)
+        ->and($this->world->in('paying', fn () => AuditLog::query()->where('action', 'billing_overpayment')->count()))->toBe(0)
+        ->and(fn () => $payments->recordManualPaymentOfBalance($stale, 'r3', 'again'))->toThrow(DomainException::class, 'not due');
+});
+
+test('Billing Reliability: a refund that would change nothing is refused, never reported as done, and not audited as requested', function (): void {
+    $this->world->subscribe('paying', 'growth', SubscriptionSource::Manual);
+    $payments = app(PaymentService::class);
+    $stale = $payments->recordManualPaymentOfBalance($this->world->invoices('paying')->sole(), 'NEFT 1', 'Paid');
+
+    $payments->refundRemainder($stale->fresh(), 'Goodwill');
+
+    // $stale still says Succeeded with nothing refunded; the refund is decided on the stored payment.
+    expect(fn () => $payments->refund($stale, $stale->amount(), 'Again'))->toThrow(DomainException::class, 'Only up to INR 0.00')
+        ->and(fn () => $payments->refundRemainder($stale, 'Again'))->toThrow(DomainException::class, 'Only up to INR 0.00')
+        ->and($stale->fresh()->amount_refunded_minor)->toBe($stale->amount_minor)
+        ->and($this->world->in('paying', fn () => AuditLog::query()->where('action', 'payment_refund_requested')->count()))->toBe(1)
+        ->and($this->world->in('paying', fn () => AuditLog::query()->where('action', 'payment_refunded')->count()))->toBe(1);
+});
