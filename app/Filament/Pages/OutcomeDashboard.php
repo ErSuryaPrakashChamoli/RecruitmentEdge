@@ -8,6 +8,7 @@ use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Location;
 use App\Models\User;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\Outcomes\OutcomeAnalyticsService;
 use BackedEnum;
 use Filament\Facades\Filament;
@@ -56,8 +57,10 @@ class OutcomeDashboard extends Page implements HasForms
     public function mount(): void
     {
         $this->form->fill([
-            'from' => now()->subDays(364)->toDateString(),
-            'to' => now()->toDateString(),
+            // The business calendar, as OutcomeService's own default: the UTC date would leave out
+            // today's records between midnight and the UTC date change.
+            'from' => MetricPeriod::now()->subDays(364)->toDateString(),
+            'to' => MetricPeriod::now()->toDateString(),
         ]);
     }
 

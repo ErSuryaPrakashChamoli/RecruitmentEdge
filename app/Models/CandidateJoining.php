@@ -7,6 +7,8 @@ use App\Enums\JoiningStatus;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
+use App\Services\Metrics\MetricPeriod;
+use Carbon\CarbonImmutable;
 use Database\Factories\CandidateJoiningFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -82,7 +84,8 @@ class CandidateJoining extends Model
             return 'red';
         }
 
-        $daysToJoin = now()->startOfDay()->diffInDays($this->expected_doj->copy()->startOfDay(), false);
+        // Counted in the business calendar, as the Joining control centre counts it.
+        $daysToJoin = (int) MetricPeriod::now()->startOfDay()->diffInDays(CarbonImmutable::parse($this->expected_doj->toDateString(), MetricPeriod::timezone()), false);
 
         if ($daysToJoin < 0) {
             return 'red';

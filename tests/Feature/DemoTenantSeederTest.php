@@ -28,16 +28,17 @@ test('it builds a usable demo tenant with a team per role and a pipeline story',
     $this->seed(DemoTenantSeeder::class);
 
     $tenant = Tenant::query()->where('slug', 'demo')->sole();
-    $people = collect(['owner', 'manager', 'recruiter', 'recruiter2', 'interviewer', 'viewer'])->mapWithKeys(fn (string $local): array => [$local => User::query()->whereEmailIs("{$local}@demo.invalid")->sole()]);
+    $people = collect(['owner', 'hrhead', 'manager', 'recruiter', 'recruiter2', 'interviewer', 'viewer'])->mapWithKeys(fn (string $local): array => [$local => User::query()->whereEmailIs("{$local}@demo.invalid")->sole()]);
 
     expect($tenant->status)->toBe(TenantStatus::Active)
         ->and($people->every(fn (User $user): bool => $user->canAccessTenant($tenant) && Hash::check('Demo-Pass-2026!', $user->password)))->toBeTrue()
         ->and(demoTenantIn(fn (): array => [
             $people['owner']->fresh()->hasRole('chro'),
+            $people['hrhead']->fresh()->hasRole('vp_hr'),
             $people['manager']->fresh()->hasRole('manager'),
             $people['recruiter']->fresh()->hasRole('recruiter'),
             $people['viewer']->fresh()->can('requisitions.create'),
-        ]))->toBe([true, true, true, false])
+        ]))->toBe([true, true, true, true, false])
         ->and(demoTenantIn(fn (): int => RecruitmentRequisition::query()->count()))->toBe(3)
         ->and(demoTenantIn(fn (): array => CandidateApplication::query()->orderBy('id')->pluck('current_stage')->map(fn (CandidateStage $stage): string => $stage->value)->all()))
         ->toBe(['sourced', 'connected', 'screened', 'shortlisted', 'interested', 'shortlisted', 'sourced']);
