@@ -7,6 +7,7 @@ use App\Enums\TargetMetric;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\RecruitmentRejectionReason;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruiterDailyMetricsService;
 use App\Services\StageTransitionService;
 
@@ -45,8 +46,8 @@ test('rejecting a selected candidate is never credited as another selection (inc
 
     $metrics = app(RecruiterDailyMetricsService::class);
 
-    expect($metrics->actualFor($this->recruiter, TargetMetric::Selections, now()->startOfDay(), now()->endOfDay()))->toBe(1)
-        ->and($metrics->actualFor($rejecter, TargetMetric::Selections, now()->startOfDay(), now()->endOfDay()))->toBe(0)
+    expect($metrics->actualFor($this->recruiter, TargetMetric::Selections, MetricPeriod::now()->startOfDay(), MetricPeriod::now()->endOfDay()))->toBe(1)
+        ->and($metrics->actualFor($rejecter, TargetMetric::Selections, MetricPeriod::now()->startOfDay(), MetricPeriod::now()->endOfDay()))->toBe(0)
         ->and($selected->fresh()->status)->toBe(ApplicationStatus::Rejected);
 });
 

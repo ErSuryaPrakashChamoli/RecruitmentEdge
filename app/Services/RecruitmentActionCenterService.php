@@ -311,7 +311,7 @@ class RecruitmentActionCenterService
     {
         $count = CandidateJoining::query()
             ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
-            ->where('expected_doj', '<', now()->startOfDay())
+            ->whereDate('expected_doj', '<', MetricPeriod::now()->toDateString())
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
             ->count();
 

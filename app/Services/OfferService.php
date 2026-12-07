@@ -20,6 +20,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\User;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -422,7 +423,7 @@ class OfferService
         $lapsed = Offer::query()
             ->where('status', OfferStatus::Released)
             ->whereNotNull('offer_expiry')
-            ->whereDate('offer_expiry', '<', today()->toDateString())
+            ->whereDate('offer_expiry', '<', MetricPeriod::now()->toDateString())
             ->get();
 
         // Phase 8.7 (D8.7-011): one offer that cannot expire never stops the others.

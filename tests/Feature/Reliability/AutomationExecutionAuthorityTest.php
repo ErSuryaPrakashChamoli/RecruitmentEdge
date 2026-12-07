@@ -178,6 +178,8 @@ test('an escalation whose owner lost the authority to run automation is cancelle
 });
 
 test('an escalation\'s candidate message counts toward the daily automated-message cap', function (): void {
+    // The cap is per UTC day (automation's documented rule): start where 3 hours later is still the same day.
+    $this->travelTo(now()->setTime(9, 0));
     config(['mail.default' => 'array', 'mail.from.address' => 'hiring@example.com', 'automation.max_candidate_messages_per_day' => 1]);
     app(CommunicationTemplateService::class)->create(['key' => 'still_waiting', 'name' => 'Still waiting', 'channel' => CommunicationChannel::Email, 'subject' => 'Update', 'body' => 'We are on it.', 'status' => TemplateStatus::Active]);
     AutomationRule::factory()->active()->create(['escalation' => ['steps' => [['after' => 2, 'unit' => 'hours', 'target' => 'role:manager', 'candidate_template' => 'still_waiting']], 'stop_conditions' => null]]);

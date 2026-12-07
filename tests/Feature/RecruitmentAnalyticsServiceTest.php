@@ -20,6 +20,7 @@ use App\Models\RecruitmentCost;
 use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentSetting;
 use App\Models\User;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
 use App\Services\StageTransitionService;
 use Carbon\CarbonImmutable;
@@ -338,9 +339,9 @@ test('joiningAnalytics reports the near-term joining schedule and the joining pe
     CandidateJoining::factory()->create([
         'candidate_application_id' => $application->id,
         'status' => JoiningStatus::Joined,
-        'expected_doj' => now(),
+        'expected_doj' => MetricPeriod::now()->toDateString(),
     ]);
-    CandidateJoining::factory()->create(['status' => JoiningStatus::Expected, 'expected_doj' => now()->addDay()]);
+    CandidateJoining::factory()->create(['status' => JoiningStatus::Expected, 'expected_doj' => MetricPeriod::now()->addDay()->toDateString()]);
 
     $result = $this->service->joiningAnalytics($this->start, $this->end);
 
@@ -385,9 +386,9 @@ test('offerAnalytics reports released offers, acceptance of released, average CT
     $this->transitions->transitionTo($application, CandidateStage::Selected);
     $this->travelBack();
 
-    $acceptedOffer = Offer::factory()->create(['candidate_application_id' => $application->id, 'status' => OfferStatus::Accepted, 'offer_date' => now(), 'offered_ctc' => 600000]);
-    $rejectedOffer = Offer::factory()->create(['status' => OfferStatus::Rejected, 'offer_date' => now(), 'offered_ctc' => 500000]);
-    Offer::factory()->create(['status' => OfferStatus::Draft, 'offer_date' => now(), 'offered_ctc' => 400000]);
+    $acceptedOffer = Offer::factory()->create(['candidate_application_id' => $application->id, 'status' => OfferStatus::Accepted, 'offer_date' => MetricPeriod::now()->toDateString(), 'offered_ctc' => 600000]);
+    $rejectedOffer = Offer::factory()->create(['status' => OfferStatus::Rejected, 'offer_date' => MetricPeriod::now()->toDateString(), 'offered_ctc' => 500000]);
+    Offer::factory()->create(['status' => OfferStatus::Draft, 'offer_date' => MetricPeriod::now()->toDateString(), 'offered_ctc' => 400000]);
 
     foreach ([$acceptedOffer, $rejectedOffer] as $offer) {
         $offer->statusHistory()->create(['from_status' => OfferStatus::Initiated, 'to_status' => OfferStatus::Released]);

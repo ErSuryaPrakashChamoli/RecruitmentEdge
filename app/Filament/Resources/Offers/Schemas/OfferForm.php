@@ -6,6 +6,7 @@ use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Support\ActiveMasterDataOptions;
 use App\Models\CandidateApplication;
 use App\Models\Offer;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -67,7 +68,7 @@ class OfferForm
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
                     ->schema([
                         DatePicker::make('offer_date')
-                            ->default(now())
+                            ->default(fn (): string => MetricPeriod::now()->toDateString())
                             ->required(),
                         DatePicker::make('offer_expiry'),
                         DatePicker::make('expected_joining_date'),
