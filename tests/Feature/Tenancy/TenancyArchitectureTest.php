@@ -196,6 +196,7 @@ test('every route either lives under a tenant or resolves its tenant itself', fu
         'integrations/calendar/{provider}/callback' => 'the tenant kept with the OAuth state', 'health/queue' => 'platform health (token)', 'health/live' => 'platform liveness, no tenant (SaaS-7)', 'health/ready' => 'platform readiness, no tenant (SaaS-7)',
         'livewire-' => 'the component page\'s own (persistent) middleware', '_boost/' => 'development tool (not in the production image)',
         'invitations' => 'the invitation\'s own tenant, found by its token hash (SaaS-2)',
+        'signup' => 'self-service sign-up: platform level, creates a new tenant through SelfServiceSignupService (no tenant exists yet)',
         'admin/organisations' => 'the signed-in identity\'s own accessible tenants (SaaS-2 chooser)',
         'api/v1' => 'the API: the authenticated credential\'s tenant (AuthenticateApiCredential); inbound hooks: the connection\'s tenant, found by its public key (InboundWebhookReceiver) (SaaS-6)',
         'platform' => 'the platform panel: no tenant — operators only, metadata across tenants (PlatformDirectory), a tenant\'s data only through its own support grant (SupportWorkspace) (SaaS-5)',

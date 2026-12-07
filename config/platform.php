@@ -81,6 +81,19 @@ return [
         'email_domain' => env('DEMO_EMAIL_DOMAIN', 'demo.invalid'),
     ],
 
+    /*
+     * Self-service sign-up at /signup: a visitor opens a trial workspace on this plan, and its owner
+     * is invited by email (nobody signs in before accepting). Off unless enabled. The daily limit is
+     * platform-wide, on top of the per-IP throttle. With a terms URL, visitors must accept it.
+     */
+    'signup' => [
+        'enabled' => (bool) env('PLATFORM_SIGNUP_ENABLED', false),
+        'plan' => env('PLATFORM_SIGNUP_PLAN', 'starter'),
+        'trial_days' => (int) env('PLATFORM_SIGNUP_TRIAL_DAYS', 14),
+        'daily_limit' => (int) env('PLATFORM_SIGNUP_DAILY_LIMIT', 25),
+        'terms_url' => env('PLATFORM_SIGNUP_TERMS_URL'),
+    ],
+
     'bootstrap' => [
         'administrator' => [
             'name' => env('PLATFORM_ADMIN_NAME', 'Platform Administrator'),

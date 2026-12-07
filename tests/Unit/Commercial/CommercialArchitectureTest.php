@@ -33,7 +33,9 @@ test('only the platform reaches the commercial control plane — no page, route,
 
         // SaaS-5: the platform's own services, each authorising its operator's capability first
         // (TenantCommercialService: the platform commercial UI's adapter onto these services).
-        if (in_array($path, ['app/Services/Platform/TenantAdministrationService.php', 'app/Services/Platform/TenantDeletionService.php', 'app/Services/Platform/TenantPurgeService.php', 'app/Services/Platform/TenantCommercialService.php'], true)) {
+        if (in_array($path, ['app/Services/Platform/TenantAdministrationService.php', 'app/Services/Platform/TenantDeletionService.php', 'app/Services/Platform/TenantPurgeService.php', 'app/Services/Platform/TenantCommercialService.php',
+            // Self-service sign-up: provisions a trial on the configured plan only, behind its own switch and limits.
+            'app/Services/Platform/SelfServiceSignupService.php'], true)) {
             continue;
         }
 
