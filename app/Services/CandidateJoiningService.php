@@ -18,6 +18,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\User;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Metrics\MetricPeriod;
 use Closure;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -131,12 +132,18 @@ class CandidateJoiningService
         });
     }
 
+    /**
+     * Without $actualDoj the join is dated today in the business calendar (metrics.business_timezone):
+     * actual_doj is a calendar date that the incentive month, the recruiter's targets and the hire
+     * metrics read as a business date. now() would store the UTC date, a day early between 00:00 and
+     * 05:30 in India. A date the caller gives is stored as given, never converted.
+     */
     public function markJoined(CandidateJoining $joining, ?Carbon $actualDoj = null, ?Employee $actor = null): CandidateJoining
     {
         return $this->lockedActive($joining, function () use ($joining, $actualDoj, $actor): CandidateJoining {
             $this->guardAcceptedOffer($joining);
 
-            LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Joined, 'actual_doj' => $actualDoj ?? now()])->save());
+            LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Joined, 'actual_doj' => $actualDoj ?? MetricPeriod::businessDate(now())])->save());
 
             $this->stageTransitions->transitionTo($joining->candidateApplication, CandidateStage::Joined, $actor);
 
