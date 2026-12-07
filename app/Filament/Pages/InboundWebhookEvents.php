@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Enums\InboundWebhookStatus;
 use App\Models\InboundWebhookEvent;
+use App\Models\IntegrationConnection;
 use App\Models\User;
 use App\Services\Integrations\IntegrationConnectionService;
 use BackedEnum;
@@ -52,7 +53,7 @@ class InboundWebhookEvents extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => InboundWebhookEvent::query()->select(['id', 'tenant_id', 'integration_connection_id', 'external_id', 'type', 'status', 'attempts', 'received_at', 'processed_at', 'last_error', 'result', 'reprocess_count'])->with('connection:id,name'))
+            ->query(fn () => InboundWebhookEvent::query()->whereIn('integration_connection_id', IntegrationConnection::query()->whereIn('type', IntegrationConnectionService::WEBHOOK_TYPES)->select('id'))->select(['id', 'tenant_id', 'integration_connection_id', 'external_id', 'type', 'status', 'attempts', 'received_at', 'processed_at', 'last_error', 'result', 'reprocess_count'])->with('connection:id,name'))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('external_id')->label('Event id')->description(fn (InboundWebhookEvent $record): string => $record->type)->searchable(),

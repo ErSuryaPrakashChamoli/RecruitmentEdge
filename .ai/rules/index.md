@@ -53,8 +53,10 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/AI/Gateway/*.php | .ai/rules/gateway.md |
 | composer.json, docker-compose.yml | .ai/rules/general.md |
 | app/Services/Governance/**,config/outcomes.php,config/metrics.php | .ai/rules/governance.md |
+| app/Services/Integrations/Humiq/** | .ai/rules/humiq.md |
 | app/Models/User.php,app/Filament/**,app/Services/Identity/**,app/Console/Commands/** | .ai/rules/identity-console-commands.md |
 | app/Services/Identity/** | .ai/rules/identity.md |
+| app/Services/Integrations/IntegrationConnectionService.php | .ai/rules/integrations.md |
 | app/Filament/Resources/Candidates/Schemas/CandidatePicker.php,app/Filament/Resources/CandidateApplications/**,app/Filament/Resources/Candidates/RelationManagers/**,app/Services/Intelligence/TalentRediscoveryService.php,app/Services/RecruitmentActivityService.php | .ai/rules/intelligence-services.md |
 | app/Services/AI/Tools/IntelligenceTools/** | .ai/rules/intelligence-tools.md |
 | app/Services/Intelligence/** | .ai/rules/intelligence.md |

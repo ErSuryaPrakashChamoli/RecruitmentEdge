@@ -35,6 +35,11 @@ class IntegrationConnection extends Model
             'last_success_at' => 'datetime',
             'last_failure_at' => 'datetime',
             'disabled_at' => 'datetime',
+            'last_tested_at' => 'datetime',
+            'last_test_ok' => 'boolean',
+            'last_connected_at' => 'datetime',
+            'last_delivered_at' => 'datetime',
+            'last_received_at' => 'datetime',
         ];
     }
 

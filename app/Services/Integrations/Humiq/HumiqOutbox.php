@@ -1,0 +1,296 @@
+<?php
+
+namespace App\Services\Integrations\Humiq;
+
+use App\Enums\HumiqEventType;
+use App\Enums\HumiqJoiningStatus;
+use App\Enums\IntegrationOutboxStatus;
+use App\Enums\JoiningStatus;
+use App\Enums\OfferStatus;
+use App\Jobs\DeliverHumiqEvent;
+use App\Models\Candidate;
+use App\Models\CandidateJoining;
+use App\Models\HumiqEmployeeLink;
+use App\Models\IntegrationConnection;
+use App\Models\IntegrationOutboxEvent;
+use App\Models\Offer;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Bus\UniqueLock;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * The outbox side of the HumIQ integration: one outbox row per committed recruitment change, written
+ * inside the change's own transaction, so the row exists exactly when the change committed (a
+ * rollback leaves none) and nothing is lost if HumIQ is down. DeliverHumiqEvent sends it after commit.
+ *
+ * Where the changes come from:
+ * - OfferService::moveTo(): released → offer.released; accepted → offer.accepted; rejected by the
+ *   candidate → offer.declined; withdrawn after release, or lapsed (expired) → offer.withdrawn;
+ * - OfferService::releaseRevision() → offer.revised;
+ * - a joining's expected date edited → joining.date_changed; a joining closed after acceptance —
+ *   dropout or no-show → offer.declined, cancelled → offer.withdrawn (HumIQ would otherwise keep an
+ *   upcoming joiner who will never join);
+ * - the candidate's name, e-mail or mobile edited → candidate.updated.
+ *
+ * Recorded whenever the tenant has a HumIQ connection, switched on or off: a switched-off connection
+ * holds its events (HumiqDelivery sends nothing while it is off) and sends them, oldest first, with
+ * their own event ids and times, once it is switched on — a pause never loses a change. Events that
+ * only change something HumIQ already has (withdrawn, declined, a date, candidate details) are
+ * recorded only for an offer HumIQ was told about. Changes applied from HumIQ's own webhooks are not
+ * echoed back (withoutRecording()).
+ *
+ * Once HumIQ reports how a hire ended, RMS stops changing it there: nothing more is sent about an
+ * application whose employee HumIQ reports joined (HumIQ owns the employee), and no closing event
+ * (withdrawn, declined, a date) about one HumIQ reports will not join. Candidate details go only for
+ * a hand-over still open — offer released, or accepted with the joining still pending — and never
+ * for a person HumIQ reports joined.
+ *
+ * Recording never breaks the business change: it runs in a savepoint, and any error is reported
+ * and logged (ids only) while the offer, joining or candidate change commits as usual. The one
+ * exception is a deadlock or lock timeout, which the database has already turned into a failure
+ * of the whole change: it is rethrown, so the change fails as one instead of half-committing.
+ */
+class HumiqOutbox
+{
+    private static int $suppressed = 0;
+
+    public function __construct(private readonly HumiqDocuments $documents) {}
+
+    /**
+     * Runs $callback without recording events: changes RMS applies because HumIQ reported them.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public static function withoutRecording(callable $callback): mixed
+    {
+        self::$suppressed++;
+
+        try {
+            return $callback();
+        } finally {
+            self::$suppressed--;
+        }
+    }
+
+    public function offerMoved(Offer $offer, OfferStatus $from, OfferStatus $to): void
+    {
+        $type = match (true) {
+            $to === OfferStatus::Released => HumiqEventType::OfferReleased,
+            $to === OfferStatus::Accepted => HumiqEventType::OfferAccepted,
+            $to === OfferStatus::Rejected => HumiqEventType::OfferDeclined,
+            $to === OfferStatus::Withdrawn && $from === OfferStatus::Released, $to === OfferStatus::Expired => HumiqEventType::OfferWithdrawn,
+            default => null,
+        };
+
+        if ($type !== null) {
+            $this->record($type, $offer, 'offer', (int) $offer->id);
+        }
+    }
+
+    public function offerRevised(Offer $offer): void
+    {
+        $this->record(HumiqEventType::OfferRevised, $offer, 'offer', (int) $offer->id);
+    }
+
+    /**
+     * A joining was saved (model hook, inside the saving transaction when there is one).
+     */
+    public function joiningSaved(CandidateJoining $joining): void
+    {
+        // Re-linked to a newly accepted offer: part of that acceptance (offer.accepted), not a change of its own.
+        if (! $joining->wasChanged(['status', 'expected_doj']) || $joining->wasChanged('offer_id') || $joining->offer_id === null) {
+            return;
+        }
+
+        $type = match (true) {
+            $joining->wasChanged('status') => match ($joining->status) {
+                JoiningStatus::Dropout, JoiningStatus::NoShow => HumiqEventType::OfferDeclined,
+                JoiningStatus::Cancelled => HumiqEventType::OfferWithdrawn,
+                default => null,
+            },
+            in_array($joining->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true) => HumiqEventType::JoiningDateChanged,
+            default => null,
+        };
+
+        $offer = $type !== null ? Offer::query()->find($joining->offer_id) : null;
+
+        if ($offer !== null) {
+            $this->record($type, $offer, 'offer', (int) $offer->id, $joining);
+        }
+    }
+
+    /**
+     * A candidate was saved (model hook): HumIQ hears about new personal details for the offer it has.
+     */
+    public function candidateSaved(Candidate $candidate): void
+    {
+        if (! $candidate->wasChanged(['full_name', 'email', 'mobile'])) {
+            return;
+        }
+
+        $this->guarded(HumiqEventType::CandidateUpdated, function (IntegrationConnection $connection) use ($candidate): void {
+            // HumIQ owns the person once they joined: RMS's copy of their details no longer updates HumIQ's.
+            $joined = HumiqEmployeeLink::query()->where('integration_connection_id', $connection->id)->where('candidate_id', $candidate->id)
+                ->where('joining_status', HumiqJoiningStatus::Joined->value)->exists();
+
+            if ($joined) {
+                return;
+            }
+
+            // The latest offer HumIQ heard of that is still an open hand-over; before any offer HumIQ has no one to update.
+            $offerIds = IntegrationOutboxEvent::query()->where('integration_connection_id', $connection->id)->where('candidate_id', $candidate->id)
+                ->where('status', '!=', IntegrationOutboxStatus::Dismissed->value)->whereNotNull('offer_id')
+                ->orderByDesc('id')->pluck('offer_id')->unique()->values();
+            $offers = Offer::query()->whereIn('id', $offerIds)->get()->keyBy('id');
+            $offer = $offerIds->map(fn (int|string $id): ?Offer => $offers->get((int) $id))
+                ->first(fn (?Offer $offer): bool => $offer !== null && $this->handOverOpen($offer)
+                    && $this->humiqJoiningStatus($connection, (int) $offer->candidate_application_id) !== HumiqJoiningStatus::NotJoined);
+
+            if ($offer === null) {
+                return;
+            }
+
+            $this->write($connection, HumiqEventType::CandidateUpdated, $offer, 'candidate', (int) $candidate->id, null);
+        }, ['candidate_id' => $candidate->id]);
+    }
+
+    private function record(HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining = null): void
+    {
+        $this->guarded($type, function (IntegrationConnection $connection) use ($type, $offer, $aggregateType, $aggregateId, $joining): void {
+            if (! $type->carriesDocuments() && ! $this->humiqKnowsOffer($connection, $offer)) {
+                return;
+            }
+
+            $settled = $this->humiqJoiningStatus($connection, (int) $offer->candidate_application_id);
+
+            // HumIQ reports this hire joined (it owns the employee now), or will not join (a closing event would only repeat it).
+            if ($settled === HumiqJoiningStatus::Joined || ($settled === HumiqJoiningStatus::NotJoined && ! $type->carriesDocuments())) {
+                return;
+            }
+
+            $this->write($connection, $type, $offer, $aggregateType, $aggregateId, $joining);
+        }, ['offer_id' => $offer->id]);
+    }
+
+    /**
+     * @param  callable(IntegrationConnection): void  $work
+     * @param  array<string, int|null>  $ids  logged on failure (ids only)
+     */
+    private function guarded(HumiqEventType $type, callable $work, array $ids): void
+    {
+        if (self::$suppressed > 0) {
+            return;
+        }
+
+        try {
+            // Switched on or off: a switched-off connection holds its events until it is switched on.
+            $connection = HumiqConnectionService::current();
+
+            if ($connection !== null) {
+                DB::transaction(fn () => $work($connection));
+            }
+        } catch (DeadlockException $e) {
+            // Inside a savepoint Laravel turns a deadlock or lock timeout into this without rolling the
+            // savepoint back: MySQL has already rolled back the whole change (deadlock) or left this
+            // savepoint half-written (timeout). Swallowing it would let the change go on outside a
+            // transaction, so the change fails as one, like any other deadlock.
+            throw $e;
+        } catch (Throwable $e) {
+            report($e);
+            Log::error('humiq.outbox_record_failed', ['event_type' => $type->value, ...$ids, 'exception' => $e::class]);
+        }
+    }
+
+    private function write(IntegrationConnection $connection, HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining): void
+    {
+        $application = $offer->candidateApplication()->with('candidate')->firstOrFail();
+        $candidate = $application->candidate()->withTrashed()->firstOrFail();
+
+        $event = IntegrationOutboxEvent::query()->create([
+            'integration_connection_id' => $connection->id,
+            'event_id' => (string) Str::uuid(),
+            'event_type' => $type,
+            'aggregate_type' => $aggregateType,
+            'aggregate_id' => $aggregateId,
+            // One queue per candidate: every event about a person (and so every event of each of their
+            // offers) reaches HumIQ in the order it was committed.
+            'ordering_key' => 'candidate:'.$candidate->id,
+            'candidate_id' => $candidate->id,
+            'candidate_application_id' => $application->id,
+            'offer_id' => $offer->id,
+            'candidate_reference' => $candidate->candidate_code,
+            'application_reference' => $application->application_code,
+            'payload' => HumiqPayload::data($offer, $joining),
+            'occurred_at' => now(),
+            'status' => IntegrationOutboxStatus::Pending,
+            'next_retry_at' => now(),
+        ]);
+
+        if ($type->carriesDocuments()) {
+            $this->documents->attach($event, $offer, $candidate);
+        }
+
+        DB::afterCommit(fn () => self::queueDelivery($event));
+    }
+
+    /**
+     * Queues the committed event's delivery in the event's own tenant (the model hooks record in the
+     * changed record's tenant, which need not be the one active when the transaction commits). The
+     * change has committed by now, so a queue that cannot take the job must not fail it: the event
+     * stays Pending, the job's uniqueness lock is freed, and integrations:sweep queues it at its next run.
+     */
+    private static function queueDelivery(IntegrationOutboxEvent $event): void
+    {
+        $job = new DeliverHumiqEvent((int) $event->getKey());
+
+        try {
+            TenantContext::current()->run((int) $event->tenant_id, function () use ($job): void {
+                dispatch($job);
+            });
+        } catch (Throwable $e) {
+            // Acquired before the push that failed: left held, it would keep the sweep from queueing this event for an hour.
+            (new UniqueLock(app(Cache::class)))->release($job);
+            report($e);
+            Log::warning('humiq.outbox_queue_failed', ['outbox_id' => $event->getKey(), 'exception' => $e::class]);
+        }
+    }
+
+    /**
+     * The offer is still an open hand-over for HumIQ: released, or accepted with its joining still
+     * pending. After a withdrawal, a decline, a lapse, or a joining closed or joined, HumIQ has no
+     * upcoming joiner left to update.
+     */
+    private function handOverOpen(Offer $offer): bool
+    {
+        return match ($offer->status) {
+            OfferStatus::Released => true,
+            OfferStatus::Accepted => ! CandidateJoining::query()->where('offer_id', $offer->id)
+                ->whereNotIn('status', [JoiningStatus::Expected->value, JoiningStatus::Confirmed->value])->exists(),
+            default => false,
+        };
+    }
+
+    /**
+     * What HumIQ last reported about the employee it created for this application, if anything.
+     */
+    private function humiqJoiningStatus(IntegrationConnection $connection, int $applicationId): ?HumiqJoiningStatus
+    {
+        return HumiqEmployeeLink::query()->where('integration_connection_id', $connection->id)
+            ->where('candidate_application_id', $applicationId)->first()?->joining_status;
+    }
+
+    private function humiqKnowsOffer(IntegrationConnection $connection, Offer $offer): bool
+    {
+        return IntegrationOutboxEvent::query()->where('integration_connection_id', $connection->id)->where('offer_id', $offer->id)
+            ->whereIn('event_type', [HumiqEventType::OfferReleased->value, HumiqEventType::OfferAccepted->value, HumiqEventType::OfferRevised->value])
+            ->where('status', '!=', IntegrationOutboxStatus::Dismissed->value)->exists();
+    }
+}

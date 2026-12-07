@@ -20,6 +20,7 @@ use App\Services\Entitlements\EntitlementService;
 use App\Services\Integrations\Connections\InboundWebhookConnection;
 use App\Services\Integrations\Connections\OutboundWebhookConnection;
 use App\Services\Integrations\Http\OutboundUrlGuard;
+use App\Services\Integrations\Humiq\HumiqLifecycleHandler;
 use App\Services\Tenancy\TenantContext;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -40,6 +41,11 @@ use Illuminate\Support\Str;
  */
 class IntegrationConnectionService
 {
+    /**
+     * The connection types this service and the Webhooks page manage.
+     */
+    public const array WEBHOOK_TYPES = [OutboundWebhookConnection::KEY, InboundWebhookConnection::KEY];
+
     public function __construct(
         private readonly OutboundUrlGuard $urls,
         private readonly IntegrationRegistry $registry,
@@ -65,7 +71,8 @@ class IntegrationConnectionService
     {
         $this->assertAdministrator($actor);
 
-        if ($this->registry->inboundHandler($handler) === null) {
+        // HumIQ's lifecycle handler belongs to the HumIQ connection only (HumiqConnectionService).
+        if ($handler === HumiqLifecycleHandler::KEY || $this->registry->inboundHandler($handler) === null) {
             throw new DomainException('Unknown inbound handler.');
         }
 
@@ -332,9 +339,13 @@ class IntegrationConnectionService
         return mb_substr($reason, 0, 255);
     }
 
+    /**
+     * Locks a webhook connection. Other connection types (HumIQ) have their own service and page.
+     */
     private function lock(IntegrationConnection $connection): IntegrationConnection
     {
         /** @var IntegrationConnection */
-        return IntegrationConnection::query()->whereKey($connection->getKey())->lockForUpdate()->firstOrFail();
+        return IntegrationConnection::query()->whereKey($connection->getKey())
+            ->whereIn('type', self::WEBHOOK_TYPES)->lockForUpdate()->firstOrFail();
     }
 }

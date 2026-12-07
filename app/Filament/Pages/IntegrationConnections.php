@@ -12,6 +12,7 @@ use App\Services\Entitlements\EntitlementService;
 use App\Services\Integrations\Connections\InboundWebhookConnection;
 use App\Services\Integrations\Connections\OutboundWebhookConnection;
 use App\Services\Integrations\Contracts\InboundWebhookHandler;
+use App\Services\Integrations\Humiq\HumiqLifecycleHandler;
 use App\Services\Integrations\IntegrationConnectionService;
 use App\Services\Integrations\IntegrationRegistry;
 use BackedEnum;
@@ -68,7 +69,7 @@ class IntegrationConnections extends Page implements HasTable
         $entitled = fn (): bool => app(EntitlementService::class)->allows(Entitlement::IntegrationsWebhooks);
 
         return $table
-            ->query(fn () => IntegrationConnection::query())
+            ->query(fn () => IntegrationConnection::query()->whereIn('type', IntegrationConnectionService::WEBHOOK_TYPES))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('name')->searchable()
@@ -106,7 +107,7 @@ class IntegrationConnections extends Page implements HasTable
                     ->schema([
                         TextInput::make('name')->required()->maxLength(80),
                         Select::make('handler')->label('What it does')->required()
-                            ->options(collect(app(IntegrationRegistry::class)->inboundHandlers())->map(fn (InboundWebhookHandler $handler): string => $handler->label())->all()),
+                            ->options(collect(app(IntegrationRegistry::class)->inboundHandlers())->except(HumiqLifecycleHandler::KEY)->map(fn (InboundWebhookHandler $handler): string => $handler->label())->all()),
                     ])
                     ->action(function (array $data): void {
                         $created = self::perform(fn (User $actor) => app(IntegrationConnectionService::class)->createInbound($actor, (string) $data['name'], (string) $data['handler']));

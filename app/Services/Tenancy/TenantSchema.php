@@ -136,6 +136,11 @@ final class TenantSchema
         'webhook_events',
         'webhook_deliveries',
         'inbound_webhook_events',
+        // HumIQ HRMS integration: the outbox, its attempts and document hand-overs, and employee links.
+        'integration_outbox',
+        'integration_outbox_attempts',
+        'integration_document_transfers',
+        'humiq_employee_links',
         // SaaS-3: the tenant's entitlement overrides and plan assignments (commercial control plane).
         'tenant_entitlement_overrides',
         // SaaS-2: invitations into the tenant (hashed tokens).
@@ -548,6 +553,20 @@ final class TenantSchema
         ],
         'inbound_webhook_events' => [
             'integration_connection_id' => 'integration_connections',
+        ],
+        // HumIQ HRMS integration
+        'integration_outbox' => [
+            'integration_connection_id' => 'integration_connections',
+        ],
+        'integration_outbox_attempts' => [
+            'integration_outbox_id' => 'integration_outbox',
+        ],
+        'integration_document_transfers' => [
+            'integration_outbox_id' => 'integration_outbox',
+        ],
+        'humiq_employee_links' => [
+            'integration_connection_id' => 'integration_connections',
+            'candidate_id' => 'candidates',
         ],
         'billing_invoices' => [
             'billing_subscription_id' => 'billing_subscriptions',

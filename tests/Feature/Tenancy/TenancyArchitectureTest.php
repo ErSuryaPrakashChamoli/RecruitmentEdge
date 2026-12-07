@@ -99,6 +99,8 @@ test('crossing tenants happens only in reviewed places', function (): void {
         'app/Services/Platform/SupportWorkspace.php' => 'one grant\'s tenant, after SupportAccessService::usableGrant (SaaS-5)',
         'app/Services/Api/ApiCredentialAuthenticator.php' => 'finds an API credential by its opaque key id, then enters the credential\'s own tenant (SaaS-6)',
         'app/Services/Webhooks/InboundWebhookReceiver.php' => 'finds an inbound connection by its opaque public key, then enters the connection\'s own tenant (SaaS-6)',
+        'app/Services/Integrations/Humiq/HumiqWebhookReceiver.php' => 'finds the HumIQ connection by its opaque public key, then enters the connection\'s own tenant',
+        'app/Http/Controllers/Api/V1/HumiqDocumentController.php' => 'finds a document transfer by the opaque reference in a valid signed link, then enters the transfer\'s own tenant',
     ];
 
     $found = collect(tenancyArchSources())
@@ -198,7 +200,7 @@ test('every route either lives under a tenant or resolves its tenant itself', fu
         'invitations' => 'the invitation\'s own tenant, found by its token hash (SaaS-2)',
         'signup' => 'self-service sign-up: platform level, creates a new tenant through SelfServiceSignupService (no tenant exists yet)',
         'admin/organisations' => 'the signed-in identity\'s own accessible tenants (SaaS-2 chooser)',
-        'api/v1' => 'the API: the authenticated credential\'s tenant (AuthenticateApiCredential); inbound hooks: the connection\'s tenant, found by its public key (InboundWebhookReceiver) (SaaS-6)',
+        'api/v1' => 'the API: the authenticated credential\'s tenant (AuthenticateApiCredential); inbound hooks: the connection\'s tenant, found by its public key (InboundWebhookReceiver) (SaaS-6); HumIQ hooks: the HumIQ connection\'s (HumiqWebhookReceiver); HumIQ document links: the signed transfer\'s (HumiqDocumentController)',
         'platform' => 'the platform panel: no tenant — operators only, metadata across tenants (PlatformDirectory), a tenant\'s data only through its own support grant (SupportWorkspace) (SaaS-5)',
     ];
     $offending = [];

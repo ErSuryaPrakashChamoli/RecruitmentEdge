@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Services\Integrations\Humiq;
+
+use App\Models\IntegrationConnection;
+use App\Services\Integrations\Http\HostResolver;
+use App\Services\Integrations\Http\OutboundUrlGuard;
+use App\Services\Integrations\Http\SafeDestination;
+use App\Services\Integrations\Http\UnsafeDestination;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * The only code that calls HumIQ. A tenant chooses its HumIQ URL, so every call goes through the SSRF
+ * guard (OutboundUrlGuard: https, public addresses only), pinned to the checked address, redirects
+ * off, short timeouts, and only humiq.delivery.response_bytes of the answer read. Called outside any
+ * transaction. Nothing here logs: no key, secret, signature or body ever leaves this class except in
+ * the request itself.
+ *
+ * Request (HumIQ connection contract): POST {base_url}/api/v1/integrations/{system_code}/events with
+ * X-Api-Key, Idempotency-Key (the event id), X-HumIQ-Timestamp and X-HumIQ-Signature over
+ * "timestamp.body" with the signing secret.
+ */
+class HumiqClient
+{
+    public const string TEST_EVENT_TYPE = 'connection.test';
+
+    public function __construct(
+        private readonly OutboundUrlGuard $urls,
+        private readonly HostResolver $resolver,
+    ) {}
+
+    public static function eventsUrl(string $baseUrl, string $systemCode): string
+    {
+        return rtrim(trim($baseUrl), '/').'/api/v1/integrations/'.rawurlencode(strtolower(trim($systemCode))).'/events';
+    }
+
+    /**
+     * Local rehearsals only (humiq.allow_private_network): an http:// or private-network HumIQ. Never in production.
+     */
+    public static function allowsPrivateNetwork(): bool
+    {
+        return (bool) config('humiq.allow_private_network', false) && ! app()->environment('production');
+    }
+
+    /**
+     * @throws UnsafeDestination
+     */
+    public function destination(string $url): SafeDestination
+    {
+        return self::allowsPrivateNetwork() ? $this->rehearsalDestination($url) : $this->urls->check($url);
+    }
+
+    public function send(IntegrationConnection $connection, string $body, string $idempotencyKey): HumiqResponse
+    {
+        $config = (array) $connection->config;
+        $secrets = (array) $connection->secrets;
+
+        try {
+            $destination = $this->destination(self::eventsUrl((string) ($config['base_url'] ?? ''), (string) ($config['system_code'] ?? '')));
+        } catch (UnsafeDestination $e) {
+            return HumiqResponse::refusedLocally('unsafe_destination', $e->getMessage());
+        }
+
+        $timestamp = (string) now()->getTimestamp();
+        $started = hrtime(true);
+
+        try {
+            $response = Http::withHeaders([
+                'User-Agent' => 'RecruitmentEdge-HumIQ/1',
+                'Accept' => 'application/json',
+                'X-Api-Key' => (string) ($secrets['api_key'] ?? ''),
+                'Idempotency-Key' => $idempotencyKey,
+                'X-Correlation-Id' => $idempotencyKey,
+                HumiqSignature::TIMESTAMP_HEADER => $timestamp,
+                HumiqSignature::SIGNATURE_HEADER => HumiqSignature::sign((string) ($secrets['signing_secret'] ?? ''), $timestamp, $body),
+            ])->withOptions([
+                'allow_redirects' => false,
+                'connect_timeout' => (int) config('humiq.delivery.connect_timeout_seconds', 5),
+                'timeout' => (int) config('humiq.delivery.timeout_seconds', 20),
+                'stream' => true,
+                'curl' => [CURLOPT_RESOLVE => [$destination->pin()]],
+            ])->withBody($body, 'application/json')->post($destination->url);
+
+            $stream = $response->toPsrResponse()->getBody();
+
+            if ($stream->isSeekable()) {
+                $stream->rewind();
+            }
+
+            $answer = mb_scrub($stream->read(max(1, (int) config('humiq.delivery.response_bytes', 4096))));
+
+            return HumiqResponse::fromHttp($response->status(), $answer, strtolower((string) $response->header('Idempotent-Replayed')) === 'true', self::elapsed($started));
+        } catch (Throwable $e) {
+            return HumiqResponse::noAnswer(class_basename($e), self::elapsed($started));
+        }
+    }
+
+    /**
+     * Test connection: a signed event of a type HumIQ has no handler for. HumIQ checks the key, the
+     * integration, the signature and the timestamp before anything else and stores nothing for an
+     * unsupported type, so `422 unsupported_event_type` proves the connection works and writes nothing.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function probe(IntegrationConnection $connection): array
+    {
+        $eventId = (string) Str::uuid();
+        $body = (string) json_encode(['event_id' => $eventId, 'event_type' => self::TEST_EVENT_TYPE, 'occurred_at' => now()->toIso8601String(), 'data' => ['source' => 'rms']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $response = $this->send($connection, $body, $eventId);
+
+        return match (true) {
+            $response->accepted(), $response->status === 422 && $response->code === 'unsupported_event_type' => [
+                'ok' => true,
+                'message' => 'Connected: HumIQ accepted the API key, the integration code and the signature.',
+            ],
+            default => [
+                'ok' => false,
+                'message' => 'Not connected: '.($response->status !== null ? "HumIQ answered {$response->status}" : 'no answer').' ('.$response->code.') — '.$response->message,
+            ],
+        };
+    }
+
+    /**
+     * A rehearsal URL: http or https, any port, any address — still resolved once and pinned, with
+     * redirects off, so the call goes exactly where the URL says.
+     *
+     * @throws UnsafeDestination
+     */
+    private function rehearsalDestination(string $url): SafeDestination
+    {
+        $parts = parse_url(trim($url));
+
+        if ($parts === false || ! in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true) || blank($parts['host'] ?? null)) {
+            throw new UnsafeDestination('Use an http:// or https:// URL with a host name.');
+        }
+
+        $host = strtolower(trim((string) $parts['host'], '[]'));
+        $port = (int) ($parts['port'] ?? (strtolower((string) $parts['scheme']) === 'https' ? 443 : 80));
+        $addresses = filter_var($host, FILTER_VALIDATE_IP) !== false ? [$host] : $this->resolver->resolve($host);
+
+        if ($addresses === []) {
+            throw new UnsafeDestination('The host name does not resolve.');
+        }
+
+        return new SafeDestination(trim($url), $host, $port, $addresses[0]);
+    }
+
+    private static function elapsed(int $started): int
+    {
+        return (int) max(0, round((hrtime(true) - $started) / 1_000_000));
+    }
+}

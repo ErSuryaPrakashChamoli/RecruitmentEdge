@@ -40,8 +40,16 @@ test('every credential route is authenticated, throttled, scoped and stateless; 
         expect(in_array('web', $middleware, true))->toBeFalse("{$name} must not carry sessions, cookies or CSRF")
             ->and($route->parameterNames())->not->toContain('tenant', 'tenantId', 'tenant_id');
 
-        if ($route->uri() === 'api/v1/hooks/{publicKey}') {
+        if (in_array($route->uri(), ['api/v1/hooks/{publicKey}', 'api/v1/hooks/humiq/{publicKey}'], true)) {
             expect($middleware)->toBe([LogApiRequest::class, EnsureApiRequest::class.':hook', 'throttle:api-hooks']);
+
+            continue;
+        }
+
+        // HumIQ's document links: authorised by the URL's signature (checked in the controller), read-only.
+        if ($route->uri() === 'api/v1/humiq/documents/{reference}') {
+            expect($middleware)->toBe([LogApiRequest::class, 'throttle:humiq-documents'])
+                ->and($route->methods())->toBe(['GET', 'HEAD']);
 
             continue;
         }

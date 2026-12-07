@@ -18,6 +18,7 @@ use App\Models\Offer;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\User;
+use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
@@ -60,6 +61,7 @@ class OfferService
         private readonly NotificationDispatchService $notifications,
         private readonly CandidateJoiningService $joinings,
         private readonly OfferLetterIssuanceService $letters,
+        private readonly HumiqOutbox $humiq,
     ) {}
 
     /**
@@ -202,6 +204,9 @@ class OfferService
                 $this->letters->issue($offer, null, $actor?->id);
                 OfferReleased::dispatch($offer);
             }
+
+            // The HumIQ outbox event commits with this move (or not at all); recording never fails the move.
+            $this->humiq->offerMoved($offer, $from, $to);
 
             OfferStatusChanged::dispatch($offer, $from, $to, $actor, $remarks);
 
@@ -358,6 +363,8 @@ class OfferService
             AuditLog::record($offer, 'offer_revision_released', ['revision' => $current->revision - 1], [
                 'revision' => $current->revision, 'changed_terms' => $changed, 'by_user_id' => $actor->id,
             ]);
+
+            $this->humiq->offerRevised($offer);
 
             OfferRevisionReleased::dispatch($offer->id, $current->id, $current->revision, $actor->id);
 

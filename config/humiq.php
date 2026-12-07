@@ -1,0 +1,46 @@
+<?php
+
+/*
+| RMS → HumIQ HRMS integration (HumIQ's Integration Hub). Each tenant configures its own connection
+| (base URL, system code, API key, signing secret, webhook secret) in Administration → HumIQ; nothing
+| here is a credential or a tenant's URL. RMS never connects to HumIQ's database.
+*/
+return [
+
+    'delivery' => [
+        // Attempts per event before it is marked failed (network errors, 429 and 5xx are retried).
+        'max_attempts' => (int) env('HUMIQ_MAX_ATTEMPTS', 10),
+        // Retry n waits min(cap, 2^(n-1)) minutes: 1, 2, 4, 8 … capped.
+        'backoff_cap_minutes' => 60,
+        'connect_timeout_seconds' => 5,
+        'timeout_seconds' => 20,
+        // Bytes of HumIQ's answer read (enough for its JSON error or receipt).
+        'response_bytes' => 4096,
+        // Events claimed and not finished within this many seconds are recovered by integrations:sweep.
+        'claim_seconds' => 120,
+    ],
+
+    'documents' => [
+        // Signed document links expire after this many hours (never more than 24).
+        'link_hours' => (int) env('HUMIQ_DOCUMENT_LINK_HOURS', 24),
+        // Candidate document types handed over with an offer (DocumentType values); the offer letter and
+        // the résumé are always included. Salary slips and bank details are never handed over, even if
+        // listed (HumiqDocuments::NEVER_HANDED_OVER); "other" is left out because an unclassified upload
+        // may be either.
+        'types' => ['id_proof', 'photo_id', 'address_proof', 'education_certificate', 'experience_letter', 'relieving_letter'],
+    ],
+
+    'webhooks' => [
+        // X-HumIQ-Timestamp must be within this many seconds of now.
+        'tolerance_seconds' => 300,
+        // After the webhook secret is changed here, the previous one keeps verifying for this many hours.
+        'rotation_overlap_hours' => 24,
+    ],
+
+    // Delivered events keep their (encrypted) payload this many days, then only the metadata stays.
+    'payload_retention_days' => (int) env('HUMIQ_PAYLOAD_RETENTION_DAYS', 30),
+
+    // Local rehearsals only: allow an http:// or private-network HumIQ URL (e.g. http://127.0.0.1:8000).
+    // Ignored when APP_ENV is production — there every URL passes the SSRF guard (https, public addresses).
+    'allow_private_network' => (bool) env('HUMIQ_ALLOW_PRIVATE_NETWORK', false),
+];
