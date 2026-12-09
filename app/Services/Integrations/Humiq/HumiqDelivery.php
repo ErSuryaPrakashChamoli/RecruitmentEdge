@@ -39,6 +39,13 @@ use Illuminate\Support\Facades\Log;
  */
 class HumiqDelivery
 {
+    /**
+     * The attempt-history code of a send whose worker stopped before HumIQ's answer was recorded.
+     */
+    public const string WORKER_LOST = 'worker_lost';
+
+    private const string WORKER_LOST_MESSAGE = 'The worker stopped while sending this event.';
+
     public function __construct(
         private readonly HumiqClient $client,
         private readonly HumiqDocuments $documents,
@@ -138,15 +145,52 @@ class HumiqDelivery
     /**
      * Events whose worker stopped while sending (claim expired) go back to Retrying at once — the
      * resend carries the same event id, so HumIQ applies it once — or fail when that was the last attempt.
+     * The lost send is kept in the attempt history as worker_lost: HumIQ may have stored it, so a later
+     * paused answer must not renew the document links (mayBeStoredByHumiq).
      */
     public static function recoverStalled(): int
     {
-        $stalled = fn () => IntegrationOutboxEvent::query()->where('status', IntegrationOutboxStatus::Processing->value)->where('claimed_until', '<', now());
         $maxAttempts = (int) config('humiq.delivery.max_attempts', 10);
-        $lost = ['claimed_until' => null, 'last_error_code' => 'worker_lost', 'last_error_message' => 'The worker stopped while sending this event.', 'updated_at' => now()];
+        $stalledEvents = IntegrationOutboxEvent::query()
+            ->where('status', IntegrationOutboxStatus::Processing->value)->where('claimed_until', '<', now())
+            ->orderBy('id')->get(['id', 'attempts', 'last_attempted_at']);
 
-        return $stalled()->where('attempts', '>=', $maxAttempts)->update([...$lost, 'status' => IntegrationOutboxStatus::Failed->value, 'failed_at' => now()])
-            + $stalled()->where('attempts', '<', $maxAttempts)->update([...$lost, 'status' => IntegrationOutboxStatus::Retrying->value, 'next_retry_at' => now()]);
+        $recovered = 0;
+
+        foreach ($stalledEvents as $event) {
+            $recovered += DB::transaction(function () use ($event, $maxAttempts): int {
+                $wasLastAttempt = (int) $event->attempts >= $maxAttempts;
+
+                $released = IntegrationOutboxEvent::query()->whereKey($event->getKey())
+                    ->where('status', IntegrationOutboxStatus::Processing->value)->where('claimed_until', '<', now())
+                    ->update([
+                        'claimed_until' => null,
+                        'last_error_code' => self::WORKER_LOST,
+                        'last_error_message' => self::WORKER_LOST_MESSAGE,
+                        'updated_at' => now(),
+                        ...($wasLastAttempt
+                            ? ['status' => IntegrationOutboxStatus::Failed->value, 'failed_at' => now()]
+                            : ['status' => IntegrationOutboxStatus::Retrying->value, 'next_retry_at' => now()]),
+                    ]);
+
+                if ($released !== 1) {
+                    return 0;
+                }
+
+                IntegrationOutboxAttempt::query()->create([
+                    'integration_outbox_id' => $event->getKey(),
+                    'attempt' => (int) $event->attempts,
+                    'error_code' => self::WORKER_LOST,
+                    'error_message' => self::WORKER_LOST_MESSAGE,
+                    'retryable' => ! $wasLastAttempt,
+                    'attempted_at' => $event->last_attempted_at ?? now(),
+                ]);
+
+                return 1;
+            });
+        }
+
+        return $recovered;
     }
 
     /**
@@ -254,14 +298,15 @@ class HumiqDelivery
     }
 
     /**
-     * Whether HumIQ may already hold this event: an earlier attempt went unanswered or met a server
-     * error (HumIQ may have stored it before failing), or HumIQ reported the event id already used.
-     * Such an event must be resent byte for byte, document links included.
+     * Whether HumIQ may already hold this event: an earlier attempt went unanswered, met a server
+     * error (HumIQ may have stored it before failing) or lost its worker before HumIQ's answer was
+     * recorded, or HumIQ reported the event id already used. Such an event must be resent byte for
+     * byte, document links included.
      */
     private function mayBeStoredByHumiq(IntegrationOutboxEvent $event): bool
     {
         return $event->attemptHistory()
-            ->where(fn ($query) => $query->where('response_status', '>=', 500)->orWhereIn('error_code', ['network_error', 'idempotency_conflict']))
+            ->where(fn ($query) => $query->where('response_status', '>=', 500)->orWhereIn('error_code', ['network_error', 'idempotency_conflict', self::WORKER_LOST]))
             ->exists();
     }
 }

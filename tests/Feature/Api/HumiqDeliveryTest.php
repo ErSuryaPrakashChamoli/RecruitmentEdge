@@ -6,6 +6,7 @@ use App\Enums\OfferStatus;
 use App\Jobs\DeliverHumiqEvent;
 use App\Models\AuditLog;
 use App\Models\CandidateJoining;
+use App\Models\IntegrationOutboxAttempt;
 use App\Models\IntegrationOutboxEvent;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqDelivery;
@@ -143,6 +144,34 @@ test('a pause in HumIQ after an attempt HumIQ may have stored resends the event 
 
     $bodies = Http::recorded()->map(fn (array $pair): string => $pair[0]->body())->values()->all();
     expect($event->fresh()->status)->toBe(IntegrationOutboxStatus::Delivered)
+        ->and($bodies)->toHaveCount(3)
+        ->and($bodies[2])->toBe($bodies[0]);
+});
+
+test('a pause in HumIQ after a send whose worker stopped resends the event byte for byte', function (): void {
+    HumiqWorld::fakeHumiq(HumiqWorld::accepted(), HumiqWorld::refused(409, 'integration_inactive'), HumiqWorld::accepted());
+    Queue::fake([DeliverHumiqEvent::class]);
+    $this->humiq->release(HumiqWorld::offer());
+    $event = IntegrationOutboxEvent::query()->sole();
+    $workerStops = true;
+    IntegrationOutboxAttempt::creating(function () use (&$workerStops): void {
+        if ($workerStops) {
+            $workerStops = false;
+
+            throw new RuntimeException('The worker stopped after HumIQ stored the event.');
+        }
+    });
+
+    expect(fn () => app(HumiqDelivery::class)->deliver($event->id))->toThrow(RuntimeException::class);
+    $this->travel((int) config('humiq.delivery.claim_seconds') + 60)->seconds();
+    $this->artisan('integrations:sweep')->assertSuccessful();
+    app(HumiqDelivery::class)->deliver($event->id);
+    $this->travel(2)->days();
+    app(HumiqDelivery::class)->deliver($event->id);
+
+    $bodies = Http::recorded()->map(fn (array $pair): string => $pair[0]->body())->values()->all();
+    expect($event->fresh())->status->toBe(IntegrationOutboxStatus::Delivered)->attempts->toBe(2)
+        ->and($event->attemptHistory()->pluck('error_code')->all())->toBe(['worker_lost', 'integration_inactive', null])
         ->and($bodies)->toHaveCount(3)
         ->and($bodies[2])->toBe($bodies[0]);
 });
