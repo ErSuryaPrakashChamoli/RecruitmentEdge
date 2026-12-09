@@ -42,6 +42,8 @@
         <!-- Programme PB-016: the outbound guard is tested explicitly (OutboundGuardTest); elsewhere
              tests assert what would be sent. -->
         <env name="OUTBOUND_GUARD" value="false"/>
+        <!-- A local HumIQ rehearsal's .env switch must never weaken the HumIQ client's guard in tests. -->
+        <env name="HUMIQ_ALLOW_PRIVATE_NETWORK" value="false"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

@@ -226,7 +226,7 @@ class HumiqIntegration extends Page implements HasTable
                     ->modalCancelActionLabel('Close')
                     ->modalContent(fn (IntegrationOutboxEvent $record): View => view('filament.pages.humiq-event-history', [
                         'event' => $record,
-                        'attempts' => $record->attemptHistory()->orderBy('attempt')->get(),
+                        'attempts' => $record->attemptHistory()->get(),
                         'documents' => $record->documentTransfers()->orderBy('id')->get(),
                     ])),
                 Action::make('retry')

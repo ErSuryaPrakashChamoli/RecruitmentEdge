@@ -60,11 +60,14 @@ class IntegrationOutboxEvent extends Model
     }
 
     /**
+     * Every send of this event, oldest first. Attempt numbers can repeat: a manual retry starts the
+     * count again, and an answer that HumIQ is paused does not spend the attempt.
+     *
      * @return HasMany<IntegrationOutboxAttempt, $this>
      */
     public function attemptHistory(): HasMany
     {
-        return $this->hasMany(IntegrationOutboxAttempt::class, 'integration_outbox_id')->orderBy('attempt');
+        return $this->hasMany(IntegrationOutboxAttempt::class, 'integration_outbox_id')->orderBy('id');
     }
 
     /**

@@ -28,7 +28,12 @@ use Illuminate\Support\Facades\Log;
  *    - 200/201/202 (or HumIQ replaying its stored outcome) → Delivered, HumIQ's event id kept;
  *    - no answer, 429 or 5xx → Retrying after min(cap, 2^(n-1)) minutes (1, 2, 4, 8 … 60), Failed
  *      after humiq.delivery.max_attempts;
- *    - any other answer (401, 403, 404, 409, 422 …) → Failed at once, HumIQ's code and message kept.
+ *    - 409 integration_inactive (HumIQ paused its side of the connection) → Retrying for as long as
+ *      HumIQ stays paused, the n-th such answer waiting min(cap, 2^(n-1)) minutes, without spending
+ *      one of the event's attempts. HumIQ stored nothing, so when no earlier attempt can have reached
+ *      it the document links are fixed afresh on the next send (a long pause outlives them);
+ *    - any other answer (401, 403, 404, 409 idempotency_conflict, 422 …) → Failed at once, HumIQ's
+ *      code and message kept.
  *    A failed event is audited, stays on the HumIQ page with Retry / Dismiss, and holds back the
  *    candidate's later events until it is retried successfully or dismissed.
  */
@@ -180,7 +185,8 @@ class HumiqDelivery
     private function finish(IntegrationOutboxEvent $event, IntegrationConnection $connection, HumiqResponse $response): string
     {
         $attempts = (int) $event->attempts;
-        $retrying = ! $response->accepted() && $response->retryable() && $attempts < (int) config('humiq.delivery.max_attempts', 10);
+        $paused = $response->receiverPaused();
+        $retrying = ! $response->accepted() && $response->retryable() && ($paused || $attempts < (int) config('humiq.delivery.max_attempts', 10));
 
         $outcome = match (true) {
             $response->accepted() => IntegrationOutboxStatus::Delivered,
@@ -188,9 +194,14 @@ class HumiqDelivery
             default => IntegrationOutboxStatus::Failed,
         };
 
-        $next = $retrying ? now()->addMinutes(self::backoffMinutes($attempts)) : null;
+        $next = match (true) {
+            ! $retrying => null,
+            $paused => now()->addMinutes(self::backoffMinutes($event->attemptHistory()->where('error_code', HumiqResponse::RECEIVER_PAUSED)->count() + 1)),
+            default => now()->addMinutes(self::backoffMinutes($attempts)),
+        };
+        $renewLinks = $paused && $event->documents_expire_at !== null && ! $this->mayBeStoredByHumiq($event);
 
-        DB::transaction(function () use ($event, $connection, $response, $outcome, $next, $attempts): void {
+        DB::transaction(function () use ($event, $connection, $response, $outcome, $next, $attempts, $paused, $renewLinks): void {
             IntegrationOutboxAttempt::query()->create([
                 'integration_outbox_id' => $event->getKey(),
                 'attempt' => $attempts,
@@ -209,6 +220,8 @@ class HumiqDelivery
                 'last_response_status' => $response->status,
                 'last_error_code' => $response->code,
                 'last_error_message' => $response->message,
+                ...($paused ? ['attempts' => $attempts - 1] : []),
+                ...($renewLinks ? ['documents_expire_at' => null] : []),
                 ...($outcome === IntegrationOutboxStatus::Delivered ? ['delivered_at' => now(), 'humiq_event_id' => $response->humiqEventId(), 'humiq_status' => $response->humiqStatus()] : []),
                 'failed_at' => $outcome === IntegrationOutboxStatus::Failed ? now() : null,
                 'updated_at' => now(),
@@ -238,5 +251,17 @@ class HumiqDelivery
         ]);
 
         return $outcome->value;
+    }
+
+    /**
+     * Whether HumIQ may already hold this event: an earlier attempt went unanswered or met a server
+     * error (HumIQ may have stored it before failing), or HumIQ reported the event id already used.
+     * Such an event must be resent byte for byte, document links included.
+     */
+    private function mayBeStoredByHumiq(IntegrationOutboxEvent $event): bool
+    {
+        return $event->attemptHistory()
+            ->where(fn ($query) => $query->where('response_status', '>=', 500)->orWhereIn('error_code', ['network_error', 'idempotency_conflict']))
+            ->exists();
     }
 }

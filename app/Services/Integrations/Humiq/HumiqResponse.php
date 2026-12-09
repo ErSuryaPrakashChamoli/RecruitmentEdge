@@ -7,13 +7,20 @@ namespace App\Services\Integrations\Humiq;
  *
  * - accepted: 200, 201 or 202 (a 200 with `duplicate` or `Idempotent-Replayed: true` is HumIQ
  *   replaying its stored outcome for the same event id — also done);
- * - retryable: no answer (network error, timeout), 429 or 5xx;
- * - anything else is a permanent refusal (401, 403, 404, 409, 422 …): never retried automatically.
+ * - retryable: no answer (network error, timeout), 429 or 5xx — and 409 `integration_inactive`,
+ *   HumIQ's answer while its side of the connection is paused (it refuses before storing anything);
+ * - anything else is a permanent refusal (401, 403, 404, 409 `idempotency_conflict`, 422 …): never
+ *   retried automatically.
  *
  * HumIQ's error envelope is `{message, code}`; its receipt is `{data: {id, event_id, status, duplicate}}`.
  */
 final readonly class HumiqResponse
 {
+    /**
+     * HumIQ's error code while its side of the connection is paused.
+     */
+    public const string RECEIVER_PAUSED = 'integration_inactive';
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -64,7 +71,16 @@ final readonly class HumiqResponse
             return $this->code === 'network_error';
         }
 
-        return $this->status === 429 || $this->status >= 500;
+        return $this->status === 429 || $this->status >= 500 || $this->receiverPaused();
+    }
+
+    /**
+     * HumIQ refused the event only because its side of the connection is paused: nothing was stored,
+     * and the same event goes through unchanged once HumIQ resumes the connection.
+     */
+    public function receiverPaused(): bool
+    {
+        return $this->status === 409 && $this->code === self::RECEIVER_PAUSED;
     }
 
     /**

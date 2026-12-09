@@ -21,7 +21,8 @@ use Tests\Feature\Api\HumiqWorld;
 /*
  * HumIQ delivery: each outbox event is POSTed to HumIQ's events endpoint, signed, with its event id
  * as the idempotency key on every attempt; network errors, 429 and 5xx back off 1, 2, 4 … 60
- * minutes for ten attempts; any other refusal stops at once; one candidate's events keep their order.
+ * minutes for ten attempts; HumIQ's "paused" answer is retried for as long as the pause lasts;
+ * any other refusal stops at once; one candidate's events keep their order.
  */
 beforeEach(function (): void {
     $this->humiq = HumiqWorld::build($this->tenant);
@@ -83,6 +84,67 @@ test('retries back off 1, 2, 4 … 60 minutes with the same event id, and the ev
         ->and(collect($sent)->pluck('event_id')->unique()->all())->toBe([$event->event_id])
         ->and(Http::recorded()->map(fn (array $pair) => $pair[0]->header('Idempotency-Key')[0])->unique()->values()->all())->toBe([$event->event_id])
         ->and(AuditLog::query()->where('action', 'humiq_event_failed')->count())->toBe(1);
+});
+
+test('while HumIQ has the connection paused the event keeps retrying, backing off to hourly, without spending its attempts, and goes through once HumIQ resumes', function (): void {
+    HumiqWorld::fakeHumiq(...[...array_fill(0, 12, HumiqWorld::refused(409, 'integration_inactive', 'This integration is not active.')), HumiqWorld::accepted()]);
+    $this->humiq->release(HumiqWorld::offer());
+    $event = IntegrationOutboxEvent::query()->sole();
+    $waits = [];
+
+    while ($event->refresh()->status === IntegrationOutboxStatus::Retrying) {
+        $waits[] = (int) round(now()->diffInMinutes($event->next_retry_at));
+        $this->travelTo($event->next_retry_at);
+        app(HumiqDelivery::class)->deliver($event->id);
+    }
+
+    expect($waits)->toBe([1, 2, 4, 8, 16, 32, 60, 60, 60, 60, 60, 60])
+        ->and($event)->status->toBe(IntegrationOutboxStatus::Delivered)->attempts->toBe(1)
+        ->and($event->attemptHistory()->pluck('error_code')->all())->toBe([...array_fill(0, 12, 'integration_inactive'), null])
+        ->and(collect(HumiqWorld::sentEvents())->pluck('event_id')->unique()->all())->toBe([$event->event_id])
+        ->and(AuditLog::query()->where('action', 'humiq_event_failed')->exists())->toBeFalse();
+});
+
+test('a pause in HumIQ never fails an event, even one that has used all but its last attempt', function (): void {
+    HumiqWorld::fakeHumiq(...[...array_fill(0, 9, HumiqWorld::refused(503, 'maintenance')), HumiqWorld::refused(409, 'integration_inactive'), HumiqWorld::accepted()]);
+    $this->humiq->release(HumiqWorld::offer());
+    $event = IntegrationOutboxEvent::query()->sole();
+
+    while ($event->refresh()->status === IntegrationOutboxStatus::Retrying) {
+        $this->travelTo($event->next_retry_at);
+        app(HumiqDelivery::class)->deliver($event->id);
+    }
+
+    expect($event)->status->toBe(IntegrationOutboxStatus::Delivered)->attempts->toBe(10)
+        ->and(Http::recorded())->toHaveCount(11);
+});
+
+test('a pause in HumIQ that outlives the document links sends fresh links when HumIQ resumes', function (): void {
+    HumiqWorld::fakeHumiq(HumiqWorld::refused(409, 'integration_inactive'), HumiqWorld::accepted());
+    $this->humiq->release(HumiqWorld::offer());
+    $event = IntegrationOutboxEvent::query()->sole();
+    $this->travel(2)->days();
+
+    app(HumiqDelivery::class)->deliver($event->id);
+
+    expect($event->fresh()->status)->toBe(IntegrationOutboxStatus::Delivered);
+    $this->get(HumiqWorld::sentEvents()[1]['data']['documents'][0]['url'])->assertOk();
+});
+
+test('a pause in HumIQ after an attempt HumIQ may have stored resends the event byte for byte', function (): void {
+    HumiqWorld::fakeHumiq(HumiqWorld::refused(503, 'maintenance'), HumiqWorld::refused(409, 'integration_inactive'), HumiqWorld::accepted());
+    $this->humiq->release(HumiqWorld::offer());
+    $event = IntegrationOutboxEvent::query()->sole();
+    $this->travelTo($event->next_retry_at);
+    app(HumiqDelivery::class)->deliver($event->id);
+    $this->travel(2)->days();
+
+    app(HumiqDelivery::class)->deliver($event->id);
+
+    $bodies = Http::recorded()->map(fn (array $pair): string => $pair[0]->body())->values()->all();
+    expect($event->fresh()->status)->toBe(IntegrationOutboxStatus::Delivered)
+        ->and($bodies)->toHaveCount(3)
+        ->and($bodies[2])->toBe($bodies[0]);
 });
 
 test('an event is not sent before it is due, and a second job for the same attempt sends nothing', function (): void {

@@ -14,7 +14,8 @@ use Throwable;
 /**
  * The only code that calls HumIQ. A tenant chooses its HumIQ URL, so every call goes through the SSRF
  * guard (OutboundUrlGuard: https, public addresses only), pinned to the checked address, redirects
- * off, short timeouts, and only humiq.delivery.response_bytes of the answer read. Called outside any
+ * off, short timeouts, at most SafeDestination::MAX_ANSWER_BYTES downloaded and only
+ * humiq.delivery.response_bytes of the answer read. Called outside any
  * transaction. Nothing here logs: no key, secret, signature or body ever leaves this class except in
  * the request itself.
  *
@@ -79,7 +80,8 @@ class HumiqClient
                 'allow_redirects' => false,
                 'connect_timeout' => (int) config('humiq.delivery.connect_timeout_seconds', 5),
                 'timeout' => (int) config('humiq.delivery.timeout_seconds', 20),
-                'stream' => true,
+                // No `stream`: Guzzle's stream handler refuses cURL options, and the pin below must stay.
+                'progress' => SafeDestination::answerLimit(),
                 'curl' => [CURLOPT_RESOLVE => [$destination->pin()]],
             ])->withBody($body, 'application/json')->post($destination->url);
 
