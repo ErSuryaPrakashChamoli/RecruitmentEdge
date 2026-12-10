@@ -7,6 +7,10 @@
 */
 return [
 
+    // HumIQ's events endpoint, added to each tenant's HumIQ URL; {system_code} becomes the tenant's
+    // integration code. If HumIQ moves its API, change only this (or HUMIQ_EVENTS_PATH).
+    'events_path' => env('HUMIQ_EVENTS_PATH', '/api/v1/integrations/{system_code}/events'),
+
     'delivery' => [
         // Attempts per event before it is marked failed (network errors, 429 and 5xx are retried).
         'max_attempts' => (int) env('HUMIQ_MAX_ATTEMPTS', 10),

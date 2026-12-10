@@ -49,6 +49,16 @@ test('an event is posted to HumIQ\'s events endpoint with the API key, idempoten
         ->and($this->humiq->connection->fresh()->last_delivered_at)->not->toBeNull();
 });
 
+test('events go to the endpoint set in humiq.events_path, with the tenant\'s integration code filled in', function (): void {
+    config(['humiq.events_path' => '/hub/v2/{system_code}/inbox']);
+    Http::fake(['https://humiq.example.com/hub/v2/rms/inbox' => HumiqWorld::accepted('hq_evt_moved')]);
+
+    $this->humiq->release(HumiqWorld::offer());
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://humiq.example.com/hub/v2/rms/inbox');
+    expect(IntegrationOutboxEvent::query()->sole())->status->toBe(IntegrationOutboxStatus::Delivered)->humiq_event_id->toBe('hq_evt_moved');
+});
+
 test('HumIQ\'s answer decides whether the event is retried or failed at once', function (Closure $answer, IntegrationOutboxStatus $expected, ?string $code): void {
     HumiqWorld::fakeHumiq($answer);
 

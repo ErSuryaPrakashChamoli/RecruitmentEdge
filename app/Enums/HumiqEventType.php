@@ -3,7 +3,7 @@
 namespace App\Enums;
 
 /**
- * The recruitment events RMS sends to HumIQ's Integration Hub (`POST /api/v1/integrations/{system}/events`),
+ * The recruitment events RMS sends to HumIQ's Integration Hub (`POST` to config `humiq.events_path`),
  * named as HumIQ's RMS connection contract names them. One event per committed business change.
  */
 enum HumiqEventType: string

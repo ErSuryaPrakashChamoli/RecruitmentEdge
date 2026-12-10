@@ -19,7 +19,7 @@ use Throwable;
  * transaction. Nothing here logs: no key, secret, signature or body ever leaves this class except in
  * the request itself.
  *
- * Request (HumIQ connection contract): POST {base_url}/api/v1/integrations/{system_code}/events with
+ * Request (HumIQ connection contract): POST {base_url}{humiq.events_path} with
  * X-Api-Key, Idempotency-Key (the event id), X-HumIQ-Timestamp and X-HumIQ-Signature over
  * "timestamp.body" with the signing secret.
  */
@@ -32,9 +32,14 @@ class HumiqClient
         private readonly HostResolver $resolver,
     ) {}
 
+    /**
+     * The tenant's HumIQ URL plus humiq.events_path, the one place the endpoint is defined.
+     */
     public static function eventsUrl(string $baseUrl, string $systemCode): string
     {
-        return rtrim(trim($baseUrl), '/').'/api/v1/integrations/'.rawurlencode(strtolower(trim($systemCode))).'/events';
+        $path = str_replace('{system_code}', rawurlencode(strtolower(trim($systemCode))), (string) config('humiq.events_path'));
+
+        return rtrim(trim($baseUrl), '/').'/'.ltrim($path, '/');
     }
 
     /**
