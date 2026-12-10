@@ -3,12 +3,10 @@
 namespace App\Filament\Pages;
 
 use App\Enums\AppTheme;
+use App\Http\Middleware\SetWorkingTenantContext;
 use App\Models\Employee;
-use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Identity\CredentialService;
-use App\Services\Identity\TenantSelectionService;
-use App\Services\Tenancy\TenantContext;
 use App\Services\Tenancy\TenantStorage;
 use Filament\Actions\Action;
 use Filament\Auth\Pages\EditProfile;
@@ -41,19 +39,14 @@ class Profile extends EditProfile
     /**
      * SaaS-1/2: the profile is Filament's tenant-less page: the identity's own name, email, password
      * and MFA are global. The employee details and photo belong to a tenant — the one the person
-     * last entered in this session, else their default (TenantSelectionService), each re-checked
-     * against their membership on every request of this page (Livewire updates included). With no
-     * such tenant the page shows the identity only.
+     * last entered in this session, else their default — set by SetWorkingTenantContext, persistent
+     * route middleware, so it holds for every Livewire update from this page, not only for updates
+     * to this component (the notifications bell polls on its own). With no such tenant the page
+     * shows the identity only.
+     *
+     * @var string|array<string>
      */
-    public function boot(): void
-    {
-        $user = $this->getUser();
-        $tenant = $user instanceof User ? app(TenantSelectionService::class)->workingTenant($user, request()->hasSession() ? request()->session() : null) : null;
-
-        if ($tenant instanceof Tenant) {
-            TenantContext::current()->setTenant($tenant);
-        }
-    }
+    protected static string|array $routeMiddleware = [SetWorkingTenantContext::class];
 
     /**
      * Phase 8.4: sign out of every other browser and device (this session stays signed in).

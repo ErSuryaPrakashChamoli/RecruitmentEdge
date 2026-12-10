@@ -192,7 +192,7 @@ test('every route either lives under a tenant or resolves its tenant itself', fu
     $resolvedOtherwise = [
         'admin/login' => 'staff sign-in (global identity)', 'admin/logout' => 'staff sign-out',
         'admin/password-reset' => 'staff password reset (global identity)', 'admin/email-change-verification' => 'staff email (global identity)',
-        'admin/multi-factor-authentication' => 'staff MFA (global identity)', 'admin/profile' => 'runs in the employing tenant (Profile::boot)',
+        'admin/multi-factor-authentication' => 'staff MFA (global identity)', 'admin/profile' => 'the person\'s working tenant (SetWorkingTenantContext, persistent)',
         'filament/exports' => 'the export\'s own tenant (ResolveTenantForFilamentDownload)', 'filament/imports' => 'the import\'s own tenant (ResolveTenantForFilamentDownload)',
         'files/private' => 'the signed tenant (PrivateFileController)', 'webhooks/' => 'the provider message\'s tenant (DeliveryStatusService); the provider payment\'s tenant (BillingReferenceResolver, SaaS-4)',
         'integrations/calendar/{provider}/callback' => 'the tenant kept with the OAuth state', 'health/queue' => 'platform health (token)', 'health/live' => 'platform liveness, no tenant (SaaS-7)', 'health/ready' => 'platform readiness, no tenant (SaaS-7)',

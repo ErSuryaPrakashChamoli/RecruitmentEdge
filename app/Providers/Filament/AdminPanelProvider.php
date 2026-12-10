@@ -12,6 +12,7 @@ use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsureStaffMfa;
 use App\Http\Middleware\SetTenantContextFromPanel;
+use App\Http\Middleware\SetWorkingTenantContext;
 use App\Http\Middleware\UseCandidateSessionContext;
 use App\Models\Tenant;
 use App\Services\Tenancy\TenantContext;
@@ -85,6 +86,10 @@ class AdminPanelProvider extends PanelProvider
             ->multiFactorAuthentication([StaffAppAuthentication::make()->recoverable()->regenerableRecoveryCodes()], isRequired: true)
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsureStaffMfa::class)
             ->profile(Profile::class, isSimple: false)
+            // SaaS-1/2: the profile (tenant-less URL) works in the person's working tenant. Its route
+            // middleware is persistent so the bell's poll and every other Livewire update from the
+            // page run in that tenant too, not only updates to the page component itself.
+            ->persistentMiddleware([SetWorkingTenantContext::class])
             // SaaS-1: notifications are tenant-owned, so the tenant-less simple pages (MFA enrolment)
             // show no bell; their user menu, with sign-out, stays.
             ->databaseNotifications(fn (): bool => TenantContext::current()->hasTenant())
