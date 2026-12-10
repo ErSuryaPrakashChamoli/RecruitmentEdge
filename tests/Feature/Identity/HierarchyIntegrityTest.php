@@ -2,6 +2,7 @@
 
 use App\Enums\EmployeeStatus;
 use App\Filament\Pages\OrganizationHierarchy;
+use App\Filament\Resources\Employees\Pages\EditEmployee;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
@@ -129,4 +130,19 @@ test('a manager whose employment is made inactive keeps no authority over their 
 
     expect($this->manager->fresh()->can('candidates.viewAny'))->toBeFalse()
         ->and($this->manager->fresh()->can('view', CandidateApplication::factory()->create(['recruiter_id' => $this->recruiterEmployee->id])))->toBeFalse();
+});
+
+test('the Reports To picker searches every assignable manager on the server, past the old 500-person list, never offering the employee\'s own line', function (): void {
+    // Organisation configurability §1.4.2: the list used to stop at the first 500 people by first name.
+    Employee::factory()->count(500)->reportingTo($this->chroEmployee)->create(['first_name' => 'Aaron']);
+    $far = Employee::factory()->reportingTo($this->chroEmployee)->create(['first_name' => 'Zed', 'last_name' => 'Farthest']);
+
+    actingAs($this->chro);
+    $picker = Livewire::test(EditEmployee::class, ['record' => $this->managerEmployee->getRouteKey()])->instance()->form->getFlatFields()['reports_to_id'];
+
+    expect($picker->getSearchResults('Zed Farthest'))->toHaveKey($far->id)
+        ->and($picker->getSearchResults($far->employee_code))->toHaveKey($far->id)
+        ->and($picker->getSearchResults($this->recruiterEmployee->last_name))->not->toHaveKey($this->recruiterEmployee->id)
+        ->and($picker->getSearchResults($this->managerEmployee->last_name))->not->toHaveKey($this->managerEmployee->id)
+        ->and($picker->getOptionLabel())->toContain($this->vpEmployee->employee_code);
 });

@@ -123,6 +123,8 @@ final class TenantSchema
         'talent_pools',
         'talent_signal_snapshots',
         // SaaS-4: the tenant's billing identity, subscriptions, invoices and payments.
+        // Programme PB-006: its commercial agreements.
+        'billing_agreements',
         'billing_customers',
         'billing_invoices',
         'billing_payments',
@@ -134,6 +136,11 @@ final class TenantSchema
         'webhook_events',
         'webhook_deliveries',
         'inbound_webhook_events',
+        // HumIQ HRMS integration: the outbox, its attempts and document hand-overs, and employee links.
+        'integration_outbox',
+        'integration_outbox_attempts',
+        'integration_document_transfers',
+        'humiq_employee_links',
         // SaaS-3: the tenant's entitlement overrides and plan assignments (commercial control plane).
         'tenant_entitlement_overrides',
         // SaaS-2: invitations into the tenant (hashed tokens).
@@ -183,6 +190,8 @@ final class TenantSchema
         'tenant_deletion_requests',
         'compliance_exports',
         'platform_events',
+        // Programme PB-015: support cases about a tenant (or the platform); kept on purge.
+        'support_cases',
     ];
 
     /**
@@ -545,6 +554,20 @@ final class TenantSchema
         'inbound_webhook_events' => [
             'integration_connection_id' => 'integration_connections',
         ],
+        // HumIQ HRMS integration
+        'integration_outbox' => [
+            'integration_connection_id' => 'integration_connections',
+        ],
+        'integration_outbox_attempts' => [
+            'integration_outbox_id' => 'integration_outbox',
+        ],
+        'integration_document_transfers' => [
+            'integration_outbox_id' => 'integration_outbox',
+        ],
+        'humiq_employee_links' => [
+            'integration_connection_id' => 'integration_connections',
+            'candidate_id' => 'candidates',
+        ],
         'billing_invoices' => [
             'billing_subscription_id' => 'billing_subscriptions',
         ],
@@ -553,6 +576,10 @@ final class TenantSchema
         ],
         'billing_subscriptions' => [
             'billing_customer_id' => 'billing_customers',
+            'billing_agreement_id' => 'billing_agreements',
+        ],
+        'billing_agreements' => [
+            'supersedes_id' => 'billing_agreements',
         ],
         'ai_messages' => [
             'conversation_id' => 'ai_conversations',

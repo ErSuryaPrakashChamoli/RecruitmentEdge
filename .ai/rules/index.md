@@ -15,6 +15,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/TargetResolutionService.php,app/Models/RecruitmentDailyTarget.php, app/Services/CandidateTimelineService.php,app/Models/CandidateTimelineEvent.php | .ai/rules/app-services-models.md |
 | app/Services/OfferService.php,app/Services/InterviewService.php, app/Services/ReferralService.php,app/Services/RecruiterIncentiveCalculator.php | .ai/rules/app-services-services.md |
 | app/Services/RecruitmentAnalyticsService.php, app/Services/InterviewService.php, app/Services/RecruitmentSlaService.php, app/Services/OfferService.php, app/Services/StageTransitionService.php, app/Services/RecruitmentActivityService.php, app/Services/** | .ai/rules/app-services.md |
+| app/** | .ai/rules/app.md |
 | app/Providers/Filament/AdminPanelProvider.php,app/Filament/Pages/Auth/** | .ai/rules/auth.md |
 | app/Services/NotificationDispatchService.php,app/Services/Automation/**,app/Services/RecruiterActionService.php | .ai/rules/automation-services.md |
 | app/Services/Automation/** | .ai/rules/automation.md |
@@ -53,8 +54,10 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/AI/Gateway/*.php | .ai/rules/gateway.md |
 | composer.json, docker-compose.yml | .ai/rules/general.md |
 | app/Services/Governance/**,config/outcomes.php,config/metrics.php | .ai/rules/governance.md |
+| app/Services/Integrations/Humiq/** | .ai/rules/humiq.md |
 | app/Models/User.php,app/Filament/**,app/Services/Identity/**,app/Console/Commands/** | .ai/rules/identity-console-commands.md |
 | app/Services/Identity/** | .ai/rules/identity.md |
+| app/Services/Integrations/IntegrationConnectionService.php | .ai/rules/integrations.md |
 | app/Filament/Resources/Candidates/Schemas/CandidatePicker.php,app/Filament/Resources/CandidateApplications/**,app/Filament/Resources/Candidates/RelationManagers/**,app/Services/Intelligence/TalentRediscoveryService.php,app/Services/RecruitmentActivityService.php | .ai/rules/intelligence-services.md |
 | app/Services/AI/Tools/IntelligenceTools/** | .ai/rules/intelligence-tools.md |
 | app/Services/Intelligence/** | .ai/rules/intelligence.md |
@@ -65,7 +68,11 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Metrics/**,app/Services/RecruitmentAnalyticsService.php | .ai/rules/metrics-services.md |
 | app/Services/Metrics/** | .ai/rules/metrics.md |
 | routes/portal.php,app/Http/Controllers/Portal/**,app/Http/Middleware/*Candidate*.php,app/Services/CandidateStepUpService.php | .ai/rules/middleware-services.md |
+<<<<<<< HEAD
 | app/Providers/Filament/AdminPanelProvider.php,app/Filament/Pages/Profile.php,app/Http/Middleware/SetWorkingTenantContext.php | .ai/rules/middleware.md |
+=======
+| app/Filament/Pages/Profile.php,app/Providers/Filament/AdminPanelProvider.php,app/Http/Middleware/SetWorkingTenantContext.php | .ai/rules/middleware.md |
+>>>>>>> main
 | database/migrations/** | .ai/rules/migrations.md |
 | app/Services/StageTransitionService.php,app/Services/PipelineTemplateService.php,app/Services/StageConfigurationService.php,app/Models/RecruitmentStage.php,app/Models/RequisitionPipelineStage.php,app/Models/CandidateApplication.php | .ai/rules/models-models-models.md |
 | app/Models/Department.php,app/Models/Designation.php,app/Models/Location.php,app/Models/CandidateSource.php,app/Models/RecruitmentRejectionReason.php,app/Services/MasterDataLifecycleService.php | .ai/rules/models-models-services.md |
@@ -82,7 +89,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/AiAssistantService.php,app/Filament/Pages/AiCopilot.php | .ai/rules/pages.md |
 | resources/views/careers/**,resources/views/mail/candidate-*.blade.php,resources/views/components/portal/**,resources/views/pdf/**,app/Mail/Candidate*.php | .ai/rules/pdf-mail.md |
 | app/Services/OfferLetterRenderer.php,app/Models/OfferLetterTemplate.php,app/Filament/Resources/OfferLetterTemplates/**,app/Filament/Resources/Offers/**,resources/views/pdf/offer-letter*.blade.php | .ai/rules/pdf.md |
-| app/Services/Platform/** | .ai/rules/platform.md |
+| app/Services/Platform/**, app/Services/Platform/PlatformDirectory.php | .ai/rules/platform.md |
 | app/Filament/Resources/RecruitmentRequisitions/**,app/Filament/Resources/Candidates/**,app/Filament/Resources/CandidateApplications/**,app/Policies/RecruitmentRequisitionPolicy.php,app/Policies/CandidatePolicy.php | .ai/rules/policies-policies.md |
 | app/Filament/Resources/**,app/Policies/** | .ai/rules/policies.md |
 | app/Models/AuditLog.php,app/Services/CandidatePortalService.php,app/Http/Controllers/Portal/**,routes/portal.php | .ai/rules/portal.md |

@@ -2,6 +2,7 @@
 
 namespace App\Services\Platform\Commercial;
 
+use App\Enums\PlatformCapability;
 use App\Enums\TenantStatus;
 use App\Models\Tenant;
 use App\Models\User;
@@ -101,7 +102,7 @@ class TenantLifecycleService
      */
     public function extendTrial(Tenant $tenant, int $days, string $reason, ?User $operator = null): Tenant
     {
-        PlatformOperatorGate::assert($operator);
+        PlatformOperatorGate::assert($operator, PlatformCapability::TenantsOnboard);
 
         if ($days < 1) {
             throw new DomainException('A trial is extended by at least one day.');

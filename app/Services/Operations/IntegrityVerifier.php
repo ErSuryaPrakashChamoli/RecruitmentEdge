@@ -120,6 +120,7 @@ class IntegrityVerifier
                 ->whereNotExists(fn (Builder $q) => $q->from('tenant_memberships as m')->whereColumn('m.tenant_id', 'c.tenant_id')->whereColumn('m.user_id', 'c.user_id')->where('m.status', 'active'))),
             'integrations.delivery_sending_past_claim' => $count(DB::table('webhook_deliveries')->where('status', 'sending')->where('claimed_until', '<', $now)),
             'integrations.inbound_processing_past_claim' => $count(DB::table('inbound_webhook_events')->where('status', 'processing')->where('claimed_until', '<', $now)),
+            'integrations.humiq_sending_past_claim' => $count(DB::table('integration_outbox')->where('status', 'processing')->where('claimed_until', '<', $now)),
             'platform.purge_past_lease' => $count(DB::table('tenant_deletion_requests')->where('status', 'purging')->where('lease_until', '<', $now)),
             'platform.support_grant_active_past_expiry' => $count(DB::table('support_access_grants')->where('status', 'active')->where('expires_at', '<', $now)),
             'audit.not_append_only_in_database' => $auditProtected ? 0 : 1,

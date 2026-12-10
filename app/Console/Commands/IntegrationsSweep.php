@@ -10,6 +10,7 @@ use App\Models\ApiIdempotencyKey;
 use App\Models\InboundWebhookEvent;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEvent;
+use App\Services\Integrations\Humiq\HumiqDelivery;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -23,7 +24,10 @@ use Illuminate\Console\Command;
  * - every due Pending/Retrying delivery, and every inbound event left Received or with an expired
  *   claim, is queued again (a delivery or event is claimed atomically, so this never doubles one);
  * - expired idempotency keys, and webhook events, deliveries and inbound events older than
- *   api.webhooks.retention_days, are deleted.
+ *   api.webhooks.retention_days, are deleted;
+ * - HumIQ outbox events: a stalled send is recovered, every due event queued again (ordering is
+ *   re-checked on delivery), and the data of events delivered or dismissed longer than
+ *   humiq.payload_retention_days ago is purged.
  */
 #[Signature('integrations:sweep')]
 #[Description('Retry due webhook deliveries, recover stalled inbound events, prune integration records (tenant task)')]
@@ -59,7 +63,11 @@ class IntegrationsSweep extends Command
         $prunedEvents = WebhookEvent::query()->whereIn('id', $oldEvents)->whereDoesntHave('deliveries')->delete();
         $prunedInbound = InboundWebhookEvent::query()->where('received_at', '<', $cutoff)->whereNotIn('status', [InboundWebhookStatus::Received->value, InboundWebhookStatus::Processing->value])->delete();
 
-        $this->line("stalled {$stalled}, deliveries queued {$due->count()}, inbound queued {$inbound->count()}, pruned keys {$prunedKeys}, events {$prunedEvents}, inbound {$prunedInbound}");
+        $humiqStalled = HumiqDelivery::recoverStalled();
+        $humiqQueued = HumiqDelivery::dispatchDue();
+        $humiqPurged = HumiqDelivery::purgePayloads();
+
+        $this->line("stalled {$stalled}, deliveries queued {$due->count()}, inbound queued {$inbound->count()}, pruned keys {$prunedKeys}, events {$prunedEvents}, inbound {$prunedInbound}, humiq stalled {$humiqStalled}, queued {$humiqQueued}, purged {$humiqPurged}");
 
         return self::SUCCESS;
     }

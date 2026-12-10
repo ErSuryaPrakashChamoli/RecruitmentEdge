@@ -6,9 +6,11 @@ use App\Enums\AccessState;
 use App\Enums\EmployeeStatus;
 use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\Lifecycle\LifecycleGuard;
+use App\Services\Lifecycle\RowLock;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -21,8 +23,9 @@ use Illuminate\Support\Facades\Log;
  * - Both the employee and the new manager must be inside the actor's hierarchy unless the actor has
  *   hierarchy.view-all — nobody can pull an outsider under themselves to gain visibility.
  * - Nobody moves themselves, and nobody moves a holder of a protected role they do not hold.
- * - The new manager must be a current employee; the cycle check runs under row locks, so two
- *   concurrent moves can never create a loop.
+ * - The new manager must be a current employee. Reporting-line changes run one at a time per tenant
+ *   (the tenant row is locked first) and the cycle check reads the committed tree, so two concurrent
+ *   moves can never create a loop — also when the move runs inside a longer transaction.
  * - Deleting an employee is refused while they have current direct reports or an active login;
  *   deletion is soft (history and attribution stay), and permanent deletion is not offered.
  */
@@ -67,19 +70,24 @@ class HierarchyIntegrityService
     private function place(Employee $employee, ?int $managerId, User $actor): Employee
     {
         return DB::transaction(function () use ($employee, $managerId, $actor): Employee {
-            // Lock both rows in a fixed order, then re-check the tree: a concurrent move of the
-            // other one waits here and then sees the updated closure table.
-            $ids = collect([$employee->id, $managerId])->filter()->sort()->values();
-            Employee::withTrashed()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
+            // One reporting-line change at a time per tenant. Locking only the two people involved
+            // is not enough: two moves of four different people can close a loop together, and
+            // whether their row locks happen to overlap depends on how the ids lie (HierarchyRaceTest).
+            RowLock::key(Tenant::class, (int) $employee->tenant_id);
 
-            $locked = Employee::withTrashed()->whereKey($employee->id)->firstOrFail();
+            // Lock both rows in a fixed order and decide on the locked rows and on a locking read of
+            // the tree — never on a plain read, which inside a longer transaction (the employee
+            // form) still sees the snapshot taken before this move waited.
+            $ids = collect([$employee->id, $managerId])->filter()->sort()->values();
+            $locked = Employee::withTrashed()->whereKey($ids)->orderBy('id')->lockForUpdate()->get()
+                ->firstOrFail(fn (Employee $row): bool => $row->id === $employee->id);
             $old = $locked->reports_to_id;
 
             if ($old === $managerId) {
                 return $employee;
             }
 
-            if ($managerId !== null && ($managerId === $locked->id || DB::table('employee_hierarchy')->where('tenant_id', $locked->tenant_id)->where('ancestor_id', $locked->id)->where('descendant_id', $managerId)->exists())) {
+            if ($managerId !== null && ($managerId === $locked->id || DB::table('employee_hierarchy')->where('tenant_id', $locked->tenant_id)->where('ancestor_id', $locked->id)->where('descendant_id', $managerId)->sharedLock()->first(['ancestor_id']) !== null)) {
                 $this->refuse($locked, $actor, 'cycle', "{$locked->fullName()} cannot report to someone in their own reporting line.");
             }
 

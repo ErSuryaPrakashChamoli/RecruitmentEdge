@@ -26,8 +26,8 @@ function apiIntegrationSources(): array
     return array_merge(
         apiSources('app/Services/Api/'), apiSources('app/Services/Webhooks/'), apiSources('app/Http/Controllers/Api/'),
         apiSources('app/Http/Middleware/Api/'), apiSources('app/Http/Resources/Api/'), apiSources('app/Services/Integrations/Http/'),
-        apiSources('app/Services/Integrations/Handlers/'), apiSources('app/Services/Integrations/Connections/'),
-        array_intersect_key(apiSources(), array_flip(['app/Services/Integrations/IntegrationConnectionService.php', 'app/Jobs/DeliverWebhook.php', 'app/Jobs/ProcessInboundWebhook.php', 'app/Providers/ApiServiceProvider.php', 'app/Console/Commands/IntegrationsSweep.php'])),
+        apiSources('app/Services/Integrations/Handlers/'), apiSources('app/Services/Integrations/Connections/'), apiSources('app/Services/Integrations/Humiq/'),
+        array_intersect_key(apiSources(), array_flip(['app/Services/Integrations/IntegrationConnectionService.php', 'app/Jobs/DeliverWebhook.php', 'app/Jobs/ProcessInboundWebhook.php', 'app/Jobs/DeliverHumiqEvent.php', 'app/Providers/ApiServiceProvider.php', 'app/Console/Commands/IntegrationsSweep.php'])),
     );
 }
 
@@ -40,6 +40,8 @@ test('outbound HTTP is sent only by reviewed classes; a tenant-chosen URL only t
         'app/Services/Integrations/Video/ZoomMeetingProvider.php',
         // SaaS-6: tenant-chosen webhook URLs.
         'app/Services/Webhooks/WebhookDeliveryService.php',
+        // HumIQ HRMS: the tenant-entered HumIQ URL (events endpoint only; never its database).
+        'app/Services/Integrations/Humiq/HumiqClient.php',
     ];
 
     foreach (apiSources() as $path => $source) {
@@ -50,6 +52,9 @@ test('outbound HTTP is sent only by reviewed classes; a tenant-chosen URL only t
 
     $delivery = apiSources()['app/Services/Webhooks/WebhookDeliveryService.php'];
     expect($delivery)->toContain('$this->urls->check(', "'allow_redirects' => false", 'CURLOPT_RESOLVE => [$destination->pin()]', '->post($destination->url)');
+
+    $humiq = apiSources()['app/Services/Integrations/Humiq/HumiqClient.php'];
+    expect($humiq)->toContain('$this->urls->check(', "'allow_redirects' => false", 'CURLOPT_RESOLVE => [$destination->pin()]', '->post($destination->url)');
 });
 
 test('API resources list their fields: no model serialisation, no secret or tenant column', function (): void {

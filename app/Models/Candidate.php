@@ -240,6 +240,27 @@ class Candidate extends Model
     }
 
     /**
+     * The HumIQ employee this candidate became (employee id and code as HumIQ issued them), once
+     * HumIQ reported it; one per HumIQ connection, and a tenant has at most one.
+     *
+     * @return HasOne<HumiqEmployeeLink, $this>
+     */
+    public function humiqEmployeeLink(): HasOne
+    {
+        return $this->hasOne(HumiqEmployeeLink::class);
+    }
+
+    /**
+     * The events recorded for HumIQ about this candidate's offers and details.
+     *
+     * @return HasMany<IntegrationOutboxEvent, $this>
+     */
+    public function humiqEvents(): HasMany
+    {
+        return $this->hasMany(IntegrationOutboxEvent::class);
+    }
+
+    /**
      * Phase 8.6 (D8.6-005): master data taken up by this record must be in service.
      *
      * @return array<string, class-string<Model>>

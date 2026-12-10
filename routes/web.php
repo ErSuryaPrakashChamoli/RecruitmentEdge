@@ -3,6 +3,7 @@
 use App\Http\Controllers\Careers\CareerSiteController;
 use App\Http\Controllers\Identity\TenantInvitationController;
 use App\Http\Controllers\Integrations\CalendarOAuthController;
+use App\Http\Controllers\Platform\SignupController;
 use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\QueueHealthController;
 use App\Http\Controllers\Webhooks\BillingWebhookController;
@@ -11,7 +12,8 @@ use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsureStaffMfa;
 use App\Http\Middleware\ResolveTenantFromRoute;
 use Illuminate\Support\Facades\Route;
-//stage 1
+
+// stage 1
 Route::get('/', function () {
     return view('welcome');
 });
@@ -51,6 +53,13 @@ Route::prefix('invitations')->middleware('throttle:invitations')->name('invitati
     // records (LogFormat %U). The path form stays for links sent before.
     Route::get('open', [TenantInvitationController::class, 'openLink'])->name('link');
     Route::get('{token}', [TenantInvitationController::class, 'open'])->where('token', '[A-Za-z0-9]{64}')->name('open');
+});
+
+// Self-service sign-up (platform level: the workspace does not exist yet). 404 while switched off.
+Route::prefix('signup')->name('signup.')->group(function (): void {
+    Route::get('/', [SignupController::class, 'create'])->name('create');
+    Route::post('/', [SignupController::class, 'store'])->middleware('throttle:signup')->name('store');
+    Route::get('sent', [SignupController::class, 'sent'])->name('sent');
 });
 
 // Phase 5 public career site (applications flow into the existing candidate pipeline).

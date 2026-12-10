@@ -95,10 +95,12 @@ test('crossing tenants happens only in reviewed places', function (): void {
         'app/Console/Commands/BillingPayment.php' => 'platform console: an invoice by its globally unique number, a payment by its reference, then works inside its tenant (SaaS-4)',
         'app/Services/Billing/BillingReferenceResolver.php' => 'finds a verified provider event\'s payment by the provider\'s own reference, then works inside its tenant (SaaS-4)',
         'app/Services/Platform/SupportAccessService.php' => 'a platform operator\'s own grants (by operator), and the expiry sweep; every use is then checked against the grant\'s tenant (SaaS-5)',
-        'app/Services/Platform/PlatformDirectory.php' => 'the platform panel\'s operational metadata across tenants: platform audit, support grants (SaaS-5)',
+        'app/Services/Platform/PlatformDirectory.php' => 'the platform panel\'s operational metadata across tenants: platform audit, support grants (SaaS-5); the platform\'s own commercial records with each tenant — subscriptions, invoices, payments — and per-tenant counts (platform commercial UI)',
         'app/Services/Platform/SupportWorkspace.php' => 'one grant\'s tenant, after SupportAccessService::usableGrant (SaaS-5)',
         'app/Services/Api/ApiCredentialAuthenticator.php' => 'finds an API credential by its opaque key id, then enters the credential\'s own tenant (SaaS-6)',
         'app/Services/Webhooks/InboundWebhookReceiver.php' => 'finds an inbound connection by its opaque public key, then enters the connection\'s own tenant (SaaS-6)',
+        'app/Services/Integrations/Humiq/HumiqWebhookReceiver.php' => 'finds the HumIQ connection by its opaque public key, then enters the connection\'s own tenant',
+        'app/Http/Controllers/Api/V1/HumiqDocumentController.php' => 'finds a document transfer by the opaque reference in a valid signed link, then enters the transfer\'s own tenant',
     ];
 
     $found = collect(tenancyArchSources())
@@ -190,14 +192,15 @@ test('every route either lives under a tenant or resolves its tenant itself', fu
     $resolvedOtherwise = [
         'admin/login' => 'staff sign-in (global identity)', 'admin/logout' => 'staff sign-out',
         'admin/password-reset' => 'staff password reset (global identity)', 'admin/email-change-verification' => 'staff email (global identity)',
-        'admin/multi-factor-authentication' => 'staff MFA (global identity)', 'admin/profile' => 'runs in the employing tenant (Profile::boot)',
+        'admin/multi-factor-authentication' => 'staff MFA (global identity)', 'admin/profile' => 'the person\'s working tenant (SetWorkingTenantContext, persistent)',
         'filament/exports' => 'the export\'s own tenant (ResolveTenantForFilamentDownload)', 'filament/imports' => 'the import\'s own tenant (ResolveTenantForFilamentDownload)',
         'files/private' => 'the signed tenant (PrivateFileController)', 'webhooks/' => 'the provider message\'s tenant (DeliveryStatusService); the provider payment\'s tenant (BillingReferenceResolver, SaaS-4)',
         'integrations/calendar/{provider}/callback' => 'the tenant kept with the OAuth state', 'health/queue' => 'platform health (token)', 'health/live' => 'platform liveness, no tenant (SaaS-7)', 'health/ready' => 'platform readiness, no tenant (SaaS-7)',
         'livewire-' => 'the component page\'s own (persistent) middleware', '_boost/' => 'development tool (not in the production image)',
         'invitations' => 'the invitation\'s own tenant, found by its token hash (SaaS-2)',
+        'signup' => 'self-service sign-up: platform level, creates a new tenant through SelfServiceSignupService (no tenant exists yet)',
         'admin/organisations' => 'the signed-in identity\'s own accessible tenants (SaaS-2 chooser)',
-        'api/v1' => 'the API: the authenticated credential\'s tenant (AuthenticateApiCredential); inbound hooks: the connection\'s tenant, found by its public key (InboundWebhookReceiver) (SaaS-6)',
+        'api/v1' => 'the API: the authenticated credential\'s tenant (AuthenticateApiCredential); inbound hooks: the connection\'s tenant, found by its public key (InboundWebhookReceiver) (SaaS-6); HumIQ hooks: the HumIQ connection\'s (HumiqWebhookReceiver); HumIQ document links: the signed transfer\'s (HumiqDocumentController)',
         'platform' => 'the platform panel: no tenant — operators only, metadata across tenants (PlatformDirectory), a tenant\'s data only through its own support grant (SupportWorkspace) (SaaS-5)',
     ];
     $offending = [];

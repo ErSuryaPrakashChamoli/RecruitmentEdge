@@ -292,6 +292,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('private-files', fn (Request $request) => Limit::perMinute(300)->by('staff:'.($request->user('web')?->getAuthIdentifier() ?? $request->ip())));
         // SaaS-2: invitation links and their forms (the tokens themselves are 64 random characters).
         RateLimiter::for('invitations', fn (Request $request) => Limit::perMinute(30)->by('invitations:'.$request->ip()));
+        // Self-service sign-up: a few attempts per address per hour (SelfServiceSignupService adds a daily ceiling).
+        RateLimiter::for('signup', fn (Request $request) => [Limit::perMinute(5)->by('signup:'.$request->ip()), Limit::perHour(10)->by('signup-hour:'.$request->ip())]);
         RateLimiter::for('calendar-oauth', fn (Request $request) => Limit::perMinute(20)->by('staff:'.($request->user('web')?->getAuthIdentifier() ?? $request->ip())));
     }
 

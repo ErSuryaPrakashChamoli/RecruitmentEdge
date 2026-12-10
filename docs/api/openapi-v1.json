@@ -1930,6 +1930,298 @@
           }
         }
       }
+    },
+    "/hooks/humiq/{publicKey}": {
+      "post": {
+        "summary": "HumIQ HRMS lifecycle webhook (a tenant's HumIQ connection)",
+        "description": "Sent by HumIQ, authenticated by X-HumIQ-Signature, not a credential. Stored once per X-HumIQ-Delivery, acknowledged, then applied on the queue: employee.created (links the HumIQ employee id and code to the RMS candidate named by data.external_references), employee.joined, employee.not_joined, employee.joining_date_changed. HumIQ's ping is acknowledged and not stored.",
+        "security": [
+          {
+            "humiqSignature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "publicKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hq_[a-z0-9]{32}$"
+            }
+          },
+          {
+            "name": "X-HumIQ-Delivery",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 191
+            }
+          },
+          {
+            "name": "X-HumIQ-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "event"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Equal to X-HumIQ-Delivery; required on every event except HumIQ's ping test"
+                  },
+                  "event": {
+                    "type": "string"
+                  },
+                  "occurred_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "tenant": {
+                    "type": "string"
+                  },
+                  "correlation_id": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "object"
+                  },
+                  "data": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "accepted"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Duplicate of a delivery already accepted (not processed again), or ping acknowledged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "duplicate",
+                        "ok"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signature missing, invalid or older than 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The HumIQ connection is switched off, or the organisation is not active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such endpoint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Body is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No X-HumIQ-Delivery, no event, no id (any event but ping), or an id that differs from the delivery id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/humiq/documents/{reference}": {
+      "get": {
+        "summary": "A document handed over to HumIQ (read-only, temporary)",
+        "description": "The signed link RMS sends in an event's data.documents[].url, with the file's SHA-256. Valid until it expires (at most 24 hours after the event was first sent) while the HumIQ connection is switched on; the file is served only if it still matches the SHA-256. Every fetch is counted and audited; never cached.",
+        "security": [
+          {
+            "humiqDocumentLink": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^doc_[a-z0-9]{40}$"
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "signature",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as an attachment",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The link is invalid or expired, or the connection or organisation is not active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The file was changed or removed after it was handed over",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "webhooks": {
@@ -2639,6 +2931,18 @@
         "in": "header",
         "name": "RE-Signature",
         "description": "t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\"> with the connection's secret; within 5 minutes"
+      },
+      "humiqSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-HumIQ-Signature",
+        "description": "HumIQ's scheme: sha256=<hex HMAC-SHA256 of \"<X-HumIQ-Timestamp>.<raw body>\"> with the connection's webhook secret; X-HumIQ-Timestamp within 5 minutes. During a HumIQ secret rotation X-HumIQ-Signature-Previous is also accepted."
+      },
+      "humiqDocumentLink": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "signature",
+        "description": "A temporary signed link (expires, signature) RMS hands to HumIQ with an event; valid for at most 24 hours."
       }
     }
   }

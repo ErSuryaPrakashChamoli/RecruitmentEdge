@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\Entitlements\EntitlementService;
 use App\Services\Platform\Commercial\EntitlementOverrideService;
 use App\Services\Platform\Commercial\PlanAssignmentService;
+use App\Services\Platform\Commercial\PlanCatalog;
 use App\Services\Platform\Commercial\PlanCatalogService;
 use App\Services\Platform\PlatformAccess;
 use App\Services\Tenancy\TenantContext;
@@ -173,4 +174,76 @@ test('the console assigns a plan by code, refusing an internal plan unless asked
     $this->artisan('tenants:plan', ['slug' => 'nobody', 'plan' => 'growth', '--reason' => 'x'])->assertFailed();
 
     expect($this->world->in('growth', fn () => TenantPlanAssignment::query()->where('is_current', true)->sole()->planVersion->plan->code))->toBe('legacy');
+});
+
+/**
+ * Growth v1's values, with every registry key set, and $changes applied.
+ *
+ * @param  array<string, bool|int|string>  $changes
+ * @return array<string, bool|int|string>
+ */
+function catalogValues(array $changes = []): array
+{
+    return [...PlanCatalog::definitions()['growth']['versions'][1], Entitlement::ApiAccess->value => false, Entitlement::IntegrationsWebhooks->value => false, ...$changes];
+}
+
+test('a plan is created with the values chosen for it, published as v1 and audited', function (): void {
+    $version = app(PlanCatalogService::class)->create('bravo-package', 'Bravo package', 'Bravo\'s own terms', PlanStatus::Internal, catalogValues([Entitlement::MembersActiveMax->value => 12, Entitlement::ApiAccess->value => true]), 'Signed 2026-10');
+
+    $this->plans->assign($this->world->tenant('growth'), $version, 'platform', 'Own package', allowInternal: true);
+
+    expect($version)->version->toBe(1)->status->toBe(PlanVersionStatus::Published)->notes->toBe('Signed 2026-10')
+        ->and($version->plan)->code->toBe('bravo-package')->status->toBe(PlanStatus::Internal)
+        ->and($this->world->in('growth', fn () => app(EntitlementService::class)->effective(Entitlement::MembersActiveMax)->limit))->toBe(12)
+        ->and($this->world->in('growth', fn () => app(EntitlementService::class)->allows(Entitlement::ApiAccess)))->toBeTrue()
+        ->and(catalogPlatformAudits('plan_created'))->toBe(1);
+});
+
+test('a plan with a taken or malformed code, no name, a retired status or a value of the wrong type is refused, and nothing is created', function (): void {
+    $catalog = app(PlanCatalogService::class);
+    $rows = [DB::table('plans')->count(), DB::table('plan_versions')->count()];
+
+    expect(fn () => $catalog->create('growth', 'Growth again', null, PlanStatus::Active, catalogValues()))->toThrow(DomainException::class, 'already exists')
+        ->and(fn () => $catalog->create('Bravo Package', 'Bravo', null, PlanStatus::Active, catalogValues()))->toThrow(DomainException::class, 'lowercase')
+        ->and(fn () => $catalog->create('bravo', ' ', null, PlanStatus::Active, catalogValues()))->toThrow(DomainException::class, 'name')
+        ->and(fn () => $catalog->create('bravo', 'Bravo', null, PlanStatus::Retired, catalogValues()))->toThrow(DomainException::class, 'retired')
+        ->and(fn () => $catalog->create('bravo', 'Bravo', null, PlanStatus::Active, catalogValues([Entitlement::MembersActiveMax->value => true])))->toThrow(DomainException::class, 'members.active.max')
+        ->and(fn () => $catalog->create('bravo', 'Bravo', null, PlanStatus::Active, catalogValues([Entitlement::MembersActiveMax->value => PlanCatalog::MAX_LIMIT + 1])))->toThrow(DomainException::class, 'members.active.max')
+        ->and([DB::table('plans')->count(), DB::table('plan_versions')->count()])->toBe($rows);
+});
+
+test('the next version is numbered after the highest, moves nobody, and is refused when it would grant exactly what the latest grants', function (): void {
+    $catalog = app(PlanCatalogService::class);
+
+    $v2 = $catalog->publish('growth', catalogValues([Entitlement::MembersActiveMax->value => 40]));
+
+    expect($v2->version)->toBe(2)
+        ->and($this->plans->latestVersion('growth')->is($v2))->toBeTrue()
+        ->and($this->world->in('growth', fn () => app(EntitlementService::class)->effective(Entitlement::MembersActiveMax)->limit))->toBe(25)
+        ->and(fn () => $catalog->publish('growth', catalogValues([Entitlement::MembersActiveMax->value => 40])))->toThrow(DomainException::class, 'already grants exactly this')
+        ->and(fn () => $catalog->publish('platinum', catalogValues()))->toThrow(DomainException::class, 'no plan')
+        ->and(PlanVersion::query()->where('plan_id', $v2->plan_id)->count())->toBe(2);
+});
+
+test('a retired version is no longer assigned, while tenants on it keep what it grants', function (): void {
+    $growth = $this->plans->latestVersion('growth');
+
+    app(PlanCatalogService::class)->retire($growth->id);
+
+    expect(fn () => $this->plans->assign($this->world->tenant('trialStarter'), $growth->fresh(), 'platform', 'Upgrade'))->toThrow(DomainException::class, 'retired')
+        ->and($this->world->in('growth', fn () => app(EntitlementService::class)->effective(Entitlement::MembersActiveMax)->limit))->toBe(25)
+        ->and(fn () => app(PlanCatalogService::class)->retire($growth->id))->toThrow(DomainException::class, 'already retired')
+        ->and(catalogPlatformAudits('plan_version_retired'))->toBe(1);
+});
+
+test('a plan\'s name, description and availability are edited and audited, and publishing the catalog again never undoes them', function (): void {
+    $catalog = app(PlanCatalogService::class);
+
+    $catalog->update('starter', 'Starter (2025)', 'No longer sold', PlanStatus::Retired);
+    $catalog->sync();
+
+    expect(Plan::query()->where('code', 'starter')->sole())->name->toBe('Starter (2025)')->description->toBe('No longer sold')->status->toBe(PlanStatus::Retired)
+        ->and(fn () => $this->plans->assign($this->world->tenant('growth'), $this->plans->latestVersion('starter'), 'platform', 'Downgrade'))->toThrow(DomainException::class, 'cannot be assigned')
+        ->and(fn () => $catalog->publish('starter', catalogValues()))->toThrow(DomainException::class, 'retired')
+        ->and(catalogPlatformAudits('plan_updated'))->toBe(1);
 });

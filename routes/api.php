@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\V1\ApplicationController;
 use App\Http\Controllers\Api\V1\ApplicationIntakeController;
 use App\Http\Controllers\Api\V1\CandidateController;
+use App\Http\Controllers\Api\V1\HumiqDocumentController;
+use App\Http\Controllers\Api\V1\HumiqWebhookController;
 use App\Http\Controllers\Api\V1\InboundWebhookController;
 use App\Http\Controllers\Api\V1\MasterDataController;
 use App\Http\Controllers\Api\V1\MeController;
@@ -55,3 +57,13 @@ Route::middleware([LogApiRequest::class, EnsureApiRequest::class.':api', Authent
 Route::post('hooks/{publicKey}', InboundWebhookController::class)
     ->middleware([LogApiRequest::class, EnsureApiRequest::class.':hook', 'throttle:api-hooks'])
     ->name('hooks.receive');
+
+// HumIQ HRMS: its signed lifecycle webhooks (the tenant is the HumIQ connection's), and the signed,
+// expiring, read-only document links it fetches handed-over files from (the tenant is the transfer's).
+Route::post('hooks/humiq/{publicKey}', HumiqWebhookController::class)
+    ->middleware([LogApiRequest::class, EnsureApiRequest::class.':hook', 'throttle:api-hooks'])
+    ->name('hooks.humiq');
+
+Route::get('humiq/documents/{reference}', HumiqDocumentController::class)
+    ->middleware([LogApiRequest::class, 'throttle:humiq-documents'])
+    ->name('humiq.documents.show');

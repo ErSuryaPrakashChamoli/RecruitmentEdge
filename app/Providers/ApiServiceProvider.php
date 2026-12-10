@@ -8,12 +8,16 @@ use App\Events\RequisitionStatusChanged;
 use App\Http\Middleware\Api\AuthenticateApiCredential;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\CandidateJoining;
 use App\Services\Api\ApiPrincipal;
+use App\Services\Integrations\Connections\HumiqConnection;
 use App\Services\Integrations\Connections\InboundWebhookConnection;
 use App\Services\Integrations\Connections\OutboundWebhookConnection;
 use App\Services\Integrations\Handlers\ApplicationsSubmitHandler;
 use App\Services\Integrations\Http\DnsHostResolver;
 use App\Services\Integrations\Http\HostResolver;
+use App\Services\Integrations\Humiq\HumiqLifecycleHandler;
+use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Integrations\IntegrationRegistry;
 use App\Services\Tenancy\TenantCache;
 use App\Services\Tenancy\TenantContext;
@@ -29,7 +33,9 @@ use Illuminate\Support\ServiceProvider;
 /**
  * SaaS-6: the API, integration connections and webhooks — the `api` guard, the API's rate limits
  * (keyed by credential and by tenant, never only by address), the connection types and inbound
- * handlers in IntegrationRegistry, and the domain changes that become outbound webhook events.
+ * handlers in IntegrationRegistry, and the domain changes that become outbound webhook events —
+ * and the HumIQ HRMS connection (its connection type, lifecycle handler and the candidate and
+ * joining edits that become HumIQ outbox events).
  */
 class ApiServiceProvider extends ServiceProvider
 {
@@ -41,6 +47,8 @@ class ApiServiceProvider extends ServiceProvider
             $registry->registerConnectionType(OutboundWebhookConnection::KEY, OutboundWebhookConnection::class);
             $registry->registerConnectionType(InboundWebhookConnection::KEY, InboundWebhookConnection::class);
             $registry->registerInboundHandler(ApplicationsSubmitHandler::KEY, ApplicationsSubmitHandler::class);
+            $registry->registerConnectionType(HumiqConnection::KEY, HumiqConnection::class);
+            $registry->registerInboundHandler(HumiqLifecycleHandler::KEY, HumiqLifecycleHandler::class);
 
             return $registry;
         });
@@ -69,7 +77,26 @@ class ApiServiceProvider extends ServiceProvider
         // Before the tenant is known: keyed by the connection's opaque, globally unique public key.
         RateLimiter::for('api-hooks', fn (Request $request): Limit => Limit::perMinute((int) config('api.rate_limits.per_inbound_connection', 300))->by('api:hook:'.sha1((string) $request->route('publicKey'))));
 
+        // HumIQ's document links: keyed by the link's opaque transfer reference (before the tenant is known).
+        RateLimiter::for('humiq-documents', fn (Request $request): Limit => Limit::perMinute(30)->by('humiq:document:'.sha1((string) $request->route('reference'))));
+
         $this->recordWebhookEvents();
+        $this->recordHumiqEvents();
+    }
+
+    /**
+     * HumIQ outbox events for edits made outside OfferService: a joining's date or closure, and a
+     * candidate's name or contact details. Recorded inside the saving transaction (the outbox row
+     * commits with the change), in the change's own tenant; offer events are recorded by OfferService.
+     */
+    private function recordHumiqEvents(): void
+    {
+        $inTenant = static function (int $tenantId, callable $work): void {
+            TenantContext::current()->id() === $tenantId ? $work() : TenantContext::current()->run($tenantId, $work);
+        };
+
+        Candidate::updated(fn (Candidate $candidate) => $inTenant((int) $candidate->tenant_id, fn () => app(HumiqOutbox::class)->candidateSaved($candidate)));
+        CandidateJoining::updated(fn (CandidateJoining $joining) => $inTenant((int) $joining->tenant_id, fn () => app(HumiqOutbox::class)->joiningSaved($joining)));
     }
 
     /**

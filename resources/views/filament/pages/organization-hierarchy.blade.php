@@ -1,5 +1,5 @@
 <x-filament-panels::page>
-    <x-filament::section heading="Organization Hierarchy" description="CHRO → VP HR → Manager → Assistant Manager → Recruiter">
+    <x-filament::section heading="Organization Hierarchy" :description="$this->getSummary()">
         @php $trees = $this->getTrees(); @endphp
 
         @if (empty($trees))

@@ -573,7 +573,12 @@ class AutomationEngine
         $errors = $execution->actionExecutions()->where('status', AutomationActionStatus::Failed)->pluck('error')->filter()->implode(' | ');
         $this->finish($execution, $status, failure: $errors !== '' ? mb_substr($errors, 0, 1000) : null);
 
-        if ($status !== AutomationExecutionStatus::Failed && ! empty($snapshot['escalation']['steps'] ?? []) && $execution->escalations()->doesntExist()) {
+        // Escalation answers "this is still not handled". It is scheduled whenever the actions ran —
+        // also when they all failed (a notify that reached nobody must not silence the chain) and
+        // when an escalate action already escalated (those rows are steps 100+). schedule() is
+        // idempotent per step, so a retried run keeps its first due times. Stop conditions are
+        // re-checked when each step is due.
+        if (! empty($snapshot['escalation']['steps'] ?? [])) {
             $this->escalations->schedule($execution, $snapshot['escalation'], now());
         }
 

@@ -7,6 +7,7 @@ use App\Filament\Resources\Candidates\Pages\ListCandidates;
 use App\Models\AuditLog;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
+use App\Notifications\StaffDatabaseNotification;
 use App\Services\Identity\StaffAccessService;
 use App\Services\Identity\TenantSelectionService;
 use App\Services\Tenancy\TenantContext;
@@ -14,7 +15,10 @@ use Database\Seeders\RolePermissionSeeder;
 use Filament\Facades\Filament;
 use Filament\Livewire\DatabaseNotifications;
 use Filament\Notifications\Notification;
+<<<<<<< HEAD
 use Illuminate\Support\Str;
+=======
+>>>>>>> main
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleRequests\EndpointResolver;
@@ -182,6 +186,7 @@ test('a remembered tenant is re-checked before the profile uses it', function ()
     $this->get('/admin/profile')->assertOk()->assertSee($this->world->personAInAcme->employee_code)->assertDontSee($this->world->personAInBeta->employee_code);
 });
 
+<<<<<<< HEAD
 test('the notifications bell on the profile page polls in the working tenant', function (): void {
     $personA = $this->world->personA;
 
@@ -198,4 +203,22 @@ test('the notifications bell on the profile page polls in the working tenant', f
     $page = $this->get('/admin/profile')->assertOk()->assertSeeLivewire(DatabaseNotifications::class);
 
     switchingLivewireUpdate($this, $page, DatabaseNotifications::class)->assertOk()->assertSee('Beta notice')->assertDontSee('Acme notice');
+=======
+test('the profile\'s notifications bell refreshes in the working tenant, not only on first load', function (): void {
+    TenantContext::current()->run($this->world->acme, function (): void {
+        $this->world->personA->notify(new StaffDatabaseNotification(Notification::make()->title('Acme bell alert')->getDatabaseMessage()));
+    });
+    TenantContext::current()->run($this->world->beta, function (): void {
+        $this->world->personA->notify(new StaffDatabaseNotification(Notification::make()->title('Beta bell alert')->getDatabaseMessage()));
+    });
+
+    $this->actingAs($this->world->personA);
+    $this->get('/admin/beta')->assertOk();
+    $page = $this->get('/admin/profile')->assertOk();
+
+    // The bell is its own component: its poll is a Livewire update that never boots the profile page.
+    switchingLivewireUpdate($this, $page, DatabaseNotifications::class)->assertOk()
+        ->assertSee('Beta bell alert')
+        ->assertDontSee('Acme bell alert');
+>>>>>>> main
 });

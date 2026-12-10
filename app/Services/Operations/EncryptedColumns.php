@@ -31,6 +31,7 @@ class EncryptedColumns
         'calendar_connections' => ['access_token', 'refresh_token'],
         'api_idempotency_keys' => ['response_encrypted'],
         'inbound_webhook_events' => ['payload_encrypted'],
+        'integration_outbox' => ['payload'],
         'users' => ['app_authentication_secret', 'app_authentication_recovery_codes'],
     ];
 

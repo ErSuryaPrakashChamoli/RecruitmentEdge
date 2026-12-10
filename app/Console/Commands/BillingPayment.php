@@ -17,11 +17,13 @@ use InvalidArgumentException;
 /**
  * SaaS-4: platform staff record an offline payment against an invoice (manual and contract
  * billing), refund a payment, or void an unpaid invoice — explicit, with a reason, audited.
+ * Without an amount, record pays the whole balance and refund returns the whole remainder, both
+ * decided under the billing locks — the same operations as the platform panel.
  */
 #[Signature('billing:payment
     {action : record, refund or void}
     {target : An invoice number (record, void) or a payment reference (refund)}
-    {amount? : Decimal amount (record, refund)}
+    {amount? : Decimal amount (record, refund); omit for the whole balance or remainder}
     {--reference= : The external reference of an offline payment (record)}
     {--reason= : Why (required)}')]
 #[Description('Record an offline payment, refund a payment or void an invoice (platform)')]
@@ -30,11 +32,16 @@ class BillingPayment extends Command
     public function handle(PaymentService $payments, InvoiceService $invoices): int
     {
         $reason = (string) $this->option('reason');
+        $amount = trim((string) $this->argument('amount'));
 
         try {
             $result = match ((string) $this->argument('action')) {
-                'record' => (fn (BillingInvoice $invoice): string => $payments->recordManualPayment($invoice, Money::parse((string) $this->argument('amount'), $invoice->currency), (string) $this->option('reference'), $reason)->status->label())($this->invoice()),
-                'refund' => (fn (Payment $payment): string => $payments->refund($payment, Money::parse((string) $this->argument('amount'), $payment->currency), $reason)->status->label())($this->payment()),
+                'record' => (fn (BillingInvoice $invoice): string => ($amount === ''
+                    ? $payments->recordManualPaymentOfBalance($invoice, (string) $this->option('reference'), $reason)
+                    : $payments->recordManualPayment($invoice, Money::parse($amount, $invoice->currency), (string) $this->option('reference'), $reason))->status->label())($this->invoice()),
+                'refund' => (fn (Payment $payment): string => ($amount === ''
+                    ? $payments->refundRemainder($payment, $reason)
+                    : $payments->refund($payment, Money::parse($amount, $payment->currency), $reason))->status->label())($this->payment()),
                 'void' => $invoices->void($this->invoice(), $reason)->status->label(),
                 default => throw new DomainException('Unknown action.'),
             };

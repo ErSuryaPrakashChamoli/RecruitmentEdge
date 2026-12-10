@@ -7,6 +7,7 @@ use App\Enums\Priority;
 use App\Filament\Support\ActiveMasterDataOptions;
 use App\Models\Employee;
 use App\Models\RecruitmentPipelineTemplate;
+use App\Services\Metrics\MetricPeriod;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -126,7 +127,7 @@ class RecruitmentRequisitionForm
                     ->schema([
                         DatePicker::make('target_joining_date'),
                         DatePicker::make('opening_date')
-                            ->default(now()),
+                            ->default(fn (): string => MetricPeriod::now()->toDateString()),
                         DatePicker::make('closing_date'),
                     ]),
                 Section::make('Hiring Pipeline')

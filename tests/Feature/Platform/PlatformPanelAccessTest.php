@@ -56,11 +56,13 @@ test('capabilities follow the operator\'s roles, and each page follows its capab
     $authorization = app(PlatformAuthorization::class);
 
     expect(collect(PlatformCapability::cases())->filter(fn (PlatformCapability $capability) => $authorization->can($this->world->support, $capability))->values()->all())
-        ->toBe([PlatformCapability::TenantsView, PlatformCapability::SupportManage, PlatformCapability::OperationsView])
+        ->toBe([PlatformCapability::TenantsView, PlatformCapability::SupportManage, PlatformCapability::OperationsView, PlatformCapability::SupportCasesManage])
         ->and(collect(PlatformCapability::cases())->filter(fn (PlatformCapability $capability) => $authorization->can($this->world->compliance, $capability))->values()->all())
         ->toBe([PlatformCapability::TenantsView, PlatformCapability::ComplianceManage, PlatformCapability::AuditView, PlatformCapability::DeletionManage])
         ->and(collect(PlatformCapability::cases())->filter(fn (PlatformCapability $capability) => $authorization->can($this->world->administrator, $capability))->values()->all())
-        ->toBe([PlatformCapability::TenantsView, PlatformCapability::TenantsManage, PlatformCapability::AuditView, PlatformCapability::OperationsView, PlatformCapability::DeletionManage]);
+        // Programme PD-02: the finer commercial capabilities its tenants.manage / commercial.manage
+        // already covered; never team management (owners only).
+        ->toBe([PlatformCapability::TenantsView, PlatformCapability::TenantsManage, PlatformCapability::AuditView, PlatformCapability::OperationsView, PlatformCapability::DeletionManage, PlatformCapability::CommercialManage, PlatformCapability::TenantsOnboard, PlatformCapability::CommercialView, PlatformCapability::BillingManage, PlatformCapability::AgreementsPropose, PlatformCapability::AgreementsApprove, PlatformCapability::SupportCasesManage]);
 
     $this->actingAs($this->world->support);
     $this->get(Tenants::getUrl(panel: 'platform'))->assertOk();

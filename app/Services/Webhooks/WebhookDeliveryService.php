@@ -12,6 +12,7 @@ use App\Models\WebhookDelivery;
 use App\Services\Entitlements\EntitlementService;
 use App\Services\Integrations\Connections\OutboundWebhookConnection;
 use App\Services\Integrations\Http\OutboundUrlGuard;
+use App\Services\Integrations\Http\SafeDestination;
 use App\Services\Integrations\Http\UnsafeDestination;
 use App\Services\Tenancy\TenantCache;
 use Illuminate\Support\Carbon;
@@ -114,7 +115,8 @@ class WebhookDeliveryService
                 'allow_redirects' => false,
                 'connect_timeout' => (int) config('api.webhooks.connect_timeout_seconds', 3),
                 'timeout' => (int) config('api.webhooks.timeout_seconds', 10),
-                'stream' => true,
+                // No `stream`: Guzzle's stream handler refuses cURL options, and the pin below must stay.
+                'progress' => SafeDestination::answerLimit(),
                 'curl' => [CURLOPT_RESOLVE => [$destination->pin()]],
             ])->withBody($body, 'application/json')->post($destination->url);
 

@@ -18,8 +18,10 @@ use App\Models\Offer;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\User;
+use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +61,7 @@ class OfferService
         private readonly NotificationDispatchService $notifications,
         private readonly CandidateJoiningService $joinings,
         private readonly OfferLetterIssuanceService $letters,
+        private readonly HumiqOutbox $humiq,
     ) {}
 
     /**
@@ -201,6 +204,9 @@ class OfferService
                 $this->letters->issue($offer, null, $actor?->id);
                 OfferReleased::dispatch($offer);
             }
+
+            // The HumIQ outbox event commits with this move (or not at all); recording never fails the move.
+            $this->humiq->offerMoved($offer, $from, $to);
 
             OfferStatusChanged::dispatch($offer, $from, $to, $actor, $remarks);
 
@@ -358,6 +364,8 @@ class OfferService
                 'revision' => $current->revision, 'changed_terms' => $changed, 'by_user_id' => $actor->id,
             ]);
 
+            $this->humiq->offerRevised($offer);
+
             OfferRevisionReleased::dispatch($offer->id, $current->id, $current->revision, $actor->id);
 
             return $current;
@@ -422,7 +430,7 @@ class OfferService
         $lapsed = Offer::query()
             ->where('status', OfferStatus::Released)
             ->whereNotNull('offer_expiry')
-            ->whereDate('offer_expiry', '<', today()->toDateString())
+            ->whereDate('offer_expiry', '<', MetricPeriod::now()->toDateString())
             ->get();
 
         // Phase 8.7 (D8.7-011): one offer that cannot expire never stops the others.

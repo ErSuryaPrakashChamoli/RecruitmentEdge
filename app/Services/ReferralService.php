@@ -25,6 +25,7 @@ use App\Models\EmployeeReferral;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -182,7 +183,7 @@ class ReferralService
                     'requisition_id' => $requisition->id,
                     'recruiter_id' => $recruiter->id,
                     'current_stage' => CandidateStage::Sourced,
-                    'application_date' => now()->toDateString(),
+                    'application_date' => MetricPeriod::now()->toDateString(),
                     'status' => ApplicationStatus::Active,
                     'remarks' => "Referral {$referral->referral_code}",
                 ]);

@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\CandidateJoiningService;
 use App\Services\EmployeeConversionService;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -102,10 +103,10 @@ class CandidateJoiningsTable
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         return match ($data['range'] ?? null) {
-                            'today' => $query->whereDate('expected_doj', now()->toDateString()),
-                            'tomorrow' => $query->whereDate('expected_doj', now()->addDay()->toDateString()),
-                            'next_7_days' => $query->whereBetween('expected_doj', [now()->toDateString(), now()->addDays(7)->toDateString()]),
-                            'this_month' => $query->whereBetween('expected_doj', [now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString()]),
+                            'today' => $query->whereDate('expected_doj', MetricPeriod::now()->toDateString()),
+                            'tomorrow' => $query->whereDate('expected_doj', MetricPeriod::now()->addDay()->toDateString()),
+                            'next_7_days' => $query->whereDate('expected_doj', '>=', MetricPeriod::now()->toDateString())->whereDate('expected_doj', '<=', MetricPeriod::now()->addDays(7)->toDateString()),
+                            'this_month' => $query->whereDate('expected_doj', '>=', MetricPeriod::now()->startOfMonth()->toDateString())->whereDate('expected_doj', '<=', MetricPeriod::now()->endOfMonth()->toDateString()),
                             default => $query,
                         };
                     }),

@@ -40,15 +40,15 @@ class TenantAdministrationService
 
     public function extendTrial(Tenant $tenant, int $days, string $reason, User $operator): Tenant
     {
-        return $this->change($tenant, $operator, 'tenant.trial_extended', PlatformEventSeverity::Info, fn (): Tenant => $this->lifecycle->extendTrial($tenant, $days, $reason, $operator));
+        return $this->change($tenant, $operator, 'tenant.trial_extended', PlatformEventSeverity::Info, fn (): Tenant => $this->lifecycle->extendTrial($tenant, $days, $reason, $operator), PlatformCapability::TenantsOnboard);
     }
 
     /**
      * @param  callable(): Tenant  $work
      */
-    private function change(Tenant $tenant, User $operator, string $event, PlatformEventSeverity $severity, callable $work): Tenant
+    private function change(Tenant $tenant, User $operator, string $event, PlatformEventSeverity $severity, callable $work, PlatformCapability $capability = PlatformCapability::TenantsManage): Tenant
     {
-        $this->authorization->authorize($operator, PlatformCapability::TenantsManage);
+        $this->authorization->authorize($operator, $capability);
         $changed = AuditLog::asPlatformOperator($operator, $work);
         $this->events->record($event, $severity, "{$changed->slug}: {$changed->status->label()}", $changed, ['operator_user_id' => $operator->getKey(), 'status_reason' => $changed->status_reason]);
 
