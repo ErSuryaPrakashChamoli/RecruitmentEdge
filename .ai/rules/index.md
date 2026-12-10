@@ -28,6 +28,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Platform/Commercial/** | .ai/rules/commercial.md |
 | app/Services/Communication/** | .ai/rules/communication.md |
 | resources/css/filament/admin/theme.css,resources/views/filament/components/theme-*.blade.php,app/Providers/Filament/AdminPanelProvider.php | .ai/rules/components-providers-filament.md |
+| app/Livewire/CommandPalette.php,app/Providers/Filament/AdminPanelProvider.php,resources/views/filament/components/command-palette-trigger.blade.php | .ai/rules/components.md |
 | app/Models/Concerns/Auditable.php,app/Models/*.php | .ai/rules/concerns-models.md |
 | app/Models/AuditLog.php,app/Jobs/Concerns/**,app/Providers/AppServiceProvider.php | .ai/rules/concerns-providers.md |
 | app/Models/AuditLog.php,app/Models/Concerns/Auditable.php | .ai/rules/concerns.md |
@@ -67,7 +68,11 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Metrics/**,app/Services/RecruitmentAnalyticsService.php | .ai/rules/metrics-services.md |
 | app/Services/Metrics/** | .ai/rules/metrics.md |
 | routes/portal.php,app/Http/Controllers/Portal/**,app/Http/Middleware/*Candidate*.php,app/Services/CandidateStepUpService.php | .ai/rules/middleware-services.md |
+<<<<<<< HEAD
 | app/Filament/Pages/Profile.php,app/Providers/Filament/AdminPanelProvider.php,app/Http/Middleware/SetWorkingTenantContext.php | .ai/rules/middleware.md |
+=======
+| app/Providers/Filament/AdminPanelProvider.php,app/Filament/Pages/Profile.php,app/Http/Middleware/SetWorkingTenantContext.php | .ai/rules/middleware.md |
+>>>>>>> production
 | database/migrations/** | .ai/rules/migrations.md |
 | app/Services/StageTransitionService.php,app/Services/PipelineTemplateService.php,app/Services/StageConfigurationService.php,app/Models/RecruitmentStage.php,app/Models/RequisitionPipelineStage.php,app/Models/CandidateApplication.php | .ai/rules/models-models-models.md |
 | app/Models/Department.php,app/Models/Designation.php,app/Models/Location.php,app/Models/CandidateSource.php,app/Models/RecruitmentRejectionReason.php,app/Services/MasterDataLifecycleService.php | .ai/rules/models-models-services.md |

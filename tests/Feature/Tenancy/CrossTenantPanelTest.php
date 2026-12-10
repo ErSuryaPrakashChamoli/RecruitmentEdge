@@ -6,6 +6,7 @@ use App\Filament\Pages\AccessReview;
 use App\Filament\Resources\AuditLogs\Pages\ListAuditLogs;
 use App\Filament\Resources\Candidates\Pages\ListCandidates;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Livewire\CommandPalette;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\Role;
@@ -85,12 +86,12 @@ test('every resource lists only its own tenant\'s records, even for a view-all u
     }
 });
 
-test('global search finds the tenant\'s own records and nothing of the other tenant', function (): void {
-    $own = Filament::getGlobalSearchProvider()->getResults('ALPHA Candidate');
-    $foreign = Filament::getGlobalSearchProvider()->getResults('BRAVO');
+test('search finds the tenant\'s own records and nothing of the other tenant', function (): void {
+    // The command palette is the panel's only search (Filament's global search field is off).
+    $results = fn (string $term): array => Livewire::test(CommandPalette::class)->set('search', $term)->get('results');
 
-    expect(collect($own?->getCategories())->flatten()->map(fn ($result) => $result->title)->implode(' | '))->toContain('ALPHA Candidate')
-        ->and(collect($foreign?->getCategories())->flatten()->count())->toBe(0);
+    expect(collect($results('ALPHA Candidate'))->pluck('title')->implode(' | '))->toContain('ALPHA Candidate')
+        ->and($results('BRAVO'))->toBe([]);
 });
 
 test('a table shows its own records, and its actions cannot reach another tenant\'s record by key', function (): void {

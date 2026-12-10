@@ -31,8 +31,12 @@ use UnitEnum;
 
 /**
  * A single Ctrl/Cmd+K surface combining record search, jump-to navigation, and action-style
- * commands (Section 10).
+ * commands (Section 10). It is the panel's only search: the top-bar Search box opens it
+ * (resources/views/filament/components/command-palette-trigger.blade.php) and Filament's own
+ * global search field is turned off.
  *
+ * - Record search covers every resource Filament's global search would: the four recruitment
+ *   resources first, then every other resource that canGloballySearch().
  * - Record search reuses each resource's own global-search config
  *   (getGlobalSearchEloquentQuery()/getGloballySearchableAttributes()/getGlobalSearchResultTitle()/
  *   getGlobalSearchResultUrl()) so results inherit hierarchy scoping from the resource's
@@ -46,12 +50,13 @@ class CommandPalette extends Component
     private const int RESULTS_PER_RESOURCE = 5;
 
     /**
-     * Resources searched from the palette, with the group label shown. What is searched and how a
-     * result is titled comes entirely from each resource's own global-search config.
+     * Resources searched first, with the group label shown. Every other globally searchable
+     * resource follows (searchableResources()). What is searched and how a result is titled comes
+     * entirely from each resource's own global-search config.
      *
      * @var array<class-string<resource>, string>
      */
-    private const array SEARCHABLE_RESOURCES = [
+    private const array PRIMARY_SEARCHABLE_RESOURCES = [
         CandidateResource::class => 'Candidates',
         CandidateApplicationResource::class => 'Applications',
         RecruitmentRequisitionResource::class => 'Requisitions',
@@ -83,10 +88,26 @@ class CommandPalette extends Component
             return [];
         }
 
-        return collect(self::SEARCHABLE_RESOURCES)
+        return collect($this->searchableResources())
             ->flatMap(fn (string $group, string $resourceClass) => $this->searchResource($resourceClass, $group))
             ->values()
             ->all();
+    }
+
+    /**
+     * The primary resources, then every other panel resource the user can globally search,
+     * grouped under its plural label — what Filament's top-bar search found before this replaced it.
+     *
+     * @return array<class-string<resource>, string>
+     */
+    private function searchableResources(): array
+    {
+        $others = collect(Filament::getCurrentOrDefaultPanel()?->getResources() ?? [])
+            ->reject(fn (string $resourceClass): bool => array_key_exists($resourceClass, self::PRIMARY_SEARCHABLE_RESOURCES))
+            ->filter(fn (string $resourceClass): bool => $resourceClass::canGloballySearch())
+            ->mapWithKeys(fn (string $resourceClass): array => [$resourceClass => Str::headline($resourceClass::getPluralModelLabel())]);
+
+        return [...self::PRIMARY_SEARCHABLE_RESOURCES, ...$others->all()];
     }
 
     /**

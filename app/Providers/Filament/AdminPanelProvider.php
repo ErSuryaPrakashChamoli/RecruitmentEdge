@@ -86,9 +86,14 @@ class AdminPanelProvider extends PanelProvider
             ->multiFactorAuthentication([StaffAppAuthentication::make()->recoverable()->regenerableRecoveryCodes()], isRequired: true)
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsureStaffMfa::class)
             ->profile(Profile::class, isSimple: false)
+<<<<<<< HEAD
             // SaaS-1/2: the profile (tenant-less URL) works in the person's working tenant. Its route
             // middleware is persistent so the bell's poll and every other Livewire update from the
             // page run in that tenant too, not only updates to the page component itself.
+=======
+            // SaaS-1/2: the tenant-less profile page runs in the person's working tenant. Persistent,
+            // so the Livewire requests of everything on that page (the bell's polling included) do too.
+>>>>>>> production
             ->persistentMiddleware([SetWorkingTenantContext::class])
             // SaaS-1: notifications are tenant-owned, so the tenant-less simple pages (MFA enrolment)
             // show no bell; their user menu, with sign-out, stays.
@@ -97,6 +102,13 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::BODY_END,
                 fn (): string => Blade::render('<livewire:command-palette />'),
+            )
+            // One search: the top-bar Search box opens the Ctrl/Cmd+K palette, which also finds every
+            // record Filament's global search did, so Filament's own field is off.
+            ->globalSearch(false)
+            ->renderHook(
+                PanelsRenderHook::GLOBAL_SEARCH_BEFORE,
+                fn (): string => view('filament.components.command-palette-trigger')->render(),
             )
             // SaaS-3: a trial tenant sees when its trial ends.
             ->renderHook(

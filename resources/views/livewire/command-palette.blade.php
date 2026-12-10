@@ -3,6 +3,7 @@
     @keydown.window.prevent.cmd.k="$wire.open()"
     @keydown.window.prevent.ctrl.k="$wire.open()"
     @keydown.window.escape="$wire.close()"
+    @open-command-palette.window="$wire.open()"
 >
     @if ($isOpen)
         <div class="fixed inset-0 z-[100] flex items-start justify-center bg-gray-950/50 pt-24" wire:click.self="close">
