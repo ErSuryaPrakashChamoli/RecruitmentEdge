@@ -38,15 +38,6 @@ class Profile extends EditProfile
 {
     /**
      * SaaS-1/2: the profile is Filament's tenant-less page: the identity's own name, email, password
-<<<<<<< HEAD
-     * and MFA are global. The employee details and photo belong to a tenant — the person's working
-     * tenant, set by SetWorkingTenantContext on every request of this page. That middleware is
-     * persistent, so the Livewire requests of everything on the page (this form, the notifications
-     * bell's polling, the command palette) run in the same tenant, not only the page's own. With
-     * no working tenant the page shows the identity only.
-     *
-     * @var array<class-string>
-=======
      * and MFA are global. The employee details and photo belong to a tenant — the one the person
      * last entered in this session, else their default — set by SetWorkingTenantContext, persistent
      * route middleware, so it holds for every Livewire update from this page, not only for updates
@@ -54,7 +45,6 @@ class Profile extends EditProfile
      * shows the identity only.
      *
      * @var string|array<string>
->>>>>>> main
      */
     protected static string|array $routeMiddleware = [SetWorkingTenantContext::class];
 

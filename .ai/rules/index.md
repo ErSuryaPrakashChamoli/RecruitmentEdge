@@ -68,11 +68,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Metrics/**,app/Services/RecruitmentAnalyticsService.php | .ai/rules/metrics-services.md |
 | app/Services/Metrics/** | .ai/rules/metrics.md |
 | routes/portal.php,app/Http/Controllers/Portal/**,app/Http/Middleware/*Candidate*.php,app/Services/CandidateStepUpService.php | .ai/rules/middleware-services.md |
-<<<<<<< HEAD
-| app/Providers/Filament/AdminPanelProvider.php,app/Filament/Pages/Profile.php,app/Http/Middleware/SetWorkingTenantContext.php | .ai/rules/middleware.md |
-=======
 | app/Filament/Pages/Profile.php,app/Providers/Filament/AdminPanelProvider.php,app/Http/Middleware/SetWorkingTenantContext.php | .ai/rules/middleware.md |
->>>>>>> main
 | database/migrations/** | .ai/rules/migrations.md |
 | app/Services/StageTransitionService.php,app/Services/PipelineTemplateService.php,app/Services/StageConfigurationService.php,app/Models/RecruitmentStage.php,app/Models/RequisitionPipelineStage.php,app/Models/CandidateApplication.php | .ai/rules/models-models-models.md |
 | app/Models/Department.php,app/Models/Designation.php,app/Models/Location.php,app/Models/CandidateSource.php,app/Models/RecruitmentRejectionReason.php,app/Services/MasterDataLifecycleService.php | .ai/rules/models-models-services.md |

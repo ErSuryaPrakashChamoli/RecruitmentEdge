@@ -15,10 +15,6 @@ use Database\Seeders\RolePermissionSeeder;
 use Filament\Facades\Filament;
 use Filament\Livewire\DatabaseNotifications;
 use Filament\Notifications\Notification;
-<<<<<<< HEAD
-use Illuminate\Support\Str;
-=======
->>>>>>> main
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleRequests\EndpointResolver;
@@ -186,24 +182,6 @@ test('a remembered tenant is re-checked before the profile uses it', function ()
     $this->get('/admin/profile')->assertOk()->assertSee($this->world->personAInAcme->employee_code)->assertDontSee($this->world->personAInBeta->employee_code);
 });
 
-<<<<<<< HEAD
-test('the notifications bell on the profile page polls in the working tenant', function (): void {
-    $personA = $this->world->personA;
-
-    foreach (['Acme notice' => $this->tenant, 'Beta notice' => $this->world->beta] as $title => $tenant) {
-        TenantContext::current()->run($tenant, fn () => $personA->notifications()->create([
-            'id' => (string) Str::uuid(),
-            'type' => 'test',
-            'data' => Notification::make()->title($title)->getDatabaseMessage(),
-        ]));
-    }
-
-    $this->actingAs($personA);
-    $this->get('/admin/beta')->assertOk();
-    $page = $this->get('/admin/profile')->assertOk()->assertSeeLivewire(DatabaseNotifications::class);
-
-    switchingLivewireUpdate($this, $page, DatabaseNotifications::class)->assertOk()->assertSee('Beta notice')->assertDontSee('Acme notice');
-=======
 test('the profile\'s notifications bell refreshes in the working tenant, not only on first load', function (): void {
     TenantContext::current()->run($this->world->acme, function (): void {
         $this->world->personA->notify(new StaffDatabaseNotification(Notification::make()->title('Acme bell alert')->getDatabaseMessage()));
@@ -220,5 +198,4 @@ test('the profile\'s notifications bell refreshes in the working tenant, not onl
     switchingLivewireUpdate($this, $page, DatabaseNotifications::class)->assertOk()
         ->assertSee('Beta bell alert')
         ->assertDontSee('Acme bell alert');
->>>>>>> main
 });
