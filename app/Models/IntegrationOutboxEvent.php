@@ -48,6 +48,8 @@ class IntegrationOutboxEvent extends Model
             'delivered_at' => 'datetime',
             'failed_at' => 'datetime',
             'dismissed_at' => 'datetime',
+            'humiq_reasons' => 'array',
+            'humiq_outcome_at' => 'datetime',
         ];
     }
 

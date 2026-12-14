@@ -9,6 +9,7 @@ use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqHandovers;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
@@ -120,6 +121,8 @@ class HumiqIntegration extends Page implements HasTable
                     'base_url' => $connection->config['base_url'] ?? null,
                     'system_code' => $connection->config['system_code'] ?? null,
                     'not_joined_reason_id' => $connection->config['not_joined_reason_id'] ?? null,
+                    'handover_requires_confirmed_joining' => HumiqHandovers::checks($connection)['requires_confirmed_joining'],
+                    'handover_documents' => HumiqHandovers::checks($connection)['documents'],
                 ])
                 ->schema([
                     TextInput::make('base_url')->label('HumIQ URL')->required()->url()->maxLength(500)->placeholder('https://hr.example.com'),
@@ -134,6 +137,10 @@ class HumiqIntegration extends Page implements HasTable
                     Select::make('not_joined_reason_id')->label('Reason recorded when HumIQ reports "not joined"')
                         ->options(fn (): array => HumiqConnectionService::notJoinedReasonOptions())
                         ->helperText('Without one, a "not joined" report waits on the HumIQ webhooks list.'),
+                    Toggle::make('handover_requires_confirmed_joining')->label('A hand-over needs the candidate\'s joining confirmed')->default(true),
+                    Select::make('handover_documents')->label('A hand-over needs the joining documents')
+                        ->options(HumiqHandovers::documentOptions())->default(HumiqHandovers::DOCUMENTS_SUBMITTED)->required()
+                        ->helperText('HumIQ HR verifies every document again before the person joins.'),
                     Toggle::make('enabled')->label('Switch on now')->visible(fn (): bool => $this->connection() === null),
                 ])
                 ->action(function (array $data): void {

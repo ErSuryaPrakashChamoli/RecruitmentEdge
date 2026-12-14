@@ -11,6 +11,20 @@ return [
     // integration code. If HumIQ moves its API, change only this (or HUMIQ_EVENTS_PATH).
     'events_path' => env('HUMIQ_EVENTS_PATH', '/api/v1/integrations/{system_code}/events'),
 
+    // Contract 1.1 §7: where a hand-over stands in HumIQ (same API key); {application} becomes RMS's
+    // application code.
+    'handovers_path' => env('HUMIQ_HANDOVERS_PATH', '/api/v1/integrations/{system_code}/handovers/{application}'),
+
+    'reconcile' => [
+        // Each open hand-over is read back from HumIQ this often (integrations:sweep queues the due ones),
+        // and at once after an acknowledgement RMS could not apply.
+        'every_hours' => 24,
+        // After a failed read (HumIQ unreachable, or an answer RMS cannot use) the next try waits this long.
+        'retry_minutes' => 60,
+        // Bytes of HumIQ's status answer read (it lists the hand-over's documents).
+        'response_bytes' => 65536,
+    ],
+
     'delivery' => [
         // Attempts per event before it is marked failed (network errors, 429 and 5xx are retried).
         'max_attempts' => (int) env('HUMIQ_MAX_ATTEMPTS', 10),

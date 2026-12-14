@@ -1,0 +1,24 @@
+{
+    "id": "01JFAKEHUMIQDLV000000REJECT",
+    "event": "handover.rejected",
+    "occurred_at": "2026-12-14T09:06:00+00:00",
+    "tenant": "acme-hr",
+    "correlation_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+    "subject": {
+        "type": "App\\Domain\\Employment\\Models\\RecruitmentHandOver",
+        "id": 17
+    },
+    "data": {
+        "event_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+        "event_type": "candidate.handed_over",
+        "correlation_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+        "application_id": "APP-2026-000101",
+        "candidate_id": "CAND-2026-000101",
+        "offer_id": "OFR-2026-000101",
+        "handover_reference": "HO-2026-000001",
+        "status": "rejected",
+        "reason": "company_not_permitted",
+        "http_status": null,
+        "message": "The company is not one this connection may hire into (Connection → Companies)."
+    }
+}

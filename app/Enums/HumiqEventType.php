@@ -15,6 +15,8 @@ enum HumiqEventType: string
     case OfferDeclined = 'offer.declined';
     case JoiningDateChanged = 'joining.date_changed';
     case CandidateUpdated = 'candidate.updated';
+    // Contract 1.1: RMS's formal hand-over of an accepted offer, approved by an authorised RMS user.
+    case CandidateHandedOver = 'candidate.handed_over';
 
     public function label(): string
     {
@@ -26,6 +28,7 @@ enum HumiqEventType: string
             self::OfferDeclined => 'Offer declined',
             self::JoiningDateChanged => 'Joining date changed',
             self::CandidateUpdated => 'Candidate updated',
+            self::CandidateHandedOver => 'Candidate handed over',
         };
     }
 
@@ -34,6 +37,6 @@ enum HumiqEventType: string
      */
     public function carriesDocuments(): bool
     {
-        return in_array($this, [self::OfferReleased, self::OfferAccepted, self::OfferRevised], true);
+        return in_array($this, [self::OfferReleased, self::OfferAccepted, self::OfferRevised, self::CandidateHandedOver], true);
     }
 }
