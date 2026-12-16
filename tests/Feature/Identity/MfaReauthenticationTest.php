@@ -86,12 +86,12 @@ test('with the current password and a valid code, app MFA is set up and audited'
 
 test('password attempts at enrolment are throttled: after five, even the right password is refused', function (): void {
     actingAs($this->recruiter);
-
-    foreach (range(1, 5) as $attempt) {
-        RateLimiter::hit('filament-set-up-app-authentication:'.$this->recruiter->getAuthIdentifier());
-    }
-
     [$page, $secret] = mfaReauthStartSetUp(Profile::class);
+
+    // The per-account limit (any session, any address): since Filament 5.12 it is keyed on the scoped identifier.
+    foreach (range(1, 5) as $attempt) {
+        RateLimiter::hit('filament:auth:set_up_app_authentication:rate_limit:'.Filament::getUserScopedAuthIdentifier($this->recruiter));
+    }
 
     $page->fillForm(['code' => mfaReauthProvider()->getCurrentCode($this->recruiter, $secret), 'password' => 'password'])
         ->goToNextWizardStep()

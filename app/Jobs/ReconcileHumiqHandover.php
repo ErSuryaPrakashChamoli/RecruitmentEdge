@@ -6,6 +6,8 @@ use App\Services\Integrations\Humiq\HumiqReconciliation;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Reads one hand-over back from HumIQ's status endpoint (HumiqReconciliation), on the integrations
@@ -20,6 +22,8 @@ class ReconcileHumiqHandover implements ShouldBeUniqueUntilProcessing, ShouldQue
     public int $uniqueFor = 3600;
 
     public int $tries = 1;
+
+    public int $backoff = 60;
 
     public int $timeout = 60;
 
@@ -36,5 +40,11 @@ class ReconcileHumiqHandover implements ShouldBeUniqueUntilProcessing, ShouldQue
     public function handle(HumiqReconciliation $reconciliation): void
     {
         $reconciliation->reconcileSafely($this->handoverId);
+    }
+
+    /** The hand-over stays due, so integrations:sweep queues the read again; only the class is logged. */
+    public function failed(?Throwable $exception): void
+    {
+        Log::warning('humiq.reconcile_job_failed', ['handover_id' => $this->handoverId, 'exception' => $exception !== null ? $exception::class : null]);
     }
 }
