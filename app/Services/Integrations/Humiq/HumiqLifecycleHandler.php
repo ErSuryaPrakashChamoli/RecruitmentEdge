@@ -110,21 +110,29 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
         } catch (InvalidPayload $e) {
             throw $e;
         } catch (Throwable $e) {
-            $this->reconcileAfterFailure($connection, $data);
+            $this->readBack($connection, $data);
 
             throw $e;
+        }
+
+        // Contract 1.1 §6: HumIQ created, joined or dropped the employee of a hand-over, so the hand-over's
+        // own status (upcoming, joined and closed, not joining) is read back now, not at the next daily read.
+        // Live rehearsal 2026-12-16: without this the hand-over showed "sent" or "on hold" for up to a day.
+        if (in_array($type, ['employee.created', 'employee.joined', 'employee.not_joined'], true) && ($result['outcome'] ?? null) !== 'stale') {
+            $this->readBack($connection, $data);
         }
 
         return ['event' => $type, ...$result];
     }
 
     /**
-     * An acknowledgement RMS could not apply: the hand-over it is about (by its reference, RMS's
-     * application code, or the references on an employee event) is read back from HumIQ now.
+     * The hand-over an event is about (by its reference, RMS's application code, or the references on
+     * an employee event) is read back from HumIQ now: after an acknowledgement RMS could not apply,
+     * and after HumIQ's employee events. Best effort: the next daily read catches a lost one.
      *
      * @param  array<string, mixed>  $data
      */
-    private function reconcileAfterFailure(IntegrationConnection $connection, array $data): void
+    private function readBack(IntegrationConnection $connection, array $data): void
     {
         try {
             $references = is_array($data['external_references'] ?? null) ? $data['external_references'] : [];

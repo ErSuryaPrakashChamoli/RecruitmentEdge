@@ -23,6 +23,7 @@ use App\Services\CandidateJoiningService;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqDelivery;
 use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
 use Database\Factories\IntegrationConnectionFactory;
 use Illuminate\Http\Client\Request;
@@ -286,6 +287,31 @@ test('an acknowledgement RMS cannot apply has the hand-over read back from HumIQ
         && $request->header('X-Api-Key') === [IntegrationConnectionFactory::HUMIQ_API_KEY]);
     expect(InboundWebhookEvent::query()->sole())->status->toBe(InboundWebhookStatus::Failed)
         ->and($handover->fresh())->status->toBe(HumiqHandoverStatus::Upcoming)->humiq_employee_code->toBe('ACM00421')->reconciled_at->not->toBeNull();
+});
+
+test('HumIQ\'s employee events bring the hand-over up to date at once: upcoming when the employee is made, closed when they join', function (): void {
+    // Live rehearsal 2026-12-16: the hand-over stayed "sent" after employee.created and "upcoming" after employee.joined
+    // until the next daily read. It is now read back as soon as HumIQ's employee event is applied.
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    $status = HumiqWorld::handoverStatus();
+    HumiqWorld::fakeHandoverStatus(function () use (&$status): mixed {
+        return Http::response(['data' => $status]);
+    });
+    $offer = Offer::query()->where('offer_code', 'OFR-2026-000101')->sole();
+    $created = HumiqWorld::employeeCreated($offer, 'ACM00421', 'hq_emp_421');
+
+    HumiqWorld::webhook($this->humiq->connection, 'employee.created', $created, 'dlv_created')->assertStatus(202);
+
+    expect($handover->fresh())->status->toBe(HumiqHandoverStatus::Upcoming)->humiq_employee_code->toBe('ACM00421')->reconciled_at->not->toBeNull();
+
+    $joinedOn = MetricPeriod::now()->toDateString();
+    $status = HumiqWorld::handoverStatus(['status' => 'joined', 'employee.lifecycle_state' => 'probation', 'employee.joining_date' => $joinedOn]);
+    HumiqWorld::webhook($this->humiq->connection, 'employee.joined', ['employee_id' => 'hq_emp_421', 'employee_code' => 'ACM00421', 'effective_date' => $joinedOn,
+        'source' => 'rms', 'external_references' => $created['external_references']], 'dlv_joined')->assertStatus(202);
+
+    expect($handover->fresh())->status->toBe(HumiqHandoverStatus::Joined)->closed_at->not->toBeNull()->next_reconcile_at->toBeNull()
+        ->and($handover->joining->fresh()->status)->toBe(JoiningStatus::Joined)
+        ->and(Http::recorded()->filter(fn (array $pair): bool => $pair[0]->method() === 'GET')->count())->toBe(2);
 });
 
 test('every open hand-over is read back from HumIQ once a day until it is over there', function (): void {
