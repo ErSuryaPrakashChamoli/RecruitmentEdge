@@ -7,7 +7,9 @@ use App\Enums\InboundWebhookStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
+use App\Filament\Pages\HumiqIntegration;
 use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
+use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Candidates\Pages\ViewCandidate;
 use App\Models\AuditLog;
 use App\Models\CandidateDocument;
@@ -314,6 +316,33 @@ test('HumIQ\'s employee events bring the hand-over up to date at once: upcoming 
         ->and(Http::recorded()->filter(fn (array $pair): bool => $pair[0]->method() === 'GET')->count())->toBe(2);
 });
 
+test('a hand-over sent again for a joiner HumIQ already has is read back shortly after it is delivered, not a day later', function (): void {
+    // Integration closure live rehearsal 2026-12-16 (D2): HumIQ sends no employee.created for a re-sent hand-over of an
+    // existing joiner, so RMS showed "Sent to HumIQ" until the daily read although HumIQ had applied it.
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    HumiqWorld::fakeHandoverStatus(fn (): mixed => Http::response(['data' => HumiqWorld::handoverStatus()]));
+    $offer = Offer::query()->where('offer_code', 'OFR-2026-000101')->sole();
+    HumiqWorld::webhook($this->humiq->connection, 'employee.created', HumiqWorld::employeeCreated($offer, 'ACM00421', 'hq_emp_421'), 'dlv_created')->assertStatus(202);
+    expect($handover->fresh()->status)->toBe(HumiqHandoverStatus::Upcoming);
+    $reads = fn (): int => Http::recorded()->filter(fn (array $pair): bool => $pair[0]->method() === 'GET')->count();
+    $before = $reads();
+
+    $again = app(HumiqHandovers::class)->handOver($handover->joining->fresh(), $this->humiq->admin);
+
+    expect($again->times_sent)->toBe(2)
+        ->and(IntegrationOutboxEvent::query()->findOrFail($again->outbox_event_id)->status)->toBe(IntegrationOutboxStatus::Delivered)
+        ->and($reads())->toBe($before + 1)
+        ->and($handover->fresh())->status->toBe(HumiqHandoverStatus::Upcoming)->next_reconcile_at->not->toBeNull();
+});
+
+test('a first hand-over waits for HumIQ\'s employee.created instead of an early read-back', function (): void {
+    HumiqWorld::fakeHandoverStatus(fn (): mixed => Http::response(['data' => HumiqWorld::handoverStatus()]));
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+
+    expect($handover->fresh()->status)->toBe(HumiqHandoverStatus::Sent)
+        ->and(Http::recorded()->filter(fn (array $pair): bool => $pair[0]->method() === 'GET')->count())->toBe(0);
+});
+
 test('every open hand-over is read back from HumIQ once a day until it is over there', function (): void {
     $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
     $documentId = IntegrationDocumentTransfer::query()->sole()->document_id;
@@ -364,3 +393,30 @@ test('a status answer RMS cannot trust or use changes nothing and is tried again
     'not found in HumIQ' => [fn (): mixed => Http::response(['message' => 'Not found.'], 404), 'HumIQ answered 404'],
     'HumIQ down' => [fn (): mixed => Http::response(['message' => 'Unavailable.'], 503), 'HumIQ answered 503'],
 ]);
+
+test('the HumIQ HRMS page counts hand-overs by status and lists the ones someone must deal with', function (): void {
+    // Integration closure 2026-12-16: on hold, refused and failing read-backs showed only on each candidate's record.
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(HumiqIntegration::class)->assertSee('Waiting for HumIQ')->assertSee('Nothing needs attention');
+
+    HumiqWorld::postFixture($this->humiq->connection, 'handover.on_hold')->assertStatus(202);
+
+    Livewire::test(HumiqIntegration::class)
+        ->assertSee('HO-2026-000001')->assertSee('On hold in HumIQ — RMS must act — missing')
+        ->assertSee(CandidateResource::getUrl('view', ['record' => $handover->candidate_id]))
+        ->assertDontSee('Nothing needs attention');
+
+    app(HumiqHandovers::class)->handOver($handover->joining->fresh(), $this->humiq->admin);
+
+    Livewire::test(HumiqIntegration::class)->assertSee('Nothing needs attention');
+
+    HumiqWorld::fakeHandoverStatus(fn (): mixed => Http::response(['message' => 'Unavailable.'], 503));
+    $this->travel(25)->hours();
+    $this->artisan('integrations:sweep')->assertSuccessful();
+
+    Livewire::test(HumiqIntegration::class)
+        ->assertSee('HO-2026-000001')->assertSee('Read-back from HumIQ failed: HumIQ answered 503')
+        ->assertDontSee('Nothing needs attention');
+});

@@ -21,6 +21,8 @@ return [
         'every_hours' => 24,
         // After a failed read (HumIQ unreachable, or an answer RMS cannot use) the next try waits this long.
         'retry_minutes' => 60,
+        // A hand-over sent again for a joiner HumIQ already has is read back this many seconds after it is delivered.
+        'after_resend_seconds' => 30,
         // Bytes of HumIQ's status answer read (it lists the hand-over's documents).
         'response_bytes' => 65536,
     ],

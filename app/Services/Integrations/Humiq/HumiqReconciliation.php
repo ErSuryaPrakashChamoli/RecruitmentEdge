@@ -8,6 +8,7 @@ use App\Jobs\ReconcileHumiqHandover;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\HumiqEmployeeLink;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationDocumentTransfer;
@@ -77,6 +78,29 @@ class HumiqReconciliation
 
         DB::afterCommit(function () use ($handover): void {
             ReconcileHumiqHandover::dispatch((int) $handover->getKey());
+        });
+    }
+
+    /**
+     * A hand-over sent again for a joiner HumIQ already has: HumIQ answers no employee.created for it
+     * (only an on-hold or refused acknowledgement when it cannot apply it), so the hand-over is read
+     * back shortly after the send instead of showing "Sent to HumIQ" until the daily read. Live
+     * rehearsal 2026-12-16 (D2). The sweep reads it if this job is lost.
+     */
+    public static function readBackAfterResend(IntegrationOutboxEvent $event): void
+    {
+        $handover = HumiqHandover::query()->where('outbox_event_id', $event->getKey())->whereIn('status', HumiqHandoverStatus::openValues())->first();
+
+        if ($handover === null || ! HumiqEmployeeLink::query()->where('integration_connection_id', $handover->integration_connection_id)
+            ->where('candidate_application_id', $handover->candidate_application_id)->exists()) {
+            return;
+        }
+
+        $at = now()->addSeconds(max(5, (int) config('humiq.reconcile.after_resend_seconds', 30)))->startOfSecond();
+        HumiqHandover::query()->whereKey($handover->getKey())->update(['next_reconcile_at' => $at, 'updated_at' => now()]);
+
+        DB::afterCommit(function () use ($handover, $at): void {
+            ReconcileHumiqHandover::dispatch((int) $handover->getKey())->delay($at);
         });
     }
 

@@ -4,7 +4,10 @@ namespace App\Filament\Pages;
 
 use App\Enums\ConnectionStatus;
 use App\Enums\HumiqEventType;
+use App\Enums\HumiqHandoverStatus;
 use App\Enums\IntegrationOutboxStatus;
+use App\Filament\Resources\Candidates\CandidateResource;
+use App\Models\HumiqHandover;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\User;
@@ -33,13 +36,16 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
 use UnitEnum;
 
 /**
  * The organisation's HumIQ HRMS connection: settings (credentials masked, never shown again; blank
  * keeps the stored one), connection test, switch on/off, health, event counts and the event history —
  * each event's HumIQ answer, attempts and handed-over documents, with Retry and Dismiss for a failed
- * one. HumIQ's webhooks are listed on HumiqWebhooks. Members holding integrations.manage only.
+ * one — and the hand-overs by status, with those someone must deal with listed (on hold, refused, a
+ * document HumIQ asked to replace, a failing read-back, no answer from HumIQ for a day). HumIQ's
+ * webhooks are listed on HumiqWebhooks. Members holding integrations.manage only.
  */
 class HumiqIntegration extends Page implements HasTable
 {
@@ -59,6 +65,16 @@ class HumiqIntegration extends Page implements HasTable
      * @var array<string, int>|null
      */
     private ?array $statusCounts = null;
+
+    /**
+     * @var array<string, int>|null
+     */
+    private ?array $handoverCounts = null;
+
+    /**
+     * @var Collection<int, HumiqHandover>|null
+     */
+    private ?Collection $handoversNeedingAttention = null;
 
     public static function canAccess(): bool
     {
@@ -102,6 +118,20 @@ class HumiqIntegration extends Page implements HasTable
                     TextEntry::make('events_processing')->label('Sending')->state(fn (): int => $this->statusCounts()[IntegrationOutboxStatus::Processing->value] ?? 0),
                     TextEntry::make('events_failed')->label('Failed')->color('danger')->state(fn (): int => $this->statusCounts()[IntegrationOutboxStatus::Failed->value] ?? 0),
                     TextEntry::make('events_dismissed')->label('Dismissed')->state(fn (): int => $this->statusCounts()[IntegrationOutboxStatus::Dismissed->value] ?? 0),
+                ]),
+            Section::make('Hand-overs')
+                ->columns(6)
+                ->visible(fn (): bool => $this->connection() !== null)
+                ->schema([
+                    TextEntry::make('handovers_sent')->label('Waiting for HumIQ')->state(fn (): int => $this->handoverCounts()[HumiqHandoverStatus::Sent->value] ?? 0),
+                    TextEntry::make('handovers_on_hold')->label('On hold')->color('warning')->state(fn (): int => $this->handoverCounts()[HumiqHandoverStatus::OnHold->value] ?? 0),
+                    TextEntry::make('handovers_rejected')->label('Refused')->color('danger')->state(fn (): int => $this->handoverCounts()[HumiqHandoverStatus::Rejected->value] ?? 0),
+                    TextEntry::make('handovers_upcoming')->label('Upcoming joiners')->state(fn (): int => $this->handoverCounts()[HumiqHandoverStatus::Upcoming->value] ?? 0),
+                    TextEntry::make('handovers_joined')->label('Joined')->state(fn (): int => $this->handoverCounts()[HumiqHandoverStatus::Joined->value] ?? 0),
+                    TextEntry::make('handovers_read_back')->label('Read-back problems')->color('danger')->state(fn (): int => $this->handoverCounts()['read_back_problems'] ?? 0),
+                    TextEntry::make('handovers_attention')->label('Needs attention')->columnSpanFull()->html()->listWithLineBreaks()
+                        ->state(fn (): array => $this->handoversNeedingAttention()->map(fn (HumiqHandover $handover): string => self::attentionLine($handover))->all())
+                        ->placeholder('Nothing needs attention'),
                 ]),
             EmbeddedTable::make(),
         ]);
@@ -292,6 +322,60 @@ class HumiqIntegration extends Page implements HasTable
             $connection->last_connected_at === null => ['label' => 'Not yet connected', 'color' => 'warning'],
             default => ['label' => 'Healthy', 'color' => 'success'],
         };
+    }
+
+    /**
+     * The connection's hand-overs by status, and the open ones whose read-back from HumIQ fails.
+     *
+     * @return array<string, int>
+     */
+    private function handoverCounts(): array
+    {
+        if ($this->handoverCounts !== null) {
+            return $this->handoverCounts;
+        }
+
+        $mine = fn () => HumiqHandover::query()->where('integration_connection_id', $this->connection()?->getKey());
+
+        return $this->handoverCounts = $mine()->toBase()
+            ->selectRaw('status, count(*) as aggregate')->groupBy('status')->pluck('aggregate', 'status')
+            ->map(fn (mixed $count): int => (int) $count)->all()
+            + ['read_back_problems' => $mine()->whereIn('status', HumiqHandoverStatus::openValues())->whereNotNull('reconcile_error')->count()];
+    }
+
+    /**
+     * Open hand-overs someone must deal with, latest change first (at most 25).
+     *
+     * @return Collection<int, HumiqHandover>
+     */
+    private function handoversNeedingAttention(): Collection
+    {
+        return $this->handoversNeedingAttention ??= HumiqHandover::query()
+            ->where('integration_connection_id', $this->connection()?->getKey())
+            ->whereIn('status', HumiqHandoverStatus::openValues())
+            ->where(fn ($query) => $query->whereIn('status', [HumiqHandoverStatus::OnHold->value, HumiqHandoverStatus::Rejected->value])
+                ->orWhereNotNull('reconcile_error')
+                // HumIQ asked for a file again after the latest send (sending again moves handed_over_at on).
+                ->orWhere(fn ($asked) => $asked->where('last_acknowledgement', 'document.correction_requested')->whereColumn('last_acknowledged_at', '>=', 'handed_over_at'))
+                ->orWhere(fn ($silent) => $silent->where('status', HumiqHandoverStatus::Sent->value)->where('handed_over_at', '<=', now()->subDay())))
+            ->with('candidate')
+            ->orderByDesc('updated_at')->orderByDesc('id')
+            ->limit(25)
+            ->get();
+    }
+
+    private static function attentionLine(HumiqHandover $handover): string
+    {
+        $why = match (true) {
+            $handover->reconcile_error !== null => 'Read-back from HumIQ failed: '.$handover->reconcile_error,
+            in_array($handover->status, [HumiqHandoverStatus::OnHold, HumiqHandoverStatus::Rejected], true) => $handover->status->label().' — '
+                .(implode('; ', $handover->reasonLines()) ?: ($handover->action_by === 'sender' ? 'RMS must act' : 'Waiting on HumIQ HR')),
+            $handover->last_acknowledgement === 'document.correction_requested' => 'HumIQ asked for a document to be replaced',
+            default => 'No answer from HumIQ since '.$handover->handed_over_at->diffForHumans(),
+        };
+
+        return '<a href="'.e(CandidateResource::getUrl('view', ['record' => $handover->candidate_id])).'" class="underline">'.e($handover->reference).'</a>'
+            .' · '.e($handover->candidate?->full_name ?? '—').' · '.e($why);
     }
 
     /**

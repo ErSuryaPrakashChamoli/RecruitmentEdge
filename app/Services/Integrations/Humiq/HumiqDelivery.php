@@ -3,6 +3,7 @@
 namespace App\Services\Integrations\Humiq;
 
 use App\Enums\ConnectionStatus;
+use App\Enums\HumiqEventType;
 use App\Enums\IntegrationOutboxStatus;
 use App\Jobs\DeliverHumiqEvent;
 use App\Models\AuditLog;
@@ -289,6 +290,10 @@ class HumiqDelivery
 
         if ($outcome === IntegrationOutboxStatus::Delivered) {
             DB::afterCommit(fn () => self::releaseNext($event));
+
+            if ($event->event_type === HumiqEventType::CandidateHandedOver) {
+                HumiqReconciliation::readBackAfterResend($event);
+            }
         }
 
         Log::log($outcome === IntegrationOutboxStatus::Delivered ? 'info' : 'warning', 'humiq.delivery', [
