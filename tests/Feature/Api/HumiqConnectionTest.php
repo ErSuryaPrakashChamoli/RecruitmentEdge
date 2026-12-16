@@ -148,7 +148,7 @@ test('salary slips, bank details and unclassified uploads are never handed over,
 
     $this->humiq->release($offer);
 
-    $handedOver = IntegrationDocumentTransfer::query()->pluck('document_type')->all();
+    $handedOver = IntegrationDocumentTransfer::query()->orderBy('id')->pluck('document_type')->all();
     $sent = collect(HumiqWorld::sentEvents()[0]['data']['documents'])->pluck('type')->all();
     expect($handedOver)->toContain('id_proof')
         ->and($sent)->toBe($handedOver)
