@@ -6,6 +6,7 @@ use App\Filament\Pages\AccessReview;
 use App\Filament\Resources\AuditLogs\Pages\ListAuditLogs;
 use App\Filament\Resources\Candidates\Pages\ListCandidates;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Livewire\CommandPalette;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\Role;
@@ -86,11 +87,26 @@ test('every resource lists only its own tenant\'s records, even for a view-all u
 });
 
 test('global search finds the tenant\'s own records and nothing of the other tenant', function (): void {
-    $own = Filament::getGlobalSearchProvider()->getResults('ALPHA Candidate');
-    $foreign = Filament::getGlobalSearchProvider()->getResults('BRAVO');
+    // The command search (Ctrl K) is the panel's global search: what it lists, and whom each action offers to act on.
+    $titles = fn (string $term): array => collect(Livewire::test(CommandPalette::class)->set('search', $term)->get('results'))->pluck('title')->all();
 
-    expect(collect($own?->getCategories())->flatten()->map(fn ($result) => $result->title)->implode(' | '))->toContain('ALPHA Candidate')
-        ->and(collect($foreign?->getCategories())->flatten()->count())->toBe(0);
+    expect(implode(' | ', $titles('ALPHA Candidate')))->toContain('ALPHA Candidate')
+        ->and($titles('BRAVO'))->toBe([]);
+
+    $offered = function (string $command, string $term): array {
+        $search = Livewire::test(CommandPalette::class)->call('pick', $command)->set('search', $term);
+        expect($search->get('picking'))->toBe($command);
+
+        return collect($search->instance()->groups())->flatMap(fn (array $group): array => $group['items'])->pluck('title')->all();
+    };
+    $picks = collect(Livewire::test(CommandPalette::class)->get('catalog'))->filter(fn (array $command): bool => filled($command['pick'] ?? null))->keys();
+
+    expect($picks)->toContain('candidate:scheduleInterview')
+        ->and(implode(' | ', $offered('candidate:scheduleInterview', 'ALPHA')))->toContain('ALPHA Candidate');
+
+    foreach ($picks as $command) {
+        expect($offered($command, 'BRAVO'))->toBe([], "{$command} offers another tenant's record");
+    }
 });
 
 test('a table shows its own records, and its actions cannot reach another tenant\'s record by key', function (): void {

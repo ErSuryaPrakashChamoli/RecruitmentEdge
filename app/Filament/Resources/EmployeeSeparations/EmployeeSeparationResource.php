@@ -29,7 +29,9 @@ class EmployeeSeparationResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowRightStartOnRectangle;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Organisation';
+
+    protected static ?int $navigationSort = 60;
 
     protected static ?string $navigationLabel = 'Separations';
 

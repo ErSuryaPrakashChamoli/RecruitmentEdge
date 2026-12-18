@@ -194,6 +194,12 @@ final class TenantSchema
         'platform_events',
         // Programme PB-015: support cases about a tenant (or the platform); kept on purge.
         'support_cases',
+        // The public website and its CMS: the platform operator's own marketing site, blog, image library and sales
+        // enquiries — never any tenant's data.
+        'website_revisions',
+        'website_posts',
+        'website_media',
+        'website_enquiries',
     ];
 
     /**

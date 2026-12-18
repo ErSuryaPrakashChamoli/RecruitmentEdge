@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Enums\AppTheme;
 use App\Filament\Auth\StaffAppAuthentication;
 use App\Filament\Pages\Auth\StaffLogin;
 use App\Filament\Pages\Auth\StaffRequestPasswordReset;
@@ -19,6 +20,7 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -42,22 +44,27 @@ class PlatformPanelProvider extends PanelProvider
             ->path('platform')
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->brandName(fn (): string => Branding::platformName().' · Platform')
+            ->brandLogo(fn () => view('filament.branding.logo', ['name' => Branding::platformName(), 'tag' => 'Platform']))
+            ->brandLogoHeight('2rem')
             ->favicon(asset('favicon.svg'))
             ->font('Instrument Sans')
             ->defaultThemeMode(ThemeMode::Light)
+            ->sidebarWidth('16.5rem')
+            ->maxContentWidth(Width::Full)
             ->login(StaffLogin::class)
             ->passwordReset(StaffRequestPasswordReset::class)
             ->multiFactorAuthentication([StaffAppAuthentication::make()->recoverable()->regenerableRecoveryCodes()], isRequired: true)
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsurePlatformMfa::class)
             ->colors([
-                'primary' => Color::hex('#7A1F2B'),
-                'gray' => Color::Zinc,
+                // The same Navy & Teal as the organisations' panel; the logo says "Platform".
+                'primary' => AppTheme::NAVY_TEAL_PRIMARY,
+                'gray' => Color::Slate,
                 'success' => Color::Emerald,
                 'warning' => Color::Amber,
                 'danger' => Color::Rose,
                 'info' => Color::Blue,
             ])
-            ->navigationGroups(['Tenants', 'Commercial', 'Support', 'Compliance', 'Operations', 'Settings'])
+            ->navigationGroups(['Tenants', 'Commercial', 'Support', 'Compliance', 'Operations', 'Website', 'Settings'])
             ->discoverPages(in: app_path('Filament/Platform/Pages'), for: 'App\Filament\Platform\Pages')
             ->pages([Dashboard::class])
             ->discoverWidgets(in: app_path('Filament/Platform/Widgets'), for: 'App\Filament\Platform\Widgets')

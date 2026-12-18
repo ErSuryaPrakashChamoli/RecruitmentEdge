@@ -55,6 +55,8 @@ class HumiqIntegration extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 110;
+
     protected static ?string $navigationLabel = 'HumIQ HRMS';
 
     protected static ?string $title = 'HumIQ HRMS';

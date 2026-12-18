@@ -35,13 +35,17 @@ class RevisionsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
+        $seesPay = fn (): bool => (bool) auth()->user()?->can('compensation.view');
+
         return $table
             ->recordTitleAttribute('revision')
             ->columns([
                 TextColumn::make('revision')->prefix('#'),
                 TextColumn::make('status')->badge()->formatStateUsing(fn (OfferRevisionStatus $state) => $state->label())->color(fn (OfferRevisionStatus $state) => $state->color()),
-                TextColumn::make('offered_ctc')->label('Offered CTC')->numeric()->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view')),
-                TextColumn::make('fixed_salary')->numeric()->toggleable(),
+                TextColumn::make('offered_ctc')->label('CTC per year')->money('INR')->visible($seesPay),
+                TextColumn::make('variable_salary')->label('Variable pay per year')->money('INR')->placeholder('—')->visible($seesPay)->toggleable(),
+                TextColumn::make('fixed_salary')->label('Fixed pay per year')->money('INR')->placeholder('—')->visible($seesPay)->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('joining_bonus')->money('INR')->placeholder('—')->visible($seesPay)->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('expected_joining_date')->date()->toggleable(),
                 TextColumn::make('reason')->wrap(),
                 TextColumn::make('requester.name')->label('Requested by')->placeholder('—'),

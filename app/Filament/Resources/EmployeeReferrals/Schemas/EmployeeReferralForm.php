@@ -4,7 +4,9 @@ namespace App\Filament\Resources\EmployeeReferrals\Schemas;
 
 use App\Enums\ReferralRelationship;
 use App\Enums\RequisitionStatus;
+use App\Filament\Resources\Candidates\Schemas\CandidateForm;
 use App\Filament\Resources\EmployeeReferrals\Pages\CreateEmployeeReferral;
+use App\Filament\Support\ProfileOptionSelect;
 use App\Models\RecruitmentRequisition;
 use App\Services\Tenancy\TenantStorage;
 use Filament\Forms\Components\FileUpload;
@@ -38,8 +40,8 @@ class EmployeeReferralForm
                     ->schema([
                         TextInput::make('full_name')->required()->maxLength(255),
                         TextInput::make('mobile')->tel()->required()->maxLength(20),
-                        TextInput::make('email')->email()->maxLength(255),
-                        TextInput::make('current_city')->maxLength(255),
+                        TextInput::make('email')->label('Email ID')->email()->required()->maxLength(255),
+                        ProfileOptionSelect::city('current_city')->label('Current city'),
                         TextInput::make('current_company')->maxLength(255),
                         TextInput::make('current_designation')->maxLength(255),
                         TextInput::make('total_experience')->label('Total experience (years)')->numeric()->minValue(0)->maxValue(60),
@@ -48,7 +50,8 @@ class EmployeeReferralForm
                             ->disk('local')
                             ->visibility('private')
                             ->directory(fn (): string => TenantStorage::path('resumes'))
-                            ->acceptedFileTypes(['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
+                            ->helperText('PDF, Word or a JPEG/PNG photo of the resume, up to 5 MB.')
+                            ->acceptedFileTypes(CandidateForm::RESUME_TYPES)
                             ->maxSize(5120),
                     ]),
                 Section::make('Candidate already in our system')

@@ -85,7 +85,6 @@ class RecruitmentStageForm
                         Toggle::make('is_interview_stage')->label('Interview associated'),
                         Toggle::make('is_offer_stage')->label('Offer associated'),
                         Toggle::make('is_joining_stage')->label('Joining associated'),
-                        Toggle::make('is_skippable')->label('Can be skipped')->default(true),
                         Toggle::make('is_terminal')->label('Terminal (no further moves)'),
                         Toggle::make('allows_rejection')->label('Rejection allowed here')->default(true),
                         Toggle::make('allows_dropout')->label('Dropout allowed here')->default(true),
@@ -96,7 +95,7 @@ class RecruitmentStageForm
                             ->columnSpanFull(),
                     ]),
                 Section::make('Allowed transitions')
-                    ->description('Leave empty for the default rule: any later stage, without skipping a stage that cannot be skipped.')
+                    ->description('Leave empty for the default rule: candidates move to the next stage only, one at a time. List stages here only when this stage must lead somewhere else.')
                     ->schema([
                         Repeater::make('transitions')
                             ->hiddenLabel()

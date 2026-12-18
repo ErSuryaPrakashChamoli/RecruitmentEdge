@@ -5,11 +5,13 @@ namespace App\Filament\Resources\RecruitmentRequisitions\Schemas;
 use App\Enums\EmploymentType;
 use App\Enums\Priority;
 use App\Filament\Support\ActiveMasterDataOptions;
+use App\Filament\Support\ProfileOptionSelect;
 use App\Models\Employee;
 use App\Models\RecruitmentPipelineTemplate;
 use App\Services\Metrics\MetricPeriod;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
@@ -20,9 +22,10 @@ class RecruitmentRequisitionForm
     public static function configure(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 Section::make('Position')
-                    ->columns(2)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
                         TextInput::make('code')
                             ->label('Requisition Code')
@@ -41,6 +44,7 @@ class RecruitmentRequisitionForm
                             ->preload(),
                         Select::make('location_id')
                             ->relationship('location', 'name', ActiveMasterDataOptions::scope('location_id'))
+                            ->required()
                             ->searchable()
                             ->preload(),
                         TextInput::make('openings')
@@ -57,32 +61,45 @@ class RecruitmentRequisitionForm
                             ->required(),
                     ]),
                 Section::make('Requirements')
-                    ->columns(2)
+                    ->description('Who you are looking for. Candidates are matched and scored against these.')
+                    ->icon('heroicon-o-clipboard-document-check')
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
-                        TextInput::make('qualification')
-                            ->maxLength(255),
+                        ProfileOptionSelect::qualification()
+                            ->label('Minimum qualification')
+                            ->required(),
                         TextInput::make('shift')
+                            ->placeholder('e.g. General, Night, Rotational')
                             ->maxLength(255),
                         TextInput::make('experience_min')
-                            ->label('Min Experience (years)')
-                            ->numeric(),
+                            ->label('Min experience (years)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->required(),
                         TextInput::make('experience_max')
-                            ->label('Max Experience (years)')
-                            ->numeric(),
+                            ->label('Max experience (years)')
+                            ->numeric()
+                            ->required()
+                            ->gte('experience_min'),
                         TextInput::make('salary_min')
-                            ->label('Min Salary')
-                            ->numeric(),
+                            ->label('Budget from (₹ per year)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->required(),
                         TextInput::make('salary_max')
-                            ->label('Max Salary')
-                            ->numeric(),
-                        TextInput::make('skills')
-                            ->label('Skills (comma separated)')
-                            ->dehydrateStateUsing(fn (?string $state): array => collect(explode(',', (string) $state))->map(trim(...))->filter()->all())
-                            ->formatStateUsing(fn (?array $state): string => implode(', ', $state ?? []))
+                            ->label('Budget up to (₹ per year)')
+                            ->numeric()
+                            ->required()
+                            ->gte('salary_min'),
+                        TagsInput::make('skills')
+                            ->label('Key skills')
+                            ->placeholder('Type a skill and press Enter or comma')
+                            ->splitKeys([','])
+                            ->required()
                             ->columnSpanFull(),
                     ]),
                 Section::make('Ownership')
-                    ->columns(2)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
                         Select::make('reporting_manager_id')
                             ->label('Reporting Manager')
@@ -94,6 +111,7 @@ class RecruitmentRequisitionForm
                             ->label('Hiring Manager')
                             ->relationship('hiringManager', 'first_name')
                             ->getOptionLabelFromRecordUsing(fn (Employee $record) => $record->fullName())
+                            ->required()
                             ->searchable()
                             ->preload(),
                         Select::make('assistant_manager_id')
@@ -123,11 +141,14 @@ class RecruitmentRequisitionForm
                             ->preload(),
                     ]),
                 Section::make('Timeline')
-                    ->columns(3)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
-                        DatePicker::make('target_joining_date'),
+                        DatePicker::make('target_joining_date')
+                            ->required()
+                            ->afterOrEqual('opening_date'),
                         DatePicker::make('opening_date')
-                            ->default(fn (): string => MetricPeriod::now()->toDateString()),
+                            ->default(fn (): string => MetricPeriod::now()->toDateString())
+                            ->required(),
                         DatePicker::make('closing_date'),
                     ]),
                 Section::make('Hiring Pipeline')

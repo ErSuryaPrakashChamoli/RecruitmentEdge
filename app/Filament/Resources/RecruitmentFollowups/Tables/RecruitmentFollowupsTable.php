@@ -73,7 +73,7 @@ class RecruitmentFollowupsTable
             ]);
     }
 
-    private static function completeAction(): Action
+    public static function completeAction(): Action
     {
         return Action::make('complete')
             ->label('Mark Completed')
@@ -89,7 +89,7 @@ class RecruitmentFollowupsTable
             });
     }
 
-    private static function markMissedAction(): Action
+    public static function markMissedAction(): Action
     {
         return Action::make('markMissed')
             ->label('Mark Missed')
@@ -103,7 +103,7 @@ class RecruitmentFollowupsTable
             });
     }
 
-    private static function cancelAction(): Action
+    public static function cancelAction(): Action
     {
         return Action::make('cancelFollowup')
             ->label('Cancel')

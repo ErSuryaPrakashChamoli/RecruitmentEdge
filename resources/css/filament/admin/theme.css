@@ -24,288 +24,1444 @@
 }
 
 /*
- * Ambient corporate background (Section 1, boosted): a light neutral base with visible radial
- * primary-color washes pinned to the corners, applied once at the shell level so every page
- * inherits it. Driven by var(--primary-*) (not a hardcoded hex) so it re-tints automatically with
- * whichever of the 3 theme presets below is active — no per-theme duplicate block needed for the
- * base wash; only the two alternate presets override it further down for a distinct hue.
- * Plain CSS, not Tailwind utilities, so it isn't subject to @source content-scanning.
+ * Design tokens for the shell. The default is Navy & Teal, the same palette as HumIQ: a navy rail, a light canvas,
+ * teal for anything that can be acted on and one mint accent for "you are here". Colour is spent on state and action,
+ * never on empty bands, so the records get the space. The other themes keep their own hue by deriving the rail from
+ * --primary-*; Graphite sets a neutral rail further down.
  */
+:root {
+    --re-rail-from: #002442;
+    --re-rail-to: #001326;
+    --re-rail-text: #c8d6e3;
+    --re-rail-muted: #8ea6bb;
+    --re-rail-line: rgb(255 255 255 / 9%);
+    --re-rail-hover: rgb(255 255 255 / 7%);
+    --re-rail-active: rgb(64 217 193 / 14%);
+    --re-accent: #40d9c1;
+
+    --re-canvas: #f4f6f9;
+    --re-surface: #fff;
+    --re-surface-muted: #f8fafc;
+    --re-line: rgb(2 22 43 / 9%);
+    --re-line-strong: rgb(2 22 43 / 16%);
+    --re-ink: #0b2239;
+    --re-ink-muted: #52667a;
+    --re-radius: 0.75rem;
+    --re-shadow: 0 1px 2px rgb(2 22 43 / 5%), 0 4px 16px -10px rgb(2 22 43 / 16%);
+    --re-shadow-raised: 0 2px 4px rgb(2 22 43 / 5%), 0 14px 28px -16px rgb(2 22 43 / 28%);
+}
+
+:root[data-app-theme]:not([data-app-theme="navy_teal"]) {
+    --re-rail-from: var(--primary-900);
+    --re-rail-to: #05070d;
+    --re-rail-text: rgb(255 255 255 / 84%);
+    --re-rail-muted: rgb(255 255 255 / 62%);
+    --re-rail-active: color-mix(in oklab, var(--primary-400) 26%, transparent);
+    --re-accent: var(--primary-300);
+}
+
+/* Filament toggles dark mode with a plain .dark class on <html>. */
+.dark {
+    --re-canvas: #07131f;
+    --re-surface: #0d1c2b;
+    --re-surface-muted: #112336;
+    --re-line: rgb(255 255 255 / 9%);
+    --re-line-strong: rgb(255 255 255 / 17%);
+    --re-ink: #f1f6fa;
+    --re-ink-muted: #9db1c4;
+    --re-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+    --re-shadow-raised: 0 14px 28px -16px rgb(0 0 0 / 70%);
+}
+
 .fi-body {
-    background-color: #f8fafc;
-    background-image:
-        radial-gradient(ellipse 1000px 650px at 0% 0%, color-mix(in oklab, var(--primary-500) 16%, transparent), transparent 60%),
-        radial-gradient(ellipse 1000px 650px at 100% 0%, color-mix(in oklab, var(--primary-400) 12%, transparent), transparent 60%),
-        radial-gradient(ellipse 1200px 750px at 50% 100%, color-mix(in oklab, var(--primary-500) 10%, transparent), transparent 60%);
-    background-attachment: fixed;
+    --topbar-height: 3.5rem;
+
+    background-color: var(--re-canvas);
+    color: var(--re-ink);
 }
 
-/* Filament toggles dark mode via a plain .dark class on <html> (see dark-mode.js), not
-   data-theme — matched here rather than the data-theme convention used by standalone artifacts. */
-.dark .fi-body {
-    background-color: var(--color-gray-950);
-    background-image:
-        radial-gradient(ellipse 1000px 650px at 0% 0%, color-mix(in oklab, var(--primary-500) 18%, transparent), transparent 60%),
-        radial-gradient(ellipse 1000px 650px at 100% 0%, color-mix(in oklab, var(--primary-400) 14%, transparent), transparent 60%);
-}
-
-/*
- * Scrollbar: Filament never gives .fi-main its own scroll container (see layout.css — .fi-body is
- * just min-h-dvh, so the *document* scrolls, one native scrollbar for the whole page). Left at
- * browser defaults, that scrollbar renders as a stark system-gray track/thumb running the full
- * page height — including alongside the new dark sidebar/topbar and colorful header — which reads
- * as an unstyled, out-of-place strip against the redesigned surfaces. Matched to the light content
- * background instead (`scrollbar-color` covers Firefox; `::-webkit-scrollbar-*` covers Chromium/
- * Safari) so it recedes into the page rather than standing out as a raw OS element.
- */
+/* Scrollbars recede into the surface they sit on. */
 html {
-    scrollbar-color: var(--color-gray-300) #f8fafc;
+    scrollbar-color: var(--color-gray-300) transparent;
     scrollbar-width: thin;
 }
 
-.dark html {
-    scrollbar-color: var(--color-gray-700) var(--color-gray-950);
+html.dark {
+    scrollbar-color: var(--color-gray-700) transparent;
 }
 
-::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-}
-
-::-webkit-scrollbar-track {
-    background: #f8fafc;
-}
-
-.dark ::-webkit-scrollbar-track {
-    background: var(--color-gray-950);
-}
-
-::-webkit-scrollbar-thumb {
-    background-color: var(--color-gray-300);
-    border-radius: 9999px;
-    border: 2px solid #f8fafc;
-}
-
-.dark ::-webkit-scrollbar-thumb {
-    background-color: var(--color-gray-700);
-    border: 2px solid var(--color-gray-950);
-}
-
-::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-gray-400);
-}
-
-/*
- * .fi-sidebar-nav scrolls independently from the page (Filament gives it its own `overflow: hidden
- * auto` + `scrollbar-gutter: stable` — see layout — so it has its own scrollbar, separate from the
- * document one styled above). Left matched to the *document*'s light track, that scrollbar rendered
- * as a bright light-colored strip running the sidebar's full height against the new dark sidebar —
- * exactly the "scrollbar looks like it's covering the page" complaint. Scoped here to a translucent
- * white track/thumb that recedes into the dark sidebar instead.
- */
 .fi-sidebar-nav {
-    scrollbar-color: rgb(255 255 255 / 25%) transparent;
+    scrollbar-color: rgb(255 255 255 / 20%) transparent;
 }
 
-.fi-sidebar-nav::-webkit-scrollbar-track {
+/*
+ * Navigation rail. Always dark, in light and dark mode. Filament sets `color` on the label and the icon themselves, not
+ * on the link around them, so every rule targets those leaves.
+ */
+.fi-body .fi-sidebar {
+    background: linear-gradient(180deg, var(--re-rail-from) 0%, var(--re-rail-to) 100%);
+    border-inline-end: 0;
+}
+
+.fi-body-has-topbar .fi-sidebar-header {
     background: transparent;
+    box-shadow: inset 0 -1px 0 var(--re-rail-line);
 }
 
-.fi-sidebar-nav::-webkit-scrollbar-thumb {
-    background-color: rgb(255 255 255 / 25%);
-    border-color: transparent;
+.fi-sidebar-header .fi-icon-btn,
+.fi-sidebar-header .fi-logo {
+    color: #fff;
 }
 
-.fi-sidebar-nav::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(255 255 255 / 40%);
+.fi-sidebar-nav {
+    gap: 1rem;
+    padding: 0.875rem 1rem 1.5rem;
 }
 
-/*
- * Sidebar: a solid primary-color gradient (not the previous white-with-a-2px-border treatment) —
- * the single biggest, always-on-screen surface, so this is what makes a theme switch actually read
- * as "a different, colorful theme" rather than a barely-visible accent change. Intentionally always
- * dark regardless of the panel's own light/dark mode toggle (a deliberate, common enterprise-SaaS
- * pattern: a permanently dark nav rail against a light or dark content area) — every text/icon
- * color below is force-set to a light value for that reason, not left to inherit gray-950/white
- * defaults which would be unreadable here.
- */
-.fi-sidebar {
-    background: linear-gradient(165deg, var(--primary-900) 0%, #05070d 100%);
-    border-inline-end: none;
-    box-shadow: 4px 0 24px -8px rgb(0 0 0 / 25%);
+.fi-sidebar-nav-groups {
+    gap: 0.875rem;
 }
 
-.fi-sidebar-header {
-    border-color: rgb(255 255 255 / 12%);
+.fi-sidebar-group,
+.fi-sidebar-group-items {
+    row-gap: 0.125rem;
 }
 
-.fi-sidebar-header-ctn,
-.fi-sidebar-close-sidebar-btn,
-.fi-sidebar-open-collapse-sidebar-btn,
-.fi-sidebar-close-collapse-sidebar-btn {
-    color: rgb(255 255 255 / 85%);
+.fi-sidebar-group-btn {
+    padding: 0.25rem 0.5rem;
 }
 
-.fi-sidebar-header * {
-    color: #fff !important;
+.fi-sidebar-group-label {
+    color: var(--re-rail-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.045em;
+    line-height: 1.125rem;
 }
 
-.fi-sidebar-group-label,
-.fi-sidebar-group-collapse-btn {
-    color: rgb(255 255 255 / 55%);
+.fi-sidebar-group.fi-active > .fi-sidebar-group-btn .fi-sidebar-group-label {
+    color: var(--re-accent);
 }
 
-/*
- * Filament sets an explicit `color` directly on .fi-sidebar-item-label and the item's .fi-icon
- * (gray-700/gray-400, tuned for a white sidebar) rather than letting them inherit from
- * .fi-sidebar-item-btn — an explicit color on a descendant always wins over an ancestor's color,
- * inheritance never even enters into it, so overriding only the parent .fi-sidebar-item-btn (as an
- * earlier pass here did) left every label/icon exactly as unreadable as Filament's default gray on
- * this dark background. Every rule below targets the actual label/icon elements directly.
- */
+.fi-sidebar-group-btn .fi-icon,
+.fi-sidebar-group-collapse-btn,
+.fi-sidebar-group-dropdown-trigger-btn .fi-icon {
+    color: var(--re-rail-muted) !important;
+}
+
 .fi-sidebar-item-btn {
-    color: rgb(255 255 255 / 92%);
+    gap: 0.625rem;
+    border-radius: 0.5rem;
+    padding: 0.4375rem 0.625rem;
 }
 
-/*
- * Bolder, larger, higher-contrast than Filament's default font-weight-medium/text-sm/78%-opacity —
- * the earlier pass made the label merely readable against the dark sidebar; this makes it stand out
- * clearly rather than just being legible.
- */
-.fi-sidebar-item-label {
-    color: rgb(255 255 255 / 92%) !important;
-    font-size: 0.9375rem !important;
-    font-weight: 700 !important;
+.fi-sidebar-item-btn > .fi-sidebar-item-label {
+    color: var(--re-rail-text);
+    font-size: 0.8438rem;
+    font-weight: 500;
 }
 
 .fi-sidebar-item-btn > .fi-icon {
-    color: rgb(255 255 255 / 92%) !important;
+    width: 1.1875rem;
+    height: 1.1875rem;
+    color: var(--re-rail-muted);
 }
 
-.fi-sidebar-item-btn:hover,
-.fi-sidebar-item-btn:hover .fi-sidebar-item-label,
+.fi-sidebar-item.fi-sidebar-item-has-url > .fi-sidebar-item-btn:is(:hover, :focus-visible),
+.fi-sidebar-group-dropdown-trigger-btn:is(:hover, :focus-visible) {
+    background-color: var(--re-rail-hover);
+}
+
+.fi-sidebar-item-btn:focus-visible,
+.fi-sidebar-group-dropdown-trigger-btn:focus-visible {
+    box-shadow: 0 0 0 2px var(--re-accent);
+}
+
+.fi-sidebar-item-btn:hover > .fi-sidebar-item-label,
 .fi-sidebar-item-btn:hover > .fi-icon {
-    color: #fff !important;
-}
-
-.fi-sidebar-item-btn:hover {
-    background-color: rgb(255 255 255 / 8%);
-}
-
-/*
- * Active nav item: a solid, saturated accent-color pill (not a translucent white overlay + thin
- * border) — matching the reference pattern the user supplied, where the active item is a bold
- * filled rounded-rect in the brand accent color, not a subtle highlight.
- */
-.fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
-    background-color: var(--primary-500);
     color: #fff;
-    box-shadow: 0 4px 12px -4px color-mix(in oklab, var(--primary-500) 60%, transparent);
 }
 
-.fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-sidebar-item-label,
-.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-icon {
-    color: #fff !important;
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn,
+.fi-sidebar-item.fi-active.fi-sidebar-item-has-url > .fi-sidebar-item-btn:hover {
+    background-color: var(--re-rail-active);
+    box-shadow: inset 3px 0 0 var(--re-accent);
 }
 
-.fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-sidebar-item-grouped-border-part {
-    background-color: #fff !important;
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label,
+.fi-sidebar-item-has-active-child-items > .fi-sidebar-item-btn > .fi-sidebar-item-label {
+    color: #fff;
+    font-weight: 600;
 }
 
-.fi-sidebar-item-has-active-child-items > .fi-sidebar-item-btn,
-.fi-sidebar-item-has-active-child-items > .fi-sidebar-item-btn .fi-sidebar-item-label,
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-icon,
 .fi-sidebar-item-has-active-child-items > .fi-sidebar-item-btn > .fi-icon {
-    color: #fff !important;
+    color: var(--re-accent);
 }
 
-.fi-sidebar-item-badge-ctn {
-    color: rgb(255 255 255 / 90%) !important;
+.fi-sidebar .fi-tenant-menu {
+    margin: 0.75rem 0.75rem 0;
 }
 
-.fi-sidebar-footer {
-    border-color: rgb(255 255 255 / 12%);
+.fi-sidebar .fi-tenant-menu-trigger {
+    border: 1px solid var(--re-rail-line);
+    background-color: rgb(255 255 255 / 5%);
+    padding: 0.4375rem 0.625rem;
 }
 
-.fi-sidebar-database-notifications-btn {
-    color: rgb(255 255 255 / 78%);
-}
-
-.fi-sidebar-database-notifications-btn:hover {
-    background-color: rgb(255 255 255 / 8%);
-    color: #fff;
-}
-
-/*
- * Table pagination: the active page number as a solid accent-color pill rather than a plain
- * light-gray highlight inside the bordered button row — same "bold solid fill for the active
- * state" pattern as the sidebar above, applied to the other place a page shows an active/current
- * selection.
- */
-.fi-pagination-item.fi-active .fi-pagination-item-btn {
-    background-color: var(--primary-500) !important;
-    border-radius: 9999px;
-}
-
-.fi-pagination-item.fi-active .fi-pagination-item-label {
-    color: #fff !important;
-}
-
-/*
- * Topbar: the actual top navigation strip (search/notifications/user menu/theme picker) — a
- * different element from .fi-header below (that's the per-page heading band). Matched to the same
- * dark chrome as the sidebar for one continuous dark nav frame around the light content area.
- * .fi-icon-btn's icon inherits via `stroke="currentColor"` with no explicit child color (unlike the
- * sidebar's label/icon, see the comment above), so overriding the button itself is sufficient here.
- */
-.fi-topbar {
-    background: linear-gradient(90deg, var(--primary-900) 0%, #05070d 100%);
-    box-shadow: 0 1px 0 rgb(255 255 255 / 8%);
-}
-
-.fi-topbar .fi-icon-btn {
-    color: rgb(255 255 255 / 75%);
-}
-
-.fi-topbar .fi-icon-btn:hover {
-    color: #fff;
+.fi-sidebar .fi-tenant-menu-trigger:is(:hover, :focus-visible) {
     background-color: rgb(255 255 255 / 10%);
 }
 
+.fi-sidebar .fi-tenant-menu-trigger .fi-tenant-menu-trigger-tenant-name {
+    color: #fff;
+}
+
+.fi-sidebar .fi-tenant-menu-trigger :is(.fi-icon, .fi-tenant-menu-trigger-current-tenant-label) {
+    color: var(--re-rail-muted);
+}
+
+.fi-sidebar-footer {
+    border-color: var(--re-rail-line);
+}
+
 /*
- * Page header: every page's heading/subheading/actions row gets a bold gradient band instead of
- * plain white — the second-biggest always-visible surface, reinforcing the same theme color across
- * every module (Dashboard, Pipeline, Candidate 360, every resource list/view), not just the
- * sidebar. Header actions keep their own opaque button backgrounds (Filament renders them as
- * solid/bordered buttons, never bare text), so they stay legible over the gradient unchanged.
+ * Top bar: one slim light strip. Its start continues the rail (brand on navy); the rest holds the hiring journey, search
+ * and the person's own menu, so none of it takes a row from the page.
  */
+.fi-topbar {
+    background-color: color-mix(in oklab, var(--re-surface) 92%, transparent);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 1px 0 var(--re-line);
+    padding-inline: 1rem 1.25rem;
+}
+
+@media (min-width: 64rem) {
+    .fi-topbar {
+        padding-inline-start: 0;
+    }
+
+    .fi-topbar-start {
+        align-self: stretch;
+        width: var(--sidebar-width);
+        margin-inline-end: 1rem;
+        padding-inline: 0.75rem;
+        background-color: var(--re-rail-from);
+    }
+
+    .fi-topbar-start .fi-logo {
+        margin-inline-start: 0.375rem;
+        color: #fff;
+    }
+
+    .fi-topbar-start .fi-icon-btn {
+        color: var(--re-rail-muted);
+    }
+
+    .fi-topbar-start .fi-icon-btn:hover {
+        background-color: var(--re-rail-hover);
+        color: #fff;
+    }
+}
+
+.fi-topbar-end {
+    flex: 1;
+    justify-content: flex-end;
+    min-width: 0;
+    column-gap: 0.625rem;
+}
+
+.fi-topbar .fi-global-search-field .fi-input-wrp {
+    border-radius: 9999px;
+    background-color: var(--re-surface-muted);
+    box-shadow: inset 0 0 0 1px var(--re-line);
+}
+
+.fi-topbar .fi-global-search-field .fi-input-wrp:focus-within {
+    background-color: var(--re-surface);
+    box-shadow: inset 0 0 0 2px var(--primary-500);
+}
+
+/*
+ * Page header: the title, one line on what the page is for and the actions, on the canvas itself. No band, no card: the
+ * first row of data starts as high on the screen as it can.
+ */
+.fi-main {
+    padding-inline: 1rem;
+}
+
+@media (min-width: 64rem) {
+    .fi-main {
+        padding-inline: 1.5rem;
+    }
+}
+
+.fi-page-header-main-ctn {
+    row-gap: 0.875rem;
+    padding-block: 0.875rem 1.5rem;
+}
+
+.fi-page-content {
+    row-gap: 1rem;
+}
+
 .fi-header {
-    background: linear-gradient(135deg, var(--primary-600) 0%, var(--primary-800) 100%);
-    border-radius: 0.75rem;
-    padding: 1.5rem 1.75rem;
-    margin-bottom: 0.5rem;
-    box-shadow: 0 12px 30px -14px color-mix(in oklab, var(--primary-900) 60%, transparent);
+    gap: 0.5rem 1rem;
+}
+
+.fi-header .fi-breadcrumbs {
+    margin-bottom: 0.125rem;
+}
+
+.fi-header .fi-breadcrumbs :is(a, span, li) {
+    font-size: 0.75rem;
+    line-height: 1rem;
+}
+
+/* On a list the breadcrumb only repeats the title. */
+.fi-resource-list-records-page .fi-header .fi-breadcrumbs {
+    display: none;
 }
 
 .fi-header-heading {
-    color: #fff;
+    color: var(--re-ink);
+    font-size: 1.3125rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.75rem;
 }
 
 .fi-header-subheading {
-    color: rgb(255 255 255 / 82%);
+    max-width: 60rem;
+    margin-top: 0.0625rem;
+    color: var(--re-ink-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
 }
 
-.fi-header .fi-breadcrumbs,
-.fi-header .fi-breadcrumbs a,
-.fi-header .fi-breadcrumbs span {
-    color: rgb(255 255 255 / 70%);
+.fi-header-actions-ctn {
+    flex-wrap: wrap;
+    align-self: center;
+    gap: 0.5rem;
 }
 
-.fi-header .fi-breadcrumbs a:hover {
+/* Surfaces: one card style for sections, tables, stats and widgets. */
+.fi-section:not(.fi-section-not-contained):not(.fi-aside),
+.fi-section.fi-aside:not(.fi-section-not-contained) > .fi-section-content-ctn,
+.fi-ta-ctn,
+.fi-wi-stats-overview-stat,
+.fi-empty-state:not(.fi-empty-state-not-contained) {
+    border-radius: var(--re-radius);
+    background-color: var(--re-surface);
+    box-shadow: 0 0 0 1px var(--re-line), var(--re-shadow);
+}
+
+/* A short form without sections sits on the same card, so its fields never float on the page background. */
+.fi-page:not(.fi-simple-page) .fi-sc-form > .fi-sc > * > .fi-sc-component > .fi-sc:has(> * > .fi-sc-component > .fi-fo-field) {
+    border-radius: var(--re-radius);
+    padding: 1.25rem;
+    background-color: var(--re-surface);
+    box-shadow: 0 0 0 1px var(--re-line), var(--re-shadow);
+}
+
+.fi-section:not(.fi-section-not-contained):not(.fi-aside).fi-secondary {
+    background-color: var(--re-surface-muted);
+}
+
+.fi-section:not(.fi-section-not-contained):not(.fi-aside):not(.fi-compact) > .fi-section-header {
+    padding: 0.8125rem 1.25rem;
+}
+
+.fi-section:not(.fi-section-not-contained):not(.fi-compact):not(.fi-divided) > .fi-section-content-ctn > .fi-section-content {
+    padding: 1.125rem 1.25rem 1.25rem;
+}
+
+.fi-section-header-heading {
+    color: var(--re-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.fi-section-header-description {
+    color: var(--re-ink-muted);
+    font-size: 0.8125rem;
+}
+
+.fi-section > .fi-section-header > .fi-icon:not(.fi-color) {
+    color: var(--primary-500);
+}
+
+/* Tables: compact rows, a quiet header and the toolbar on one line. */
+.fi-ta-ctn .fi-ta-header {
+    padding: 0.75rem 1.25rem;
+}
+
+.fi-ta-ctn .fi-ta-header-toolbar {
+    gap: 0.5rem 0.75rem;
+    padding: 0.5rem 1rem;
+}
+
+.fi-ta-ctn .fi-ta-header-toolbar > * {
+    column-gap: 0.5rem;
+}
+
+.fi-ta-ctn .fi-pagination {
+    padding: 0.5rem 1rem;
+}
+
+.fi-ta-table > thead {
+    background-color: var(--re-surface-muted);
+}
+
+.fi-ta-table .fi-ta-header-cell {
+    padding-block: 0.5625rem;
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+.fi-ta-table .fi-ta-header-cell.fi-ta-header-cell-sorted {
+    color: var(--re-ink);
+}
+
+.fi-ta-table .fi-ta-text:not(.fi-inline) {
+    padding-block: 0.625rem;
+}
+
+.fi-ta-table .fi-ta-cell:has(.fi-ta-record-checkbox),
+.fi-ta-table .fi-ta-cell .fi-ta-icon:not(.fi-inline) {
+    padding-block: 0.625rem;
+}
+
+.fi-ta-table .fi-ta-text-item {
+    font-size: 0.8438rem;
+    line-height: 1.375rem;
+}
+
+.fi-pagination-item.fi-active .fi-pagination-item-btn {
+    border-radius: 0.5rem;
+    background-color: var(--primary-600);
+}
+
+.fi-pagination-item.fi-active .fi-pagination-item-label {
     color: #fff;
 }
 
+/* Tabs: aligned with the content they switch; the chosen one is filled, not just tinted. */
+.fi-tabs:not(.fi-contained) {
+    margin-inline: 0;
+    border-radius: var(--re-radius);
+    background-color: var(--re-surface);
+    box-shadow: 0 0 0 1px var(--re-line);
+    padding: 0.25rem;
+}
+
+.fi-tabs-item {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.8125rem;
+}
+
+.fi-tabs-item.fi-active {
+    background-color: color-mix(in oklab, var(--primary-500) 13%, transparent);
+}
+
+.fi-tabs-item.fi-active .fi-tabs-item-label {
+    font-weight: 600;
+}
+
+/* Fields: a clear edge, a visible focus and calm helper text, so a long form can be scanned. */
+.fi-input-wrp:not(.fi-sc-fused-group *) {
+    border-radius: 0.5625rem;
+    box-shadow: inset 0 0 0 1px var(--re-line-strong);
+    transition: box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.fi-input-wrp:not(.fi-disabled):not(.fi-invalid):not(.fi-sc-fused-group *):hover {
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary-500) 55%, transparent);
+}
+
+.fi-input-wrp:not(.fi-disabled):not(.fi-invalid):not(.fi-sc-fused-group *):focus-within {
+    box-shadow: inset 0 0 0 1.5px var(--primary-500), 0 0 0 3px color-mix(in oklab, var(--primary-500) 16%, transparent);
+}
+
+.fi-input-wrp.fi-disabled {
+    background-color: var(--re-surface-muted);
+}
+
+/* An uploaded file is one quiet row that opens in a new window when clicked; its picture is never shown here. */
+.fi-fo-file-upload:not(.fi-fo-file-upload-avatar) {
+    & .filepond--item:not([data-filepond-item-state*='invalid'], [data-filepond-item-state*='error']) {
+        cursor: pointer;
+
+        & .filepond--item-panel {
+            background-color: color-mix(in oklab, var(--primary-500) 12%, var(--re-surface));
+        }
+
+        & .filepond--file {
+            color: var(--re-ink);
+        }
+
+        & .filepond--open-icon {
+            background-color: var(--primary-600);
+        }
+
+        & .filepond--file-info-sub::after {
+            content: ' · Uploaded · Click to open';
+        }
+
+        &[data-filepond-item-state='processing-complete'] .filepond--file-info-sub::after {
+            content: ' · Click to open';
+        }
+
+        &:hover .filepond--file-info-main {
+            text-decoration: underline;
+            text-underline-offset: 0.2em;
+        }
+    }
+
+    /* "Tap to undo" describes a button that already shows a cross. */
+    & .filepond--file-status-sub {
+        display: none;
+    }
+}
+
+/* Two inputs that form one value (years and months, amount and basis) keep one shared edge. */
+.fi-sc-fused-group > .fi-sc {
+    border-radius: 0.5625rem;
+    box-shadow: 0 0 0 1px var(--re-line-strong);
+}
+
+.fi-sc-fused-group > .fi-sc:focus-within {
+    box-shadow: 0 0 0 1.5px var(--primary-500), 0 0 0 4px color-mix(in oklab, var(--primary-500) 16%, transparent);
+}
+
+.fi-fo-field {
+    row-gap: 0.375rem;
+}
+
+.fi-fo-field .fi-fo-field-label-content {
+    color: var(--re-ink);
+    font-size: 0.8125rem;
+    font-weight: 550;
+}
+
+/* Buttons. */
+.fi-btn {
+    border-radius: 0.5625rem;
+    font-weight: 600;
+}
+
+.fi-btn.fi-size-md {
+    padding: 0.4375rem 0.8125rem;
+    font-size: 0.8438rem;
+}
+
+.fi-btn.fi-color-primary:not(.fi-outlined):not(label):not([aria-pressed]) {
+    box-shadow: 0 1px 2px rgb(2 22 43 / 18%), inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
+.fi-btn:not(.fi-outlined):not(.fi-color) {
+    box-shadow: inset 0 0 0 1px var(--re-line-strong);
+}
+
+.fi-badge {
+    border-radius: 9999px;
+    padding-inline: 0.5625rem;
+    font-weight: 550;
+}
+
+/* Numbers. */
+.fi-wi-stats-overview-stat {
+    padding: 0.9375rem 1.125rem;
+}
+
+.fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-content {
+    row-gap: 0.25rem;
+}
+
+.fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-label {
+    color: var(--re-ink-muted);
+    font-size: 0.8125rem;
+}
+
+.fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-value {
+    color: var(--re-ink);
+    font-size: 1.625rem;
+    line-height: 2.125rem;
+}
+
+.fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-description {
+    font-size: 0.75rem;
+}
+
+a.fi-wi-stats-overview-stat {
+    transition: box-shadow 140ms ease, transform 140ms ease;
+}
+
+a.fi-wi-stats-overview-stat:hover {
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--primary-500) 45%, transparent), var(--re-shadow-raised);
+    transform: translateY(-1px);
+}
+
+/* Dialogs and menus float above the page. */
+.fi-modal:not(.fi-modal-slide-over):not(.fi-width-screen) > .fi-modal-window-ctn > .fi-modal-window {
+    border-radius: 1rem;
+}
+
+.fi-modal > .fi-modal-window-ctn > .fi-modal-window,
+.fi-dropdown-panel {
+    background-color: var(--re-surface);
+}
+
+.fi-modal > .fi-modal-close-overlay {
+    background-color: rgb(0 19 38 / 55%);
+    backdrop-filter: blur(2px);
+}
+
+.fi-dropdown-panel {
+    border-radius: var(--re-radius);
+    box-shadow: 0 0 0 1px var(--re-line), var(--re-shadow-raised);
+}
+
+.fi-empty-state .fi-empty-state-icon-bg {
+    background-color: color-mix(in oklab, var(--primary-500) 12%, transparent);
+}
+
+.fi-empty-state .fi-empty-state-icon-bg .fi-icon {
+    color: var(--primary-600);
+}
+
+.dark .fi-empty-state .fi-empty-state-icon-bg .fi-icon {
+    color: var(--primary-400);
+}
+
+/* Sign-in, password reset and MFA: the card on the brand's navy. */
+.fi-simple-layout {
+    background:
+        radial-gradient(60rem 36rem at 85% -10%, color-mix(in oklab, var(--re-accent) 20%, transparent), transparent 65%),
+        radial-gradient(48rem 32rem at 5% 110%, color-mix(in oklab, var(--primary-500) 34%, transparent), transparent 65%),
+        linear-gradient(160deg, var(--re-rail-from), var(--re-rail-to));
+}
+
+.fi-simple-main {
+    border-radius: 1.125rem;
+    background-color: var(--re-surface);
+    box-shadow: 0 30px 70px -30px rgb(0 0 0 / 65%);
+    padding-block: 2.5rem;
+}
+
+.fi-simple-layout-header .fi-icon-btn {
+    color: rgb(255 255 255 / 80%);
+}
+
+/* Brand lockup: the name takes the colour of the surface it sits on. */
+.re-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5625rem;
+    white-space: nowrap;
+}
+
+.re-logo-mark {
+    flex: none;
+    width: 1.875rem;
+    height: 1.875rem;
+}
+
+.re-logo-name {
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.125rem;
+}
+
+.re-logo-tag {
+    display: block;
+    font-size: 0.625rem;
+    font-weight: 550;
+    letter-spacing: 0.02em;
+    line-height: 0.8125rem;
+    opacity: 0.7;
+}
+
 /*
- * Theme engine — 8 brand presets (App\Enums\AppTheme is the source of truth for the key/label/
+ * The hiring journey in the top bar: where this page sits between "position requested" and "handed over to HR". It uses
+ * free space in the bar; below 80rem the menu already says the same.
+ */
+.re-journey {
+    display: none;
+}
+
+@media (min-width: 80rem) {
+    .re-journey {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        margin-inline-end: auto;
+    }
+}
+
+.re-journey-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    padding: 0.25rem 0.625rem 0.25rem 0.25rem;
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.125rem;
+    white-space: nowrap;
+}
+
+.re-journey-step:hover {
+    background-color: var(--re-surface-muted);
+    color: var(--re-ink);
+}
+
+.re-journey-step:focus-visible {
+    outline: 2px solid var(--primary-500);
+    outline-offset: 1px;
+}
+
+.re-journey-number {
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--re-ink) 8%, transparent);
+    font-size: 0.6875rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.re-journey-link {
+    flex: none;
+    width: 0.75rem;
+    height: 1px;
+    background-color: var(--re-line-strong);
+}
+
+.re-journey-step[aria-current] {
+    background-color: color-mix(in oklab, var(--primary-500) 13%, transparent);
+    color: var(--primary-700);
+    font-weight: 650;
+}
+
+.re-journey-step[aria-current] .re-journey-number {
+    background-color: var(--primary-600);
+    color: #fff;
+}
+
+.dark .re-journey-step[aria-current] {
+    color: var(--primary-300);
+}
+
+/* The candidate's stages inside "Move to next stage": passed, here, next, later. */
+.re-stepper-track {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.re-stepper-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    box-shadow: inset 0 0 0 1px var(--re-line);
+    padding: 0.1875rem 0.625rem 0.1875rem 0.1875rem;
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+}
+
+.re-stepper-dot {
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--re-ink) 8%, transparent);
+    font-size: 0.6875rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.re-stepper-dot svg {
+    width: 0.8125rem;
+    height: 0.8125rem;
+}
+
+.re-stepper-step-done .re-stepper-dot {
+    background-color: color-mix(in oklab, var(--primary-500) 18%, transparent);
+    color: var(--primary-700);
+}
+
+.dark .re-stepper-step-done .re-stepper-dot {
+    color: var(--primary-300);
+}
+
+.re-stepper-step-current {
+    background-color: var(--re-rail-from);
+    box-shadow: none;
+    color: #fff;
+    font-weight: 600;
+}
+
+.re-stepper-step-current .re-stepper-dot {
+    background-color: var(--re-accent);
+    color: #001326;
+}
+
+.re-stepper-step-next {
+    background-color: color-mix(in oklab, var(--primary-500) 10%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--primary-500);
+    color: var(--primary-700);
+    font-weight: 600;
+}
+
+.re-stepper-step-next .re-stepper-dot {
+    background-color: var(--primary-600);
+    color: #fff;
+}
+
+.dark .re-stepper-step-next {
+    color: var(--primary-300);
+}
+
+.re-stepper-hint {
+    margin-top: 0.75rem;
+    color: var(--re-ink-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+}
+
+.re-stepper-hint strong {
+    color: var(--re-ink);
+    font-weight: 600;
+}
+
+/* On the candidate page the stepper only shows the position: one line that scrolls sideways if the journey is long. */
+.re-stepper-compact .re-stepper-track {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-block: 0.125rem;
+}
+
+.re-stepper-compact .re-stepper-step {
+    flex: none;
+    font-size: 0.6875rem;
+    padding-inline-end: 0.5rem;
+}
+
+/*
+ * The candidate page: the person at a glance, then one card per application with its next step and every action.
+ */
+.re-person,
+.re-work {
+    border-radius: var(--re-radius);
+    background-color: var(--re-surface);
+    box-shadow: inset 0 0 0 1px var(--re-line), var(--re-shadow);
+}
+
+.re-person-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
+}
+
+.re-person-meta,
+.re-work-meta {
+    color: var(--re-ink-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+}
+
+.re-person-contact {
+    margin-inline-start: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.re-chip-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    box-shadow: inset 0 0 0 1px var(--re-line-strong);
+    padding: 0.25rem 0.75rem 0.25rem 0.5rem;
+    color: var(--re-ink);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+}
+
+.re-chip-link svg {
+    color: var(--primary-600);
+}
+
+.re-chip-link:hover {
+    background-color: color-mix(in oklab, var(--primary-500) 10%, transparent);
+    box-shadow: inset 0 0 0 1px var(--primary-500);
+}
+
+.re-person-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    border-top: 1px solid var(--re-line);
+}
+
+.re-person-facts > div {
+    padding: 0.625rem 1rem;
+}
+
+.re-person-facts dt,
+.re-work-kind {
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+}
+
+.re-person-facts dd {
+    color: var(--re-ink);
+    font-size: 0.875rem;
+    font-weight: 550;
+    line-height: 1.25rem;
+    overflow-wrap: anywhere;
+}
+
+.re-work-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding: 0.875rem 1rem 0.75rem;
+}
+
+.re-work-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--re-ink);
+    font-size: 0.9375rem;
+    font-weight: 650;
+    line-height: 1.375rem;
+}
+
+.re-work-link {
+    color: var(--primary-700);
+    font-weight: 550;
+}
+
+.re-work-link:hover {
+    text-decoration: underline;
+}
+
+.dark .re-work-link {
+    color: var(--primary-300);
+}
+
+.re-work-actions,
+.re-work-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.re-work-journey {
+    padding: 0 1rem 0.875rem;
+}
+
+.re-work-rows {
+    border-top: 1px solid var(--re-line);
+}
+
+.re-work-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 0.25rem 1rem;
+    padding: 0.5rem 1rem;
+}
+
+.re-work-row + .re-work-row {
+    border-top: 1px solid var(--re-line);
+}
+
+.re-work-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.375rem;
+    color: var(--re-ink);
+    font-size: 0.875rem;
+    line-height: 1.375rem;
+}
+
+.re-work-soft {
+    color: var(--re-ink-muted);
+}
+
+.re-work-row-actions {
+    gap: 0.25rem 0.875rem;
+}
+
+/* The theme's deep shade: its mid shade is too pale for small text in the amber and indigo themes. */
+.re-work-row-actions .fi-link {
+    color: var(--primary-700);
+}
+
+.dark .re-work-row-actions .fi-link {
+    color: var(--primary-300);
+}
+
+.re-work-empty {
+    padding: 1rem;
+}
+
+@media (min-width: 64rem) {
+    .re-work-row {
+        grid-template-columns: 4.75rem minmax(16rem, 1fr) fit-content(60%);
+    }
+
+    .re-work-row-actions {
+        justify-content: flex-end;
+    }
+}
+
+/*
+ * The command search: a box in the top bar that opens one search for candidates, actions and pages.
+ */
+.re-command-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--re-surface-muted);
+    box-shadow: inset 0 0 0 1px var(--re-line-strong);
+    padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+    color: var(--re-ink-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.re-command-trigger:hover,
+.re-command-trigger:focus-visible {
+    background-color: var(--re-surface);
+    box-shadow: inset 0 0 0 1.5px var(--primary-500);
+    color: var(--re-ink);
+    outline: none;
+}
+
+.re-key,
+.re-command-trigger kbd,
+.re-command kbd {
+    border-radius: 0.3125rem;
+    box-shadow: inset 0 0 0 1px var(--re-line-strong);
+    background-color: var(--re-surface);
+    padding: 0.0625rem 0.375rem;
+    color: var(--re-ink-muted);
+    font-family: inherit;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+}
+
+@media (min-width: 96rem) {
+    .re-command-trigger {
+        min-width: 18rem;
+    }
+
+    .re-command-trigger kbd {
+        margin-inline-start: auto;
+    }
+}
+
+/* On a phone only the magnifier fits beside the bell and the person's menu. */
+@media (max-width: 47.99rem) {
+    .re-command-trigger {
+        padding: 0.5rem;
+    }
+
+    .re-command-trigger-text,
+    .re-command-trigger kbd {
+        display: none;
+    }
+}
+
+.re-command-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background-color: rgb(0 19 38 / 55%);
+    backdrop-filter: blur(3px);
+}
+
+.re-command {
+    position: fixed;
+    inset-inline: 0;
+    top: min(12vh, 7rem);
+    z-index: 61;
+    display: flex;
+    flex-direction: column;
+    width: min(44rem, calc(100vw - 2rem));
+    max-height: min(38rem, 76vh);
+    margin-inline: auto;
+    overflow: hidden;
+    border-radius: 1rem;
+    background-color: var(--re-surface);
+    box-shadow: 0 0 0 1px var(--re-line-strong), 0 30px 80px -24px rgb(0 19 38 / 60%);
+    color: var(--re-ink);
+}
+
+@media (max-width: 47.99rem) {
+    .re-command {
+        inset: 0;
+        width: 100vw;
+        max-height: none;
+        border-radius: 0;
+    }
+
+    .re-command .re-command-foot {
+        display: none;
+    }
+}
+
+.re-command-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--re-line);
+}
+
+.re-command-glyph {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    color: var(--primary-600);
+}
+
+.re-command-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    padding: 0.25rem 0;
+    color: var(--re-ink);
+    font-size: 1rem;
+    line-height: 1.5rem;
+}
+
+.re-command-input:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+.re-command-input::placeholder {
+    color: var(--re-ink-muted);
+}
+
+.re-command-busy {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 9999px;
+    border: 2px solid var(--re-line-strong);
+    border-top-color: var(--primary-600);
+    animation: re-command-spin 0.7s linear infinite;
+}
+
+@keyframes re-command-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+.re-command-modes {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0.5rem 1rem 0.25rem;
+}
+
+.re-command-modes button {
+    border-radius: 9999px;
+    padding: 0.1875rem 0.75rem;
+    color: var(--re-ink-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    cursor: pointer;
+}
+
+.re-command-modes button:hover {
+    background-color: color-mix(in oklab, var(--re-ink) 6%, transparent);
+    color: var(--re-ink);
+}
+
+.re-command-modes button[aria-selected="true"] {
+    background-color: var(--re-rail-from);
+    color: #fff;
+    font-weight: 600;
+}
+
+.re-command-pick {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    background-color: color-mix(in oklab, var(--primary-500) 10%, transparent);
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.375rem;
+}
+
+.re-command-pick button {
+    flex: none;
+    color: var(--primary-700);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dark .re-command-pick button {
+    color: var(--primary-300);
+}
+
+.re-command-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.re-command-group {
+    padding: 0.625rem 0.5rem 0.25rem;
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.125rem;
+}
+
+.re-command-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-radius: 0.625rem;
+    padding: 0.4375rem 0.5rem;
+    scroll-margin-block: 2rem;
+    cursor: pointer;
+}
+
+.re-command-item[aria-selected="true"] {
+    background-color: color-mix(in oklab, var(--primary-500) 13%, transparent);
+}
+
+.re-command-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+    background-color: color-mix(in oklab, var(--re-ink) 6%, transparent);
+    color: var(--primary-700);
+}
+
+.dark .re-command-icon {
+    color: var(--primary-300);
+}
+
+.re-command-text {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.re-command-title {
+    overflow: hidden;
+    font-size: 0.875rem;
+    font-weight: 550;
+    line-height: 1.25rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.re-command-sub {
+    overflow: hidden;
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* What is done most with a candidate, on the highlighted one only, so the list stays calm. */
+.re-command-shortcuts {
+    display: none;
+    flex: none;
+    gap: 0.25rem;
+}
+
+@media (min-width: 48rem) {
+    .re-command-item[aria-selected="true"] .re-command-shortcuts {
+        display: flex;
+    }
+}
+
+.re-command-shortcuts a {
+    border-radius: 9999px;
+    background-color: var(--re-surface);
+    box-shadow: inset 0 0 0 1px var(--re-line-strong);
+    padding: 0.125rem 0.625rem;
+    color: var(--re-ink);
+    font-size: 0.75rem;
+    font-weight: 550;
+    line-height: 1.125rem;
+    white-space: nowrap;
+}
+
+.re-command-shortcuts a:hover {
+    background-color: var(--primary-600);
+    box-shadow: none;
+    color: #fff;
+}
+
+.re-command-empty {
+    padding: 2rem 1rem;
+    color: var(--re-ink-muted);
+    font-size: 0.875rem;
+    line-height: 1.375rem;
+    text-align: center;
+}
+
+.re-command-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    border-top: 1px solid var(--re-line);
+    padding: 0.5rem 1rem;
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+}
+
+.re-command-foot kbd {
+    margin-inline-end: 0.1875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .re-command-busy {
+        animation-duration: 2s;
+    }
+}
+
+/* "How this page works": the steps of a page, opened from the line under its title. */
+.re-guide {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.5rem;
+}
+
+.re-guide-trigger {
+    border-radius: 0.25rem;
+    color: var(--primary-600);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.re-guide-trigger:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.re-guide-trigger:focus-visible {
+    outline: 2px solid var(--primary-500);
+    outline-offset: 2px;
+}
+
+.dark .re-guide-trigger {
+    color: var(--primary-400);
+}
+
+.re-guide-card {
+    display: block;
+    border-radius: var(--re-radius);
+    background-color: var(--re-surface);
+    box-shadow: 0 0 0 1px var(--re-line);
+    padding: 0.75rem 1rem;
+    transition: box-shadow 140ms ease;
+}
+
+.re-guide-card:is(:hover, :focus-visible) {
+    outline: none;
+    box-shadow: 0 0 0 1.5px var(--primary-500);
+}
+
+/* A step's "Open" button keeps its place at the right of the heading, however long the purpose is. */
+.re-guide-step > .fi-section-header > .fi-section-header-content {
+    flex-wrap: nowrap;
+}
+
+.re-guide-step .fi-section-header-text-ctn {
+    width: auto;
+    min-width: 0;
+}
+
+.re-guide-steps {
+    display: grid;
+    gap: 0.625rem;
+    counter-reset: re-guide;
+}
+
+.re-guide-steps > li {
+    display: grid;
+    grid-template-columns: 1.5rem 1fr;
+    gap: 0.625rem;
+    font-size: 0.8438rem;
+    line-height: 1.375rem;
+    counter-increment: re-guide;
+}
+
+.re-guide-steps > li::before {
+    display: grid;
+    place-items: center;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--primary-500) 14%, transparent);
+    color: var(--primary-700);
+    font-size: 0.75rem;
+    font-weight: 650;
+    content: counter(re-guide);
+}
+
+.dark .re-guide-steps > li::before {
+    color: var(--primary-300);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    a.fi-wi-stats-overview-stat,
+    .fi-input-wrp {
+        transition: none;
+    }
+
+    a.fi-wi-stats-overview-stat:hover {
+        transform: none;
+    }
+}
+
+/*
+ * Theme engine — Navy & Teal is the default (the palette comes from the panel's ->colors()); these are the other 8 presets (App\Enums\AppTheme is the source of truth for the key/label/
  * description list; this file is the source of truth for the actual color values). The picker UI
  * lives on the Profile page ("Appearance" section) and the Theme Gallery
  * (App\Filament\Pages\ThemeGallery, Administration nav group); resources/views/filament/components/
@@ -330,10 +1486,8 @@ html {
  * be a color swap, not a different feeling — the one place this file intentionally goes beyond a
  * single-token change.
  *
- * The ambient corner wash on .fi-body above already reads var(--primary-500)/var(--primary-400)
- * directly via color-mix(), so it re-tints for every theme below with no per-theme duplicate rule
- * needed — only Graphite's sidebar/topbar (which must stay neutral graphite, not blue-tinted; see
- * its own comment below) needs an explicit override.
+ * The navigation rail reads --primary-900 through the shell tokens above, so it re-tints for every theme below; only
+ * Graphite, which must stay neutral, sets its own.
  */
 :root[data-app-theme="navy"] {
     --primary-50: oklch(0.97717647058824 0.01395454545455 259.665);
@@ -467,19 +1621,11 @@ html {
 }
 
 /*
- * Graphite & Electric Blue: the brief calls for a neutral graphite/charcoal structural chrome with
- * electric blue reserved for accents (active nav, buttons, links) — not a blue-tinted sidebar like
- * every other theme gets by default from var(--primary-900). Overridden here to plain --gray-800/
- * near-black instead, so the sidebar/topbar read as true graphite while .fi-sidebar-item.fi-active
- * and every primary-colored control (unmodified, inherited from the rules above) still pop in
- * electric blue against it — "command-center," not "gaming dashboard."
+ * Graphite & Electric Blue: neutral graphite chrome with electric blue reserved for accents, so the rail is charcoal
+ * rather than tinted from --primary-900.
  */
-:root[data-app-theme="graphite"] .fi-sidebar {
-    background: linear-gradient(165deg, var(--gray-800) 0%, #05070d 100%);
-}
-
-:root[data-app-theme="graphite"] .fi-topbar {
-    background: linear-gradient(90deg, var(--gray-800) 0%, #05070d 100%);
+:root[data-app-theme="graphite"] {
+    --re-rail-from: var(--gray-800);
 }
 
 /*
@@ -526,7 +1672,7 @@ html {
         :has(> td.fi-ta-cell > .fi-ta-actions :focus-visible),
         :has(> td.fi-ta-cell > .fi-ta-actions [aria-expanded="true"])
     ) {
-        background-color: var(--primary-50);
+        background-color: color-mix(in oklab, var(--primary-500) 7%, transparent);
 
         & > td:first-child {
             box-shadow: inset 3px 0 0 var(--primary-500);

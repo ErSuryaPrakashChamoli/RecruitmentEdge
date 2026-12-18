@@ -27,7 +27,7 @@ class CandidateFactory extends Factory
             'current_city' => fake()->city(),
             'qualification' => fake()->randomElement(['Any Graduate', "Bachelor's Degree", "Master's Degree"]),
             'total_experience' => fake()->randomFloat(1, 0, 15),
-            'relevant_experience' => fake()->randomFloat(1, 0, 10),
+            'relevant_experience' => fn (array $attributes): float => round(fake()->randomFloat(2, 0, (float) $attributes['total_experience']), 2),
             'current_company' => fake()->company(),
             'current_designation' => fake()->jobTitle(),
             'current_salary' => fake()->numberBetween(200000, 1500000),

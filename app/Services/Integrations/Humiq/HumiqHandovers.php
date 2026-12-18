@@ -37,7 +37,8 @@ use Illuminate\Support\Facades\DB;
  * over row and the audit trail); HumIQ hears only the reference and the times.
  *
  * Checks (contract §3), re-read under the application's lock:
- * - the joining's offer is this application's accepted offer, the joining still pending;
+ * - the joining's offer is this application's accepted offer, with the yearly CTC HumIQ works out the
+ *   salary breakup from, the joining still pending;
  * - RMS's preboarding is complete, as the connection's hand-over settings say: the candidate
  *   confirmed joining (on by default) and the joining documents are submitted (default), verified,
  *   or not required;
@@ -126,6 +127,8 @@ class HumiqHandovers
 
         if ($offer === null || $offer->status !== OfferStatus::Accepted || (int) $offer->candidate_application_id !== (int) $joining->candidate_application_id) {
             $problems[] = 'The offer is not accepted (or it was withdrawn, declined or lapsed).';
+        } elseif ((float) $offer->offered_ctc <= 0) {
+            $problems[] = 'The offer has no CTC: HumIQ works out the salary from it.';
         }
 
         if (! in_array($joining->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true)) {

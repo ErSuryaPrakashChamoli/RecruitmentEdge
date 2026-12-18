@@ -27,7 +27,9 @@ class RecruitmentStageResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
+
+    protected static ?int $navigationSort = 40;
 
     protected static ?string $navigationLabel = 'Hiring Stages';
 

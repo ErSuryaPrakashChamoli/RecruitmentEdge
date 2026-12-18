@@ -23,9 +23,13 @@ class RecruitmentIncentiveRuleResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Incentives';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
+
+    protected static ?int $navigationSort = 80;
 
     protected static ?string $navigationLabel = 'Incentive Rules';
+
+    protected static ?string $modelLabel = 'incentive rule';
 
     public static function form(Schema $schema): Schema
     {

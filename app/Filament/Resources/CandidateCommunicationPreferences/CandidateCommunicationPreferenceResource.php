@@ -23,7 +23,9 @@ class CandidateCommunicationPreferenceResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedAdjustmentsHorizontal;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Communication';
+    protected static string|UnitEnum|null $navigationGroup = 'Candidate Experience';
+
+    protected static ?int $navigationSort = 20;
 
     protected static ?string $navigationLabel = 'Communication Preferences';
 

@@ -32,7 +32,8 @@ use Throwable;
  * a permanent `offer_status_histories` row — offers are financially sensitive (Section 27/28) and
  * must never be silently overwritten. Phase 8.3: offers are raised only on eligible applications
  * (offerBlocker), released terms change only through audited revisions, and the model refuses any
- * other write to status, application or released terms.
+ * other write to status, application or released terms. The pay figures always add up to one yearly
+ * CTC (OfferCompensation), the figure HumIQ receives.
  */
 class OfferService
 {
@@ -132,7 +133,7 @@ class OfferService
             }
 
             $offer = Offer::query()->create([
-                ...$attributes,
+                ...OfferCompensation::settle($attributes),
                 'status' => $attributes['status'] ?? OfferStatus::Draft,
                 'created_by' => $attributes['created_by'] ?? $actor?->id,
             ]);
@@ -175,6 +176,10 @@ class OfferService
 
             if (! in_array($to->value, self::ALLOWED_TRANSITIONS[$from->value], true)) {
                 throw new DomainException("Cannot move an offer from {$from->label()} to {$to->label()}.");
+            }
+
+            if ($to === OfferStatus::Released && ($blocker = OfferCompensation::blocker($offer)) !== null) {
+                throw new DomainException("{$blocker} Open the offer, check the pay and save it before releasing it.");
             }
 
             $offer->forceFill([
@@ -236,7 +241,7 @@ class OfferService
                 throw new DomainException("This offer is {$offer->status->label()}; its terms can only change through a revision.");
             }
 
-            $offer->update($attributes);
+            $offer->update(OfferCompensation::settle($attributes, $offer));
 
             return $offer;
         });
@@ -285,6 +290,8 @@ class OfferService
             if ($offer->revisions()->where('status', OfferRevisionStatus::Pending->value)->exists()) {
                 throw new DomainException('A revision of this offer is already awaiting release.');
             }
+
+            $terms = OfferCompensation::settle($terms, $offer);
 
             if ($offer->revisions()->doesntExist()) {
                 $offer->revisions()->create([

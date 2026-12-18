@@ -8,6 +8,7 @@ use App\Filament\Resources\Candidates\RelationManagers\TalentPoolsRelationManage
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Filament\Support\MasterDataLabel;
 use App\Models\TalentPool;
+use App\Services\ExperienceDuration;
 use App\Services\TalentPoolService;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -56,7 +57,8 @@ class CandidatesTable
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('total_experience')
-                    ->label('Exp. (yrs)')
+                    ->label('Experience')
+                    ->formatStateUsing(fn ($state): ?string => ExperienceDuration::label($state))
                     ->sortable(),
                 TextColumn::make('applications_count')
                     ->label('Applications')
@@ -72,16 +74,14 @@ class CandidatesTable
                     ->relationship('source', 'name'),
                 TrashedFilter::make(),
             ])
-            ->headerActions([
-                ExportAction::make()
-                    ->exporter(CandidateExporter::class)
-                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
-            ])
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make(),
             ])
             ->toolbarActions([
+                ExportAction::make()
+                    ->exporter(CandidateExporter::class)
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
                 BulkActionGroup::make([
                     self::addToTalentPoolBulkAction(),
                     DeleteBulkAction::make(),

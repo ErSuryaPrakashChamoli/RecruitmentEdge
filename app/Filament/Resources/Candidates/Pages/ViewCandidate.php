@@ -2,48 +2,127 @@
 
 namespace App\Filament\Resources\Candidates\Pages;
 
+use App\Enums\ApplicationStatus;
 use App\Enums\TimelineEventType;
 use App\Enums\TimelineSource;
 use App\Enums\TimelineVisibility;
+use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateCommunicationPreferences\Actions\EditPreferencesAction;
 use App\Filament\Resources\CandidateCommunications\Actions\SendMessageAction;
+use App\Filament\Resources\Candidates\Actions\ApplyToPositionAction;
 use App\Filament\Resources\Candidates\CandidateResource;
+use App\Filament\Resources\Candidates\Schemas\CandidateForm;
+use App\Filament\Resources\Candidates\Schemas\CandidateInfolist;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
+use App\Filament\Support\RecentCandidates;
 use App\Models\Candidate;
+use App\Models\CandidateApplication;
 use App\Services\CandidatePortalService;
 use App\Services\CandidateTimelineService;
+use App\Services\ExperienceDuration;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * The person-level 360 view (contact/professional info + every application across requisitions,
- * already in the relation manager tabs) with the unified candidate timeline (Phase 4). A candidate
- * isn't "in a stage" — that's per-application — so the journey bar lives on
- * ViewCandidateApplication; here the timeline spans every application.
+ * Everything about one person and everything to do with them, on one page (owner, 2026-12-18): the facts a
+ * recruiter asks about, a card per application with all its actions (App\Livewire\ApplicationWorkspace),
+ * the full details and tabs, and the unified timeline across every application (Phase 4).
  */
 class ViewCandidate extends ViewRecord
 {
     protected static string $resource = CandidateResource::class;
+
+    private const int APPLICATIONS_SHOWN = 4;
 
     protected string $view = 'filament.resources.candidates.view';
 
     protected function getHeaderActions(): array
     {
         return [
-            SendMessageAction::make($this->getRecord()),
-            EditPreferencesAction::make(fn () => $this->getRecord()),
+            ApplyToPositionAction::make()->color($this->applicationCount() === 0 ? 'primary' : 'gray'),
+            SendMessageAction::make($this->getRecord())->color('gray'),
             $this->addNoteAction(),
-            $this->invitePortalAction(),
-            $this->revokePortalAction(),
-            EditAction::make(),
+            EditAction::make()->color('gray'),
+            ActionGroup::make([
+                $this->invitePortalAction(),
+                EditPreferencesAction::make(fn () => $this->getRecord()),
+                $this->revokePortalAction(),
+            ])->label('More')->icon('heroicon-m-ellipsis-horizontal')->button()->color('gray'),
         ];
+    }
+
+    public function getTitle(): string
+    {
+        return $this->getRecord()->full_name;
+    }
+
+    /**
+     * Remembers who was opened, so the command search can offer them again (ids only, this session).
+     */
+    public function mount(int|string $record): void
+    {
+        parent::mount($record);
+
+        RecentCandidates::remember($this->getRecord()->getKey());
+    }
+
+    /**
+     * The applications worked on from this page: active ones first, then the latest. Older ones stay in the
+     * Applications tab.
+     *
+     * @return list<int>
+     */
+    public function applicationIds(): array
+    {
+        return $this->scopedApplications()
+            ->orderByRaw('case when status = ? then 0 else 1 end', [ApplicationStatus::Active->value])
+            ->latest('id')
+            ->limit(self::APPLICATIONS_SHOWN)
+            ->pluck('id')
+            ->all();
+    }
+
+    public function applicationCount(): int
+    {
+        return $this->scopedApplications()->count();
+    }
+
+    /**
+     * The person at a glance, in the order a recruiter asks about them.
+     *
+     * @return array<string, string>
+     */
+    public function facts(): array
+    {
+        /** @var Candidate $record */
+        $record = $this->getRecord();
+
+        return array_filter([
+            'Now' => collect([$record->current_designation, $record->current_company])->filter()->implode(' at '),
+            'Experience' => (string) ExperienceDuration::label($record->total_experience),
+            'Qualification' => (string) $record->qualification,
+            'City' => (string) $record->current_city,
+            'Notice' => $record->notice_period_days !== null ? (CandidateForm::NOTICE_PERIODS[$record->notice_period_days] ?? "{$record->notice_period_days} days") : '',
+            'Current salary' => $record->current_salary !== null ? CandidateInfolist::salary($record->current_salary, $record->current_salary_basis) : '',
+            'Expected salary' => $record->expected_salary !== null ? CandidateInfolist::salary($record->expected_salary, $record->expected_salary_basis) : '',
+        ], filled(...));
+    }
+
+    /**
+     * @return Builder<CandidateApplication>
+     */
+    private function scopedApplications(): Builder
+    {
+        return CandidateApplicationResource::getEloquentQuery()->where('candidate_id', $this->getRecord()->getKey());
     }
 
     /**

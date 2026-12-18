@@ -24,6 +24,8 @@ class PlanAndUsage extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 80;
+
     protected static ?string $navigationLabel = 'Plan & Usage';
 
     protected static ?string $title = 'Plan & usage';

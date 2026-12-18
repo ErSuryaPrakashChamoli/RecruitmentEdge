@@ -26,6 +26,8 @@ use Illuminate\Support\Carbon;
  * References are RMS business codes (CAND-…, the application, requisition and offer codes), never
  * database ids. Organisation values are the names shown in RMS; HumIQ maps them to its own masters.
  * RMS keeps no date of birth, gender, grade, level or salary template: those are sent as null.
+ * `offer.ctc` is the CTC of one year (OfferCompensation), which HumIQ takes as its "Annual CTC" and
+ * splits with its own salary structure: RMS sends no breakup, and the joining bonus is not in it.
  * The data is taken as committed in the change's own transaction.
  */
 final class HumiqPayload

@@ -37,7 +37,6 @@ class RecruitmentStageInfolist
                         IconEntry::make('is_interview_stage')->label('Interview')->boolean(),
                         IconEntry::make('is_offer_stage')->label('Offer')->boolean(),
                         IconEntry::make('is_joining_stage')->label('Joining')->boolean(),
-                        IconEntry::make('is_skippable')->label('Skippable')->boolean(),
                         IconEntry::make('is_terminal')->label('Terminal')->boolean(),
                         IconEntry::make('allows_rejection')->boolean(),
                         TextEntry::make('requirements')

@@ -29,7 +29,11 @@ class OfferResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = '4 · Offer, Joining & Handover';
+
+    protected static ?int $navigationSort = 10;
+
+    protected static ?string $navigationLabel = 'Offers';
 
     protected static ?string $recordTitleAttribute = 'offer_code';
 

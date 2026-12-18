@@ -27,9 +27,13 @@ class RecruiterIncentivePaymentResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedReceiptPercent;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Incentives';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
+
+    protected static ?int $navigationSort = 60;
 
     protected static ?string $navigationLabel = 'Payout History';
+
+    protected static ?string $modelLabel = 'payout';
 
     public static function form(Schema $schema): Schema
     {

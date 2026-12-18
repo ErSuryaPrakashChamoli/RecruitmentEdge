@@ -39,13 +39,13 @@ class HiringOutcomeResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
-    protected static string|UnitEnum|null $navigationGroup = 'EDGE Intelligence';
+    protected static string|UnitEnum|null $navigationGroup = 'Reports & Intelligence';
 
     protected static ?string $navigationLabel = 'Outcome Records';
 
     protected static ?string $modelLabel = 'outcome';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 60;
 
     public static function getEloquentQuery(): Builder
     {

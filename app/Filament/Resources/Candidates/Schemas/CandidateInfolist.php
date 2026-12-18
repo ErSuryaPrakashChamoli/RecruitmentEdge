@@ -4,20 +4,23 @@ namespace App\Filament\Resources\Candidates\Schemas;
 
 use App\Enums\HumiqJoiningStatus;
 use App\Enums\IntegrationOutboxStatus;
-use App\Filament\Support\MasterDataLabel;
+use App\Enums\SalaryBasis;
+use App\Filament\Actions\OpenFileAction;
 use App\Models\Candidate;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
+use App\Services\ExperienceDuration;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Number;
 use WeakMap;
 
 /**
- * The candidate's 360 view. Their applications (one per requisition they've been put forward
+ * The candidate's full details, below the facts at the top of their page. Their applications (one per requisition they've been put forward
  * for) and possible-duplicate matches live in the relation manager tabs already attached via
  * CandidateResource::getRelations() — not duplicated here.
  */
@@ -25,24 +28,15 @@ class CandidateInfolist
 {
     public static function configure(Schema $schema): Schema
     {
-        return $schema->components([
-            Section::make('Overview')
-                ->columns(3)
-                ->schema([
-                    TextEntry::make('candidate_code')
-                        ->label('Code'),
-                    TextEntry::make('full_name'),
-                    TextEntry::make('source.name')
-                        ->formatStateUsing(MasterDataLabel::for('source'))
-                        ->label('Source'),
-                ]),
+        return $schema->columns(1)->components([
             Section::make('Contact')
-                ->columns(3)
+                ->columns(['default' => 2, 'lg' => 4])
                 ->schema([
                     TextEntry::make('mobile'),
                     TextEntry::make('alternate_mobile')
                         ->placeholder('—'),
                     TextEntry::make('email')
+                        ->columnSpan(['default' => 2, 'lg' => 1])
                         ->placeholder('—'),
                     TextEntry::make('location')
                         ->placeholder('—'),
@@ -50,7 +44,7 @@ class CandidateInfolist
                         ->placeholder('—'),
                 ]),
             Section::make('Professional')
-                ->columns(3)
+                ->columns(['default' => 2, 'lg' => 4])
                 ->schema([
                     TextEntry::make('qualification')
                         ->placeholder('—'),
@@ -59,20 +53,30 @@ class CandidateInfolist
                     TextEntry::make('current_designation')
                         ->placeholder('—'),
                     TextEntry::make('total_experience')
-                        ->label('Total Experience (years)')
+                        ->label('Total experience')
+                        ->formatStateUsing(fn ($state): ?string => ExperienceDuration::label($state))
                         ->placeholder('—'),
                     TextEntry::make('relevant_experience')
-                        ->label('Relevant Experience (years)')
+                        ->label('Relevant experience')
+                        ->formatStateUsing(fn ($state): ?string => ExperienceDuration::label($state))
                         ->placeholder('—'),
                     TextEntry::make('notice_period_days')
-                        ->label('Notice Period (days)')
+                        ->label('Notice period')
+                        ->formatStateUsing(fn ($state): string => CandidateForm::NOTICE_PERIODS[(int) $state] ?? "{$state} days")
                         ->placeholder('—'),
                     TextEntry::make('current_salary')
-                        ->money('INR')
+                        ->label('Current salary')
+                        ->formatStateUsing(fn ($state, Candidate $record): string => self::salary($state, $record->current_salary_basis))
                         ->placeholder('—'),
                     TextEntry::make('expected_salary')
-                        ->money('INR')
+                        ->label('Expected salary')
+                        ->formatStateUsing(fn ($state, Candidate $record): string => self::salary($state, $record->expected_salary_basis))
                         ->placeholder('—'),
+                    TextEntry::make('resume_path')
+                        ->label('Resume')
+                        ->formatStateUsing(fn (string $state): string => 'Uploaded ('.strtoupper(pathinfo($state, PATHINFO_EXTENSION)).')')
+                        ->suffixAction(OpenFileAction::make('resume_path', 'Open resume'))
+                        ->placeholder('Not uploaded'),
                 ]),
             Section::make('Notes')
                 ->schema([
@@ -83,7 +87,7 @@ class CandidateInfolist
                 ->visible(fn (Candidate $record) => filled($record->remarks)),
             Section::make('HumIQ')
                 ->description('The employee record in HumIQ HRMS and what was sent to it.')
-                ->columns(3)
+                ->columns(['default' => 2, 'lg' => 4])
                 ->schema([
                     TextEntry::make('humiq_employee_code')->label('Employee code')->weight('bold')->copyable()
                         ->state(fn (Candidate $record): ?string => $record->humiqEmployeeLink?->humiq_employee_code)
@@ -165,5 +169,15 @@ class CandidateInfolist
     private static function humiqEvents(Candidate $record): Collection
     {
         return $record->loadMissing(['humiqEvents' => fn ($query) => $query->latest('id')->limit(10)])->humiqEvents;
+    }
+
+    /**
+     * "₹45,000 / month · CTC"; figures entered before the monthly basis existed show as entered.
+     */
+    public static function salary(mixed $amount, ?SalaryBasis $basis): string
+    {
+        $money = (string) Number::currency((float) $amount, 'INR', 'en_IN');
+
+        return $basis === null ? $money : "{$money} / month · {$basis->shortLabel()}";
     }
 }

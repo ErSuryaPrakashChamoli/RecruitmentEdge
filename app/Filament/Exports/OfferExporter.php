@@ -23,6 +23,7 @@ class OfferExporter extends Exporter
             ExportColumn::make('designation.name')->label('Designation'),
             // Phase 8.5 (D22, SEC-2): compensation only for a requester allowed to see it.
             ExportColumn::make('offered_ctc')
+                ->label('Offered CTC (per year)')
                 ->formatStateUsing(fn ($state, $exporter) => $exporter instanceof self && $exporter->requesterSeesCompensation() ? $state : 'Restricted'),
             ExportColumn::make('offer_date'),
             ExportColumn::make('offer_expiry'),

@@ -154,6 +154,7 @@ test('every cache entry or lock of tenant data is keyed under its tenant', funct
         'app/Services/Metrics/MetricService.php' => 'the key comes from cacheKey(), built with TenantCache::key()',
         'app/Services/Operations/ReadinessProbe.php' => 'a throw-away key written and read back to prove the cache works (platform health, no data) (SaaS-7)',
         'app/Console/Commands/TenantsRun.php' => 'a platform pass\'s resume cursor: the last tenant id finished (SaaS-7)',
+        'app/Services/Website/WebsiteService.php' => 'the public website\'s single draft (platform level, no tenant data)',
     ];
     $offending = [];
 
@@ -202,6 +203,11 @@ test('every route either lives under a tenant or resolves its tenant itself', fu
         'admin/organisations' => 'the signed-in identity\'s own accessible tenants (SaaS-2 chooser)',
         'api/v1' => 'the API: the authenticated credential\'s tenant (AuthenticateApiCredential); inbound hooks: the connection\'s tenant, found by its public key (InboundWebhookReceiver) (SaaS-6); HumIQ hooks: the HumIQ connection\'s (HumiqWebhookReceiver); HumIQ document links: the signed transfer\'s (HumiqDocumentController)',
         'platform' => 'the platform panel: no tenant — operators only, metadata across tenants (PlatformDirectory), a tenant\'s data only through its own support grant (SupportWorkspace) (SaaS-5)',
+        'studio' => 'the Website studio: no tenant — the website team edits the public website (platform-level CMS tables only)',
+        '{slug}' => 'the public website\'s pages and blog (the fallback route): platform-level marketing content, no tenant',
+        'robots.txt' => 'the public website: platform level, no tenant', 'sitemap.xml' => 'the public website: platform level, no tenant',
+        'feed.xml' => 'the public website\'s blog feed: platform level, no tenant', 'enquiry' => 'the public website\'s sales form: the platform operator\'s own leads, no tenant',
+        'site-preview' => 'the public website\'s draft preview for the website team: platform level, no tenant',
     ];
     $offending = [];
 

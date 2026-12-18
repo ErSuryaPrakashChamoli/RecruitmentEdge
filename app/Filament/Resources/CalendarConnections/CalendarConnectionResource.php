@@ -26,6 +26,8 @@ class CalendarConnectionResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Candidate Experience';
 
+    protected static ?int $navigationSort = 30;
+
     protected static ?string $navigationLabel = 'Calendar Connections';
 
     public static function table(Table $table): Table

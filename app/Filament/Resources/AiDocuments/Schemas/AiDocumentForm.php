@@ -37,6 +37,7 @@ class AiDocumentForm
                     ->required()
                     ->helperText('PDF, DOC, DOCX, XLSX, CSV, or TXT. Indexed for AI search automatically after upload.'),
                 Toggle::make('is_published')
+                    ->label('Published')
                     ->default(true)
                     ->helperText('Only published, indexed documents are searchable by the Copilot.')
                     ->required(),

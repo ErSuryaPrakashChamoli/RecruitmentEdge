@@ -147,6 +147,7 @@ test('an interview can be scheduled from the workspace for an application in the
             'interviewer_id' => Interviewer::factory()->create()->employee_id,
             'scheduled_at' => now()->addDay(),
             'mode' => 'in_person',
+            'location' => 'Head office, 4th floor',
         ])
         ->assertHasNoFormErrors();
 

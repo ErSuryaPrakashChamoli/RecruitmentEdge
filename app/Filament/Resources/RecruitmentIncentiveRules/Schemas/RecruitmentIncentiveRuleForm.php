@@ -24,6 +24,7 @@ class RecruitmentIncentiveRuleForm
     public static function configure(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 TextInput::make('name')
                     ->required()
@@ -115,6 +116,7 @@ class RecruitmentIncentiveRuleForm
                             ->afterOrEqual('effective_from'),
                     ]),
                 Toggle::make('is_active')
+                    ->label('Active')
                     ->default(true)
                     ->required(),
             ]);

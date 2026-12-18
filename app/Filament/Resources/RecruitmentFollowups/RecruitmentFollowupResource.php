@@ -26,9 +26,13 @@ class RecruitmentFollowupResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBellAlert;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Recruiter Desk';
+
+    protected static ?int $navigationSort = 10;
 
     protected static ?string $navigationLabel = 'Follow-ups';
+
+    protected static ?string $modelLabel = 'follow-up';
 
     public static function form(Schema $schema): Schema
     {

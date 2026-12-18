@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Enums\Entitlement;
+use App\Filament\Support\UploadedFileRow;
 use App\Http\Controllers\PrivateFileController;
 use App\Http\Middleware\AuditExportDownload;
 use App\Http\Middleware\EnforceStaffAccess;
@@ -40,12 +41,14 @@ use App\Services\RecruitmentAnalyticsService;
 use App\Services\SchedulerHeartbeat;
 use App\Services\Tenancy\TenantPermissionRegistrar;
 use App\Services\WorkerHeartbeat;
+use Filament\Actions\Action;
 use Filament\Actions\ExportAction;
 use Filament\Actions\Exports\ExportColumn;
 use Filament\Auth\Notifications\NoticeOfEmailChangeRequest;
 use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Notifications\VerifyEmailChange;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Table;
@@ -184,6 +187,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureCandidateSessions();
 
         $this->configureTables();
+        $this->configureFields();
         $this->configurePortalRateLimits();
         $this->configurePasswordPolicy();
 
@@ -212,10 +216,11 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Phase 8.8 (SEC-88-06): every upload field accepts only a file uploaded in that form or the
      * value already stored — a submitted path can never point the record at another stored file.
+     * The file shows as one compact row that opens it on click (UploadedFileRow).
      */
     private function configureUploads(): void
     {
-        FileUpload::configureUsing(fn (FileUpload $upload): FileUpload => $upload->preventFilePathTampering());
+        FileUpload::configureUsing(fn (FileUpload $upload): FileUpload => UploadedFileRow::configure($upload->preventFilePathTampering()));
     }
 
     /**
@@ -295,6 +300,22 @@ class AppServiceProvider extends ServiceProvider
         // Self-service sign-up: a few attempts per address per hour (SelfServiceSignupService adds a daily ceiling).
         RateLimiter::for('signup', fn (Request $request) => [Limit::perMinute(5)->by('signup:'.$request->ip()), Limit::perHour(10)->by('signup-hour:'.$request->ip())]);
         RateLimiter::for('calendar-oauth', fn (Request $request) => Limit::perMinute(20)->by('staff:'.($request->user('web')?->getAuthIdentifier() ?? $request->ip())));
+        // The public website's "talk to sales" form: a few messages a minute and a daily ceiling per visitor address,
+        // answered on the form itself rather than with an error page.
+        RateLimiter::for('website-enquiry', fn (Request $request) => collect([
+            Limit::perMinute(max(1, (int) config('website.enquiries.per_minute', 5)))->by('website-enquiry:'.$request->ip()),
+            Limit::perDay(max(1, (int) config('website.enquiries.per_day', 30)))->by('website-enquiry-day:'.$request->ip()),
+        ])->map(fn (Limit $limit): Limit => $limit->response(fn () => redirect()->to(url()->previous().'#contact')
+            ->withInput($request->except(['website', 'attribution']))
+            ->withErrors(['email' => 'Too many messages from your connection. Please try again later.'], 'enquiry')))->all());
+    }
+
+    /**
+     * Nobody plans an interview or a follow-up to the second.
+     */
+    private function configureFields(): void
+    {
+        DateTimePicker::configureUsing(fn (DateTimePicker $picker): DateTimePicker => $picker->seconds(false));
     }
 
     /**
@@ -309,6 +330,9 @@ class AppServiceProvider extends ServiceProvider
     {
         Table::configureUsing(fn (Table $table): Table => $table
             ->recordActionsPosition(RecordActionsPosition::BeforeColumns)
+            // Words, not only icons: nobody has to guess what the funnel or the columns symbol does.
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
+            ->columnManagerTriggerAction(fn (Action $action): Action => $action->button()->label('Columns')->color('gray'))
             ->recordUrl(fn (mixed $record): ?string => self::resourceRecordUrl($record)));
     }
 

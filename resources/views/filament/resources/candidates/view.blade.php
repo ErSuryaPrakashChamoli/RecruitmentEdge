@@ -1,42 +1,50 @@
 <x-filament-panels::page>
-    @php $record = $this->getRecord(); @endphp
+    @php
+        $record = $this->getRecord();
+        $applicationIds = $this->applicationIds();
+        $applicationCount = $this->applicationCount();
+    @endphp
 
-    <div class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm dark:border-white/5 dark:bg-gray-900">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-            <div class="flex items-center gap-4">
-                <x-recruitment.avatar-initials :name="$record->full_name" size="md" />
-                <div>
-                    <h2 class="text-lg font-semibold text-gray-950 dark:text-white">{{ $record->full_name }}</h2>
-                    <p class="text-sm text-gray-500 dark:text-gray-400">
-                        {{ $record->candidate_code }} &middot; Source: {{ $record->source?->name ?? '—' }}
-                    </p>
-                </div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-1.5">
+    <div class="re-person">
+        <div class="re-person-head">
+            <x-recruitment.avatar-initials :name="$record->full_name" size="md" />
+            <p class="re-person-meta">{{ $record->candidate_code }} &middot; Source: {{ $record->source?->name ?? '—' }}</p>
+            <div class="re-person-contact">
                 @if ($record->mobile)
-                    <x-filament::icon-button icon="heroicon-o-phone" label="Call" tooltip="Call" tag="a" :href="'tel:'.$record->mobile" />
-                    <x-filament::icon-button
-                        icon="heroicon-o-chat-bubble-left-right"
-                        label="WhatsApp"
-                        tooltip="WhatsApp"
-                        tag="a"
-                        :href="'https://wa.me/'.preg_replace('/\D/', '', $record->mobile)"
-                        target="_blank"
-                    />
+                    <a href="tel:{{ $record->mobile }}" class="re-chip-link"><x-filament::icon icon="heroicon-m-phone" class="size-4" />{{ $record->mobile }}</a>
+                    <a href="https://wa.me/{{ preg_replace('/\D/', '', $record->mobile) }}" target="_blank" rel="noopener" class="re-chip-link"><x-filament::icon icon="heroicon-m-chat-bubble-left-right" class="size-4" />WhatsApp</a>
                 @endif
                 @if ($record->email)
-                    <x-filament::icon-button icon="heroicon-o-envelope" label="Email" tooltip="Email" tag="a" :href="'mailto:'.$record->email" />
+                    <a href="mailto:{{ $record->email }}" class="re-chip-link"><x-filament::icon icon="heroicon-m-envelope" class="size-4" />{{ $record->email }}</a>
                 @endif
             </div>
         </div>
+
+        @if (($facts = $this->facts()) !== [])
+            <dl class="re-person-facts">
+                @foreach ($facts as $label => $value)
+                    <div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>
+                @endforeach
+            </dl>
+        @endif
     </div>
 
-    <div class="mt-6">
-        {{ $this->content }}
-    </div>
+    @forelse ($applicationIds as $applicationId)
+        <livewire:application-workspace :application-id="$applicationId" :key="'application-'.$applicationId" />
+    @empty
+        <div class="re-work re-work-empty">
+            <p class="re-work-title">Not applied to any position yet</p>
+            <p class="re-work-meta">Use “Apply to a position” above to start. The stages, interviews, offer and joining then appear here.</p>
+        </div>
+    @endforelse
 
-    <x-filament::section heading="Candidate Timeline" description="Every event across all applications, talent pools, referrals and the candidate portal — most recent first" class="mt-6" collapsible>
+    @if ($applicationCount > count($applicationIds))
+        <p class="re-work-meta">{{ $applicationCount - count($applicationIds) }} older {{ \Illuminate\Support\Str::plural('application', $applicationCount - count($applicationIds)) }} in the Applications tab below.</p>
+    @endif
+
+    {{ $this->content }}
+
+    <x-filament::section heading="Timeline" description="Every event across all applications, talent pools, referrals and the candidate portal, most recent first" collapsible>
         <x-recruitment.timeline :events="$this->getTimeline()" />
     </x-filament::section>
 </x-filament-panels::page>

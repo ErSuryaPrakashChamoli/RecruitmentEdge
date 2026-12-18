@@ -2,9 +2,14 @@
 
 use App\Http\Controllers\PrivateFileController;
 use App\Models\AuditLog;
+use App\Models\Department;
+use App\Models\Designation;
+use App\Models\Employee;
+use App\Models\Location;
 use App\Services\Lifecycle\LifecycleGuard;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -132,4 +137,65 @@ function waitingNotices(): array
     $mailbox->flush();
 
     return array_values($mailbox->pull());
+}
+
+/**
+ * A complete candidate profile for the candidate form, which requires everything a recruiter needs
+ * to shortlist (owner, 2026-12-18). Override what a test is about.
+ *
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function completeCandidateFormData(array $overrides = []): array
+{
+    return [
+        'full_name' => 'Asha Verma',
+        'mobile' => '9811122233',
+        'email' => 'asha.verma@example.com',
+        'current_city' => 'Gurugram',
+        'qualification' => 'MBA',
+        'current_company' => 'Acme Retail',
+        'current_designation' => 'Talent Partner',
+        'total_experience_years' => 4,
+        'total_experience_months' => 3,
+        'relevant_experience_years' => 2,
+        'relevant_experience_months' => 9,
+        'current_salary' => 65000,
+        'current_salary_basis' => 'monthly_ctc',
+        'expected_salary' => 80000,
+        'expected_salary_basis' => 'monthly_ctc',
+        'notice_period_days' => 30,
+        'skills' => ['Sourcing', 'Boolean search'],
+        'resume_path' => UploadedFile::fake()->create('asha-cv.pdf', 120, 'application/pdf'),
+        ...$overrides,
+    ];
+}
+
+/**
+ * A complete requisition for the requisition form: location, requirements (qualification,
+ * experience and budget ranges, skills), hiring manager and target joining date are required.
+ *
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function completeRequisitionFormData(array $overrides = []): array
+{
+    return [
+        'department_id' => Department::factory()->create()->id,
+        'designation_id' => Designation::factory()->create()->id,
+        'location_id' => Location::factory()->create()->id,
+        'openings' => 1,
+        'employment_type' => 'permanent',
+        'priority' => 'medium',
+        'qualification' => 'Any graduate',
+        'experience_min' => 1,
+        'experience_max' => 4,
+        'salary_min' => 30000,
+        'salary_max' => 45000,
+        'skills' => ['Customer service', 'Excel'],
+        'hiring_manager_id' => Employee::factory()->create()->id,
+        'opening_date' => now()->toDateString(),
+        'target_joining_date' => now()->addMonth()->toDateString(),
+        ...$overrides,
+    ];
 }

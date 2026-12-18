@@ -392,7 +392,7 @@ class AiProjector
      */
     public function compensationFit(Candidate $candidate, ?RecruitmentRequisition $requisition): string
     {
-        $expected = $candidate->expected_salary !== null ? (float) $candidate->expected_salary : null;
+        $expected = $candidate->expectedYearlySalary();
 
         if ($expected === null || $requisition === null || ($requisition->salary_min === null && $requisition->salary_max === null)) {
             return self::FIT_UNKNOWN;

@@ -2,12 +2,14 @@
 
 namespace App\Providers\Filament;
 
+use App\Enums\AppTheme;
 use App\Filament\Auth\StaffAppAuthentication;
 use App\Filament\Pages\Auth\ChooseTenant;
 use App\Filament\Pages\Auth\StaffLogin;
 use App\Filament\Pages\Auth\StaffRequestPasswordReset;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\Profile;
+use App\Filament\Support\PageGuide;
 use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsureStaffMfa;
@@ -23,9 +25,11 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationGroup;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -53,6 +57,9 @@ class AdminPanelProvider extends PanelProvider
             ->font('Instrument Sans')
             ->defaultThemeMode(ThemeMode::Light)
             ->sidebarCollapsibleOnDesktop()
+            ->sidebarWidth('16.5rem')
+            // Lists use the whole width of the screen.
+            ->maxContentWidth(Width::Full)
             // SaaS-1: Filament's native tenancy — every panel page lives under /admin/{tenant slug}.
             // IdentifyTenant checks User::canAccessTenant() (membership, usable tenant, a role);
             // SetTenantContextFromPanel (persistent, so Livewire updates too) turns the selection
@@ -96,7 +103,24 @@ class AdminPanelProvider extends PanelProvider
             ->databaseNotificationsPolling('30s')
             ->renderHook(
                 PanelsRenderHook::BODY_END,
-                fn (): string => Blade::render('<livewire:command-palette />'),
+                fn (): string => TenantContext::current()->hasTenant() ? Blade::render('<livewire:command-palette />') : '',
+            )
+            // The command search (Ctrl K or "/") finds records, actions and pages, so it replaces Filament's search field.
+            ->globalSearch(false)
+            // The hiring journey (requisition to joining) and the search box share the top bar's free space.
+            ->renderHook(
+                PanelsRenderHook::GLOBAL_SEARCH_BEFORE,
+                fn (): string => view('filament.components.hiring-journey')->render()
+                    .(TenantContext::current()->hasTenant() ? view('filament.components.command-search')->render() : ''),
+            )
+            // What the page is for and how to use it, under its title.
+            ->renderHook(
+                PanelsRenderHook::PAGE_HEADER_HEADING_AFTER,
+                fn (array $scopes): string => view('filament.components.page-guide', ['guide' => PageGuide::forScopes($scopes)])->render(),
+            )
+            ->renderHook(
+                PanelsRenderHook::SIDEBAR_NAV_END,
+                fn (): string => view('filament.components.sidebar-open-active-group')->render(),
             )
             // SaaS-3: a trial tenant sees when its trial ends.
             ->renderHook(
@@ -108,26 +132,33 @@ class AdminPanelProvider extends PanelProvider
                 fn (): string => view('filament.components.theme-anti-fouc')->render(),
             )
             ->colors([
-                'primary' => Color::hex('#1B3B6F'),
+                // Navy & Teal (HumIQ's palette) is the default theme; others override --primary-* in theme.css.
+                'primary' => AppTheme::NAVY_TEAL_PRIMARY,
                 'gray' => Color::Slate,
                 'success' => Color::Emerald,
                 'warning' => Color::Amber,
                 'danger' => Color::Rose,
                 'info' => Color::Blue,
             ])
+            // The menu follows the hiring journey: a position is requested and sourced, candidates are
+            // screened and interviewed, an offer is made, the hire joins and is handed over to HumIQ
+            // (which closes the position). Daily work, insight and setup come after the journey; the
+            // rarely used groups start collapsed.
             ->navigationGroups([
                 'Overview',
-                'Recruitment',
+                '1 · Requisition & Sourcing',
+                '2 · Candidates & Screening',
+                '3 · Interviews',
+                '4 · Offer, Joining & Handover',
+                'Recruiter Desk',
                 'Candidate Experience',
-                'Communication',
-                'Distribution',
-                'Automation',
-                'EDGE Intelligence',
-                'Performance',
-                'Incentives',
-                'Reports',
-                'AI Assistant',
-                'Administration',
+                'Targets & Incentives',
+                'Reports & Intelligence',
+                NavigationGroup::make('Automation')->collapsed(),
+                NavigationGroup::make('AI Assistant')->collapsed(),
+                NavigationGroup::make('Templates & Setup')->collapsed(),
+                NavigationGroup::make('Organisation')->collapsed(),
+                NavigationGroup::make('Administration')->collapsed(),
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')

@@ -36,13 +36,13 @@ class HiringMemoryRecordResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
-    protected static string|UnitEnum|null $navigationGroup = 'EDGE Intelligence';
+    protected static string|UnitEnum|null $navigationGroup = 'Reports & Intelligence';
 
     protected static ?string $navigationLabel = 'Hiring Memory';
 
     protected static ?string $modelLabel = 'memory record';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 40;
 
     public static function getEloquentQuery(): Builder
     {

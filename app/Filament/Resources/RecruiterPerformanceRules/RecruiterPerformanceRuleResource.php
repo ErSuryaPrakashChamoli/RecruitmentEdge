@@ -22,9 +22,13 @@ class RecruiterPerformanceRuleResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedAdjustmentsHorizontal;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Performance';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
+
+    protected static ?int $navigationSort = 70;
 
     protected static ?string $navigationLabel = 'Performance Rules';
+
+    protected static ?string $modelLabel = 'performance rule';
 
     public static function form(Schema $schema): Schema
     {

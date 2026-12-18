@@ -193,7 +193,7 @@ class Profile extends EditProfile
     protected function getAppearanceSectionComponent(): Component
     {
         return Section::make('Appearance')
-            ->description('Choose the brand color theme for the whole panel. Applies immediately and follows your account — logging in elsewhere keeps the same theme. See Administration → Theme Gallery to compare all 8 before choosing.')
+            ->description('Choose the brand color theme for the whole panel. Applies immediately and follows your account — logging in elsewhere keeps the same theme. See Administration → Theme Gallery to compare them all before choosing.')
             ->schema([
                 View::make('filament.components.theme-picker-section'),
             ]);

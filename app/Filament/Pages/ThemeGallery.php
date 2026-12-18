@@ -12,7 +12,7 @@ use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
 /**
- * Browse and compare all 8 brand themes side by side before choosing one — the same underlying
+ * Browse and compare all brand themes side by side before choosing one — the same underlying
  * preference (`users.theme`) the Profile page's quick picker writes to, via the same
  * setThemePreference() persistence pattern. Deliberately open to every authenticated user (not
  * gated behind an admin permission): a personal display preference, just presented under
@@ -30,6 +30,8 @@ class ThemeGallery extends Page
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSwatch;
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
+
+    protected static ?int $navigationSort = 170;
 
     protected static ?string $navigationLabel = 'Theme Gallery';
 

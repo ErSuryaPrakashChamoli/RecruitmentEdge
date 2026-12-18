@@ -5,6 +5,7 @@ use App\Providers\ApiServiceProvider;
 use App\Providers\AppServiceProvider;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Providers\Filament\PlatformPanelProvider;
+use App\Providers\Filament\StudioPanelProvider;
 use App\Providers\TenancyServiceProvider;
 
 return [
@@ -14,4 +15,5 @@ return [
     ApiServiceProvider::class,
     AdminPanelProvider::class,
     PlatformPanelProvider::class,
+    StudioPanelProvider::class,
 ];

@@ -36,9 +36,13 @@ class RecruiterIncentiveCalculationResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalculator;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Incentives';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
+
+    protected static ?int $navigationSort = 50;
 
     protected static ?string $navigationLabel = 'Incentive Calculations';
+
+    protected static ?string $modelLabel = 'incentive calculation';
 
     public static function form(Schema $schema): Schema
     {

@@ -45,9 +45,6 @@ class RecruitmentPipelineTemplateInfolist
                                 TextEntry::make('stage.milestone')->formatStateUsing(fn ($state) => $state->label()),
                                 TextEntry::make('sla')
                                     ->state(fn (RecruitmentPipelineTemplateStage $record): string => ($hours = $record->sla_hours ?? $record->stage->sla_hours) !== null ? "{$hours} h" : '—'),
-                                IconEntry::make('skippable')
-                                    ->state(fn (RecruitmentPipelineTemplateStage $record): bool => $record->is_skippable ?? $record->stage->is_skippable)
-                                    ->boolean(),
                             ]),
                     ]),
             ]);

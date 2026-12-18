@@ -31,9 +31,14 @@ use Illuminate\Support\Facades\DB;
  *   offers, joining) and legacy callers. On a requisition with a configured pipeline the
  *   application's pipeline stage follows along to the matching configured stage.
  * - moveToStage() takes a configured RequisitionPipelineStage and enforces that pipeline's rules
- *   (allowed transitions, non-skippable stages, terminal stages, required remarks/actions). An
- *   authorised override (pipeline.override + remarks) may bypass those rules — never the
- *   forward-only milestone order — and is flagged on the history row and in the audit log.
+ *   (allowed transitions, terminal stages, required remarks/actions). An authorised override
+ *   (pipeline.override + remarks) may bypass those rules — never the forward-only milestone
+ *   order — and is flagged on the history row and in the audit log.
+ *
+ * A person (or the Copilot, or an automation) moves a candidate ONE stage at a time (owner,
+ * 2026-12-18): only the immediate next stage is offered and accepted, so every stage is passed
+ * through and recorded in order. A stage with explicitly configured next stages (stage builder)
+ * leads only to those. Domain services recording a fact (transitionTo) are not limited by this.
  */
 class StageTransitionService
 {
@@ -81,6 +86,14 @@ class StageTransitionService
             }
 
             if ($this->currentPipeline($application)->isEmpty()) {
+                $next = $this->nextCanonicalStage($application);
+
+                if ($stage !== $next) {
+                    throw new DomainException($next === null
+                        ? "The application is already at the last stage ({$application->current_stage->label()})."
+                        : "Candidates move one stage at a time. The next stage after {$application->current_stage->label()} is {$next->label()}.");
+                }
+
                 return $this->transitionTo($application, $stage, $actor, $remarks);
             }
 
@@ -136,9 +149,18 @@ class StageTransitionService
     }
 
     /**
-     * The configured stages an application may move to next without an override, in order. For a
-     * legacy application with no pipeline stage this is every current-pipeline stage at or beyond
-     * its milestone.
+     * The canonical stage right after the application's current one (legacy applications without
+     * a configured pipeline), or null at the last stage.
+     */
+    public function nextCanonicalStage(CandidateApplication $application): ?CandidateStage
+    {
+        return CandidateStage::cases()[$application->current_stage->order() + 1] ?? null;
+    }
+
+    /**
+     * The configured stages an application may move to next without an override: the immediate next
+     * stage of its pipeline (one stage at a time), or the stages its current stage explicitly lists.
+     * For a legacy application with no pipeline stage it is the first stage at or beyond its milestone.
      *
      * @return Collection<int, RequisitionPipelineStage>
      */
@@ -151,32 +173,18 @@ class StageTransitionService
         $forward = $pipeline->filter(fn (RequisitionPipelineStage $stage) => $stage->milestone->order() >= $milestoneOrder
             && ($current === null || $stage->sort_order > $current->sort_order));
 
-        if ($current === null) {
-            return $forward->values();
-        }
-
-        if ($current->is_terminal) {
+        if ($current?->is_terminal) {
             return collect();
         }
 
-        $explicit = $current->allowedNextCodes();
+        $explicit = $current?->allowedNextCodes();
 
         if ($explicit !== null) {
             return $forward->filter(fn (RequisitionPipelineStage $stage) => in_array($stage->code, $explicit, true))->values();
         }
 
-        // Default forward rule: any later stage up to and including the first non-skippable one.
-        $allowed = collect();
-
-        foreach ($forward as $stage) {
-            $allowed->push($stage);
-
-            if (! $stage->is_skippable) {
-                break;
-            }
-        }
-
-        return $allowed;
+        // Default rule: the immediate next stage only — no stage is skipped.
+        return $forward->take(1)->values();
     }
 
     /**
@@ -317,10 +325,13 @@ class StageTransitionService
             throw new DomainException("\"{$current->name}\" is a terminal stage; the application cannot move on from it.");
         }
 
-        if (! $this->allowedNextStages($application)->contains(fn (RequisitionPipelineStage $stage) => $stage->is($target))) {
-            $from = $current?->name ?? $application->current_stage->label();
+        $allowed = $this->allowedNextStages($application);
 
-            throw new DomainException("Moving from \"{$from}\" to \"{$target->name}\" is not an allowed transition in this pipeline.");
+        if (! $allowed->contains(fn (RequisitionPipelineStage $stage) => $stage->is($target))) {
+            $from = $current?->name ?? $application->current_stage->label();
+            $next = $allowed->map(fn (RequisitionPipelineStage $stage): string => "\"{$stage->name}\"")->implode(' or ');
+
+            throw new DomainException("Moving from \"{$from}\" to \"{$target->name}\" is not an allowed transition in this pipeline. Candidates move one stage at a time".($next !== '' ? "; the next stage is {$next}." : '.'));
         }
 
         if (blank($remarks) && ($target->requires(StageRequirement::Remarks) || ($current?->transitionRequiresRemarks($target) ?? false))) {

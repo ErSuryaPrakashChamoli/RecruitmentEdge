@@ -22,6 +22,7 @@ class OfferForm
     public static function configure(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 TextInput::make('offer_code')
                     ->disabled()
@@ -41,37 +42,41 @@ class OfferForm
                             $set($field, $value);
                         }
                     }),
-                Section::make('Compensation')
-                    ->columns(2)
+                Section::make('Position')
+                    ->columns(['default' => 1, 'md' => 2])
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
                     ->description(fn (?Offer $record): ?string => $record !== null && ! $record->termsAreEditable() ? 'Released terms are locked. Use "Request revision" to change them.' : null)
                     ->schema([
                         Select::make('designation_id')
                             ->relationship('designation', 'name', ActiveMasterDataOptions::scope('designation_id'))
+                            ->required()
                             ->searchable()
                             ->preload(),
                         Select::make('location_id')
                             ->relationship('location', 'name', ActiveMasterDataOptions::scope('location_id'))
+                            ->required()
                             ->searchable()
                             ->preload(),
-                        TextInput::make('offered_ctc')
-                            ->numeric(),
-                        TextInput::make('fixed_salary')
-                            ->numeric(),
-                        TextInput::make('variable_salary')
-                            ->numeric(),
-                        TextInput::make('joining_bonus')
-                            ->numeric(),
                     ]),
+                Section::make('Compensation')
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
+                    ->description(OfferCompensationFields::definition(...))
+                    ->schema(OfferCompensationFields::make()),
                 Section::make('Timeline')
-                    ->columns(3)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
                     ->schema([
                         DatePicker::make('offer_date')
                             ->default(fn (): string => MetricPeriod::now()->toDateString())
                             ->required(),
-                        DatePicker::make('offer_expiry'),
-                        DatePicker::make('expected_joining_date'),
+                        DatePicker::make('offer_expiry')
+                            ->label('Offer valid until')
+                            ->required()
+                            ->afterOrEqual('offer_date'),
+                        DatePicker::make('expected_joining_date')
+                            ->required()
+                            ->afterOrEqual('offer_date'),
                     ]),
                 Textarea::make('remarks')
                     ->columnSpanFull(),

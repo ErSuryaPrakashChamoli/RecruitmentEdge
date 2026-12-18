@@ -21,9 +21,10 @@ class CandidateApplicationForm
     public static function configure(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 Section::make('Application Details')
-                    ->columns(2)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
                         TextInput::make('application_code')
                             ->disabled()
@@ -50,7 +51,7 @@ class CandidateApplicationForm
                             ->preload(),
                     ]),
                 Section::make('Assignment & Priority')
-                    ->columns(2)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
                         // Phase 8.10 (P810-SEC-004): yourself or your team; CreateCandidateApplication re-checks.
                         Select::make('recruiter_id')
@@ -68,7 +69,7 @@ class CandidateApplicationForm
                             ->required(),
                     ]),
                 Section::make('Follow-up')
-                    ->columns(2)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
                         DatePicker::make('next_followup_at'),
                         Textarea::make('remarks')

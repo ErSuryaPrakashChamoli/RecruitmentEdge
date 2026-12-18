@@ -12,10 +12,7 @@ use App\Filament\Resources\RecruitmentStages\Pages\EditRecruitmentStage;
 use App\Filament\Resources\RecruitmentStages\Pages\ListRecruitmentStages;
 use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
 use App\Models\CandidateApplication;
-use App\Models\Department;
-use App\Models\Designation;
 use App\Models\Employee;
-use App\Models\Location;
 use App\Models\RecruitmentPipelineTemplate;
 use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentStage;
@@ -101,7 +98,7 @@ test('a template is created and edited through the form, bumping its version', f
     $select = RecruitmentStage::factory()->milestone(CandidateStage::Selected)->create();
 
     Livewire::test(CreateRecruitmentPipelineTemplate::class)
-        ->fillForm(['name' => 'Sales Hiring', 'stages' => [['recruitment_stage_id' => $screen->id, 'sla_hours' => null, 'is_skippable' => null]]])
+        ->fillForm(['name' => 'Sales Hiring', 'stages' => [['recruitment_stage_id' => $screen->id, 'sla_hours' => null]]])
         ->call('create')
         ->assertHasNoFormErrors();
 
@@ -109,14 +106,14 @@ test('a template is created and edited through the form, bumping its version', f
 
     Livewire::test(EditRecruitmentPipelineTemplate::class, ['record' => $template->id])
         ->fillForm(['stages' => [
-            ['recruitment_stage_id' => $screen->id, 'sla_hours' => 8, 'is_skippable' => '0'],
-            ['recruitment_stage_id' => $select->id, 'sla_hours' => null, 'is_skippable' => null],
+            ['recruitment_stage_id' => $screen->id, 'sla_hours' => 8],
+            ['recruitment_stage_id' => $select->id, 'sla_hours' => null],
         ]])
         ->call('save')
         ->assertHasNoFormErrors();
 
     expect($template->fresh()->version)->toBe(2)
-        ->and($template->templateStages()->first()->is_skippable)->toBeFalse();
+        ->and($template->templateStages()->first()->sla_hours)->toBe(8);
 });
 
 test('the clone action copies a template', function (): void {
@@ -134,15 +131,10 @@ test('creating a requisition snapshots the chosen template onto it', function ()
     $template = app(PipelineTemplateService::class)->create(['name' => 'Campus'], [['recruitment_stage_id' => RecruitmentStage::factory()->create()->id]]);
 
     Livewire::test(CreateRecruitmentRequisition::class)
-        ->fillForm([
-            'department_id' => Department::factory()->create()->id,
-            'designation_id' => Designation::factory()->create()->id,
-            'location_id' => Location::factory()->create()->id,
+        ->fillForm(completeRequisitionFormData([
             'openings' => 2,
-            'employment_type' => 'permanent',
-            'priority' => 'medium',
             'pipeline_template_id' => $template->id,
-        ])
+        ]))
         ->call('create')
         ->assertHasNoFormErrors();
 

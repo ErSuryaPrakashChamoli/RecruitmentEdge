@@ -57,7 +57,9 @@ class Leaderboard extends Page implements HasForms, HasTable
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTrophy;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Performance';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
+
+    protected static ?int $navigationSort = 30;
 
     /**
      * Per-request cache of live actual/target figures, keyed by employee id then metric value.

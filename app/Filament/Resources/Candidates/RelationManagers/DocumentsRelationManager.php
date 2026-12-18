@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Candidates\RelationManagers;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Filament\Actions\OpenFileAction;
 use App\Models\CandidateDocument;
 use App\Services\Tenancy\TenantStorage;
 use Filament\Actions\CreateAction;
@@ -81,6 +82,7 @@ class DocumentsRelationManager extends RelationManager
                     ->mutateFormDataUsing(fn (array $data): array => self::stampVerification($data)),
             ])
             ->recordActions([
+                OpenFileAction::make('file_path'),
                 EditAction::make()
                     ->mutateFormDataUsing(fn (array $data): array => self::stampVerification($data)),
                 DeleteAction::make(),

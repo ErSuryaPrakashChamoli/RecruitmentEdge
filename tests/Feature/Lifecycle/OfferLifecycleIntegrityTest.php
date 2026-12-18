@@ -31,7 +31,7 @@ beforeEach(function (): void {
     $this->recruiter = Employee::factory()->reportingTo($this->manager)->create();
     $this->recruiterUser = User::factory()->create(['employee_id' => $this->recruiter->id])->assignRole('recruiter');
     $this->application = CandidateApplication::factory()->create(['recruiter_id' => $this->recruiter->id, 'current_stage' => CandidateStage::OfferReleased]);
-    $this->offer = Offer::factory()->create(['candidate_application_id' => $this->application->id, 'status' => OfferStatus::Released, 'offered_ctc' => 1000000, 'fixed_salary' => 900000]);
+    $this->offer = Offer::factory()->create(['candidate_application_id' => $this->application->id, 'status' => OfferStatus::Released, 'offered_ctc' => 1000000]);
     $this->service = app(OfferService::class);
 });
 
@@ -92,7 +92,7 @@ test('a revision keeps the released terms, needs a reason, and takes effect only
         ->and($this->offer->fresh()->status)->toBe(OfferStatus::Released)
         ->and($this->offer->revisions()->pluck('status', 'revision')->map->value->all())->toBe([1 => 'superseded', 2 => 'released'])
         ->and($this->offer->statusHistory()->latest('id')->first()->remarks)->toContain('Revision 2 released: Matched a competing offer')
-        ->and($audit->changes['changed_terms'])->toBe(['offered_ctc'])
+        ->and($audit->changes['changed_terms'])->toBe(['offered_ctc', 'fixed_salary'])
         ->and(json_encode([$audit->old_values, $audit->changes]))->not->toContain('1200000');
     Event::assertDispatched(OfferRevisionReleased::class, fn ($event) => $event->offerId === $this->offer->id && $event->revision === 2);
 });

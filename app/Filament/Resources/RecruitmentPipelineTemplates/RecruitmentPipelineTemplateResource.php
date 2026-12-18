@@ -27,7 +27,9 @@ class RecruitmentPipelineTemplateResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
+
+    protected static ?int $navigationSort = 30;
 
     protected static ?string $navigationLabel = 'Pipeline Templates';
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\SalaryBasis;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\ReferencesActiveMasterData;
@@ -37,7 +38,9 @@ use Illuminate\Support\Facades\DB;
     'current_company',
     'current_designation',
     'current_salary',
+    'current_salary_basis',
     'expected_salary',
+    'expected_salary_basis',
     'notice_period_days',
     'skills',
     'resume_path',
@@ -87,10 +90,12 @@ class Candidate extends Model
     {
         return [
             'skills' => 'array',
-            'total_experience' => 'decimal:1',
-            'relevant_experience' => 'decimal:1',
+            'total_experience' => 'decimal:2',
+            'relevant_experience' => 'decimal:2',
             'current_salary' => 'decimal:2',
+            'current_salary_basis' => SalaryBasis::class,
             'expected_salary' => 'decimal:2',
+            'expected_salary_basis' => SalaryBasis::class,
         ];
     }
 
@@ -124,6 +129,20 @@ class Candidate extends Model
         }
 
         $query->whereIn($query->qualifyColumn('id'), fn ($ids) => $ids->select('visible_candidates.candidate_id')->fromSub($visible, 'visible_candidates'));
+    }
+
+    /**
+     * What the candidate expects per year, to set against a requisition's budget, which is a yearly figure. With a
+     * basis the figure is monthly; records from before the basis existed hold a yearly one. Net pay is below the CTC,
+     * so for it "above budget" is certain and "within budget" is the best case.
+     */
+    public function expectedYearlySalary(): ?float
+    {
+        if ($this->expected_salary === null) {
+            return null;
+        }
+
+        return (float) $this->expected_salary * ($this->expected_salary_basis === null ? 1 : 12);
     }
 
     /**

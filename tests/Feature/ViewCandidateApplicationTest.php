@@ -37,6 +37,9 @@ test('the candidate application 360 view renders with interviews, offers, and st
         ->assertSee('Offers')
         ->assertSee('Stage History')
         ->assertSee('Activities');
+
+    // The page is named after the person, not the application code.
+    expect(Livewire::test(ViewCandidateApplication::class, ['record' => $application->getRouteKey()])->instance()->getTitle())->toBe($application->candidate->full_name);
 });
 
 test('a recruiter can schedule an interview from the candidate 360 header', function (): void {

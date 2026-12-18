@@ -11,9 +11,9 @@ class AiConversationInfolist
 {
     public static function configure(Schema $schema): Schema
     {
-        return $schema->components([
+        return $schema->columns(1)->components([
             Section::make('Conversation')
-                ->columns(3)
+                ->columns(4)
                 ->schema([
                     TextEntry::make('user.name')
                         ->label('User')

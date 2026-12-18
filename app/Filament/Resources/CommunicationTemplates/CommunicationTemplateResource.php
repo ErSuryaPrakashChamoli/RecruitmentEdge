@@ -27,11 +27,13 @@ class CommunicationTemplateResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Communication';
+    protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
 
-    protected static ?string $navigationLabel = 'Templates';
+    protected static ?int $navigationSort = 10;
 
-    protected static ?string $modelLabel = 'communication template';
+    protected static ?string $navigationLabel = 'Message Templates';
+
+    protected static ?string $modelLabel = 'message template';
 
     protected static ?string $recordTitleAttribute = 'name';
 

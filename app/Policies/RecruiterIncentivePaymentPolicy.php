@@ -23,4 +23,12 @@ class RecruiterIncentivePaymentPolicy
     {
         return $user->can('incentives.view') && $this->hierarchy->canView($user, $recruiterIncentivePayment->calculation->employee);
     }
+
+    /**
+     * Never from the panel: a payment exists only once IncentiveApprovalService::pay() records it.
+     */
+    public function create(User $user): bool
+    {
+        return false;
+    }
 }

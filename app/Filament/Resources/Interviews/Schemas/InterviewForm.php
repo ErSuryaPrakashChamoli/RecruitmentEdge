@@ -19,6 +19,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -59,7 +60,7 @@ class InterviewForm
                 ->options(fn (?Model $record): array => Interviewer::selectOptions($record instanceof Interview ? $record->interviewer_id : null))
                 ->helperText(fn (?string $operation): string => $operation === 'edit'
                     ? 'Use "Reschedule" to change the interviewer or time — the candidate and calendar are updated.'
-                    : 'Only employees on the interviewer list (Administration → Interviewers) are shown.')
+                    : 'Only employees on the interviewer list (Templates & Setup → Interviewers) are shown.')
                 ->required()
                 ->disabled(fn (?string $operation): bool => $operation === 'edit')
                 ->searchable(),
@@ -68,8 +69,12 @@ class InterviewForm
                 ->disabled(fn (?string $operation): bool => $operation === 'edit'),
             Select::make('mode')
                 ->options(collect(InterviewMode::cases())->mapWithKeys(fn (InterviewMode $m) => [$m->value => $m->label()]))
+                ->live()
                 ->required(),
             TextInput::make('location')
+                ->label('Venue / address')
+                ->placeholder('Office address and floor, for in-person interviews')
+                ->required(fn (Get $get): bool => self::modeOf($get('mode')) === InterviewMode::InPerson)
                 ->maxLength(255),
             TextInput::make('meeting_link')
                 ->label('Meeting Link')
@@ -83,6 +88,11 @@ class InterviewForm
             Textarea::make('remarks')
                 ->columnSpanFull(),
         ];
+    }
+
+    private static function modeOf(mixed $mode): ?InterviewMode
+    {
+        return $mode instanceof InterviewMode ? $mode : InterviewMode::tryFrom((string) $mode);
     }
 
     /**

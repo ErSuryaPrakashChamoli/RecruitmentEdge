@@ -100,7 +100,11 @@ test('a requisition becomes an observed, retained hire end to end', function ():
 
     // 7–10. Screening, interview, feedback, selection.
     actingAs($recruiter);
-    app(StageTransitionService::class)->advance($application->fresh(), CandidateStage::Screened, $recruiterEmployee);
+    // A recruiter moves one stage at a time: jumping straight to Screened is refused.
+    expect(fn () => app(StageTransitionService::class)->advance($application->fresh(), CandidateStage::Screened, $recruiterEmployee))->toThrow(DomainException::class, 'one stage at a time');
+    foreach ([CandidateStage::ContactAttempted, CandidateStage::Connected, CandidateStage::Interested, CandidateStage::Screened] as $stage) {
+        app(StageTransitionService::class)->advance($application->fresh(), $stage, $recruiterEmployee);
+    }
     $interview = app(InterviewService::class)->schedule($application->fresh(), ['interviewer_id' => $interviewerEmployee->id, 'scheduled_at' => now()->addDay(), 'mode' => 'video_call', 'round_number' => 1], $recruiterEmployee);
     app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Strong closer.', 'ratings' => ['technical' => 4]], $interviewer);
     app(InterviewService::class)->complete($interview->fresh(), InterviewResult::Selected, $recruiterEmployee);

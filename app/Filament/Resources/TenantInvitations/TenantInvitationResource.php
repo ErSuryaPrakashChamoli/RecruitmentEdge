@@ -24,6 +24,8 @@ class TenantInvitationResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 30;
+
     protected static ?string $navigationLabel = 'Invitations';
 
     protected static ?string $modelLabel = 'invitation';

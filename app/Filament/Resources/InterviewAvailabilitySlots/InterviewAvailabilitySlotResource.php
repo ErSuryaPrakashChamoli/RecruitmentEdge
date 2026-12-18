@@ -31,7 +31,9 @@ class InterviewAvailabilitySlotResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalendarDays;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Candidate Experience';
+    protected static string|UnitEnum|null $navigationGroup = '3 · Interviews';
+
+    protected static ?int $navigationSort = 30;
 
     protected static ?string $navigationLabel = 'Interview Slots';
 

@@ -23,6 +23,7 @@ class DepartmentForm
                     ->disabledOn('edit'),
                 // Status changes after creation are the Deactivate/Activate/Archive actions (with a reason).
                 Toggle::make('is_active')
+                    ->label('Active')
                     ->required()
                     ->default(true)
                     ->visibleOn('create'),

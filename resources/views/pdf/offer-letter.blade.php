@@ -45,12 +45,12 @@
 
     <p class="section-title">Compensation</p>
     <table>
-        <tr><th>Fixed Salary</th><td>{!! $money($offer->fixed_salary) !!}</td></tr>
-        <tr><th>Variable Pay</th><td>{!! $money($offer->variable_salary) !!}</td></tr>
-        <tr><th>Joining Bonus</th><td>{!! $money($offer->joining_bonus) !!}</td></tr>
+        <tr><th>Fixed Pay (per year)</th><td>{!! $money($offer->fixed_salary) !!}</td></tr>
+        <tr><th>Variable Pay (per year)</th><td>{!! $money($offer->variable_salary) !!}</td></tr>
+        <tr><th>Joining Bonus (one time, outside the CTC)</th><td>{!! $money($offer->joining_bonus) !!}</td></tr>
     </table>
 
-    <p class="section-title">Offered CTC</p>
+    <p class="section-title">Offered CTC (per year)</p>
     <p class="amount">{!! $money($offer->offered_ctc) !!}</p>
 
     @if ($offer->offer_expiry)

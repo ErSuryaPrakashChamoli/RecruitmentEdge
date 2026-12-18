@@ -11,12 +11,12 @@
                 <x-recruitment.avatar-initials :name="$candidate->full_name" size="md" />
                 <div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <h2 class="text-lg font-semibold text-gray-950 dark:text-white">{{ $candidate->full_name }}</h2>
+                        <h2 class="text-lg font-semibold text-gray-950 dark:text-white">{{ $record->requisition->designation?->name ?? $record->requisition->code }}</h2>
                         <x-filament::badge :color="$record->current_stage->color()">{{ $record->current_stage->label() }}</x-filament::badge>
                         <x-filament::badge :color="$record->priority->color()" size="xs">{{ $record->priority->label() }}</x-filament::badge>
                     </div>
                     <p class="text-sm text-gray-500 dark:text-gray-400">
-                        {{ $record->application_code }} &middot; {{ $record->requisition->designation?->name ?? $record->requisition->code }}
+                        {{ collect([$record->application_code, $record->requisition->code, $record->requisition->department?->name, $record->requisition->location?->name])->filter()->implode(' · ') }}
                     </p>
                     <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
                         Recruiter: {{ $record->recruiter->fullName() }} &middot; Source: {{ $candidate->source?->name ?? '—' }}
@@ -62,7 +62,7 @@
                             <span @class([
                                 'flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold',
                                 'bg-emerald-500 text-white' => $step['state'] === 'completed',
-                                'bg-blue-600 text-white ring-4 ring-blue-100 dark:ring-blue-500/20' => $step['state'] === 'current',
+                                'bg-primary-600 text-white ring-4 ring-primary-100 dark:ring-primary-500/20' => $step['state'] === 'current',
                                 'bg-rose-500 text-white' => $step['state'] === 'terminal',
                                 'bg-gray-200 text-gray-500 dark:bg-white/10 dark:text-gray-400' => $step['state'] === 'upcoming',
                             ])>

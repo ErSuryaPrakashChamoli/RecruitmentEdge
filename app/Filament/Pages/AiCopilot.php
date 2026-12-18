@@ -67,6 +67,8 @@ class AiCopilot extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'AI Assistant';
 
+    protected static ?int $navigationSort = 10;
+
     protected static ?string $navigationLabel = 'AI Copilot';
 
     protected static ?string $title = 'AI Recruitment Copilot';

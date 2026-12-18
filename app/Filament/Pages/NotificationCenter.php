@@ -41,7 +41,7 @@ class NotificationCenter extends Page implements HasTable
 
     protected static ?string $navigationLabel = 'Notifications';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 30;
 
     protected static ?string $title = 'Notification Center';
 

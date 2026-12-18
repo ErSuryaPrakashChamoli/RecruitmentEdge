@@ -60,7 +60,7 @@
             wire:sort:ignore
             class="mt-2 w-full rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200 dark:bg-white/10 dark:text-gray-300 dark:hover:bg-white/20"
         >
-            Move to…
+            Move to next stage
         </button>
 
         <div class="mt-2 flex items-center gap-2">

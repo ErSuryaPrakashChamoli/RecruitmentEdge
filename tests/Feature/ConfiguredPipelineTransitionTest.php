@@ -72,18 +72,22 @@ test('moving to the next configured stage updates the milestone, pipeline stage 
         ->and($history->is_override)->toBeFalse();
 });
 
-test('the default rule allows skipping skippable stages but not a required one', function (): void {
+test('only the immediate next stage is offered, even when later stages are marked skippable', function (): void {
     $screen = RecruitmentStage::factory()->milestone(CandidateStage::Screened)->create();
     $optional = RecruitmentStage::factory()->milestone(CandidateStage::Screened)->create();
-    $required = RecruitmentStage::factory()->milestone(CandidateStage::Shortlisted)->required()->create();
-    $select = RecruitmentStage::factory()->milestone(CandidateStage::Selected)->create();
-    $application = pipelineApplicationOn([$screen, $optional, $required, $select]);
+    $shortlist = RecruitmentStage::factory()->milestone(CandidateStage::Shortlisted)->create();
+    $application = pipelineApplicationOn([$screen, $optional, $shortlist]);
+    $transitions = app(StageTransitionService::class);
 
-    expect(app(StageTransitionService::class)->allowedNextStages($application)->pluck('code')->all())
-        ->toBe([$optional->code, $required->code]);
+    expect($transitions->allowedNextStages($application)->pluck('code')->all())->toBe([$optional->code]);
 
-    app(StageTransitionService::class)->moveToStage($application, pipelineSnapshotStage($application, $select));
-})->throws(DomainException::class, 'not an allowed transition');
+    expect(fn () => $transitions->moveToStage($application, pipelineSnapshotStage($application, $shortlist)))
+        ->toThrow(DomainException::class, "Candidates move one stage at a time; the next stage is \"{$optional->name}\".");
+
+    $transitions->moveToStage($application, pipelineSnapshotStage($application, $optional));
+
+    expect($transitions->allowedNextStages($application->fresh())->pluck('code')->all())->toBe([$shortlist->code]);
+});
 
 test('explicit transitions restrict the next stages to the configured ones', function (): void {
     $screen = RecruitmentStage::factory()->milestone(CandidateStage::Screened)->create();

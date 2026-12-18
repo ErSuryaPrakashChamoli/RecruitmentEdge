@@ -29,6 +29,8 @@ class SecurityPolicy extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 50;
+
     protected static ?string $navigationLabel = 'Security Policy';
 
     public static function canAccess(): bool

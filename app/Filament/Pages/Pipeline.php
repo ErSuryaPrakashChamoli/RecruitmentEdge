@@ -26,7 +26,6 @@ use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -67,11 +66,11 @@ class Pipeline extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedViewColumns;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = '2 · Candidates & Screening';
 
-    protected static ?string $navigationLabel = 'Pipeline';
+    protected static ?string $navigationLabel = 'Pipeline Board';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 30;
 
     private const int CARDS_PER_COLUMN = 15;
 
@@ -444,27 +443,14 @@ class Pipeline extends Page
     public function moveApplicationAction(): Action
     {
         return Action::make('moveApplication')
-            ->label('Move to…')
+            ->label('Move to next stage')
             ->icon('heroicon-o-arrow-right-circle')
-            ->schema(function (array $arguments) {
-                $application = CandidateApplication::query()->findOrFail($arguments['applicationId']);
-
-                if ($application->pipeline_stage_id !== null) {
-                    return CandidateApplicationsTable::pipelineStageFields($application);
-                }
-
-                return [
-                    Select::make('stage')
-                        ->label('New Stage')
-                        ->options(collect(CandidateStage::cases())
-                            ->filter(fn (CandidateStage $s) => $s->order() >= $application->current_stage->order())
-                            ->mapWithKeys(fn (CandidateStage $s) => [$s->value => $s->label()])
-                            ->all())
-                        ->default($application->current_stage->value)
-                        ->required(),
-                    Textarea::make('remarks'),
-                ];
-            })
+            ->modalHeading('Move to the next stage')
+            ->modalSubmitActionLabel('Save and move')
+            ->modalWidth('2xl')
+            ->schema(fn (array $arguments): array => CandidateApplicationsTable::stageMoveFields(
+                CandidateApplication::query()->findOrFail($arguments['applicationId']),
+            ))
             ->action(function (array $arguments, array $data): void {
                 $application = CandidateApplication::query()->findOrFail($arguments['applicationId']);
 

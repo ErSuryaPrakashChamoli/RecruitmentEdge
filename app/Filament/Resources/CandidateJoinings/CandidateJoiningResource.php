@@ -27,9 +27,13 @@ class CandidateJoiningResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserPlus;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = '4 · Offer, Joining & Handover';
 
-    protected static ?string $navigationLabel = 'Joining Tracker';
+    protected static ?int $navigationSort = 20;
+
+    protected static ?string $navigationLabel = 'Joining & Handover';
+
+    protected static ?string $modelLabel = 'joining';
 
     public static function form(Schema $schema): Schema
     {

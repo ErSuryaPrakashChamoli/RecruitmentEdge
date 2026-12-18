@@ -49,7 +49,6 @@ class RecruitmentStagesTable
                 TextColumn::make('allowed_next_stages_count')
                     ->label('Transitions')
                     ->formatStateUsing(fn (int $state): string => $state === 0 ? 'Default' : "{$state} explicit"),
-                IconColumn::make('is_skippable')->label('Skippable')->boolean()->toggleable(),
                 IconColumn::make('is_terminal')->label('Terminal')->boolean()->toggleable(),
                 IconColumn::make('is_active')->label('Active')->boolean(),
             ])

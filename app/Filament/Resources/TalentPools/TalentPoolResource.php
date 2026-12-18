@@ -32,7 +32,9 @@ class TalentPoolResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleGroup;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = '1 · Requisition & Sourcing';
+
+    protected static ?int $navigationSort = 50;
 
     protected static ?string $navigationLabel = 'Talent Pools';
 

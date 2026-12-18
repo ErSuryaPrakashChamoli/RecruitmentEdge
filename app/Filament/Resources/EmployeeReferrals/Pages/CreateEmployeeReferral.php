@@ -15,6 +15,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 /**
  * "Submit a referral". Runs duplicate detection through ReferralService: when the candidate
@@ -33,6 +34,27 @@ class CreateEmployeeReferral extends CreateRecord
      * @var array<int, array<string, mixed>>
      */
     public array $duplicateMatches = [];
+
+    /**
+     * Duplicates are first checked on the raw form state, before validation stores an uploaded
+     * resume (a halt after that leaves a stored path Filament refuses on the next submit).
+     * ReferralService repeats the check as the authority.
+     */
+    protected function beforeValidate(): void
+    {
+        $state = $this->form->getRawState();
+        $choice = $state['existing_candidate_choice'] ?? null;
+
+        if (filled($choice) && ($choice !== 'new' || filled($state['duplicate_override_reason'] ?? null))) {
+            return;
+        }
+
+        $matches = app(CandidateDuplicateDetector::class)->strongMatches($state);
+
+        if ($matches->isNotEmpty()) {
+            $this->haltForDuplicates($matches);
+        }
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -71,23 +93,31 @@ class CreateEmployeeReferral extends CreateRecord
                 $justification,
             );
         } catch (DuplicateCandidateFoundException $e) {
-            $this->duplicateMatches = $e->matches
-                ->map(fn (DuplicateCandidateMatch $match) => ['id' => $match->candidate->id, ...$match->maskedSummary()])
-                ->all();
-
-            Notification::make()
-                ->title('This candidate is already in our system')
-                ->body('Choose the existing candidate below to refer them.')
-                ->warning()
-                ->persistent()
-                ->send();
-
-            throw new Halt;
+            $this->haltForDuplicates($e->matches);
         } catch (DomainException $e) {
             Notification::make()->title('Referral not submitted')->body($e->getMessage())->danger()->persistent()->send();
 
             throw new Halt;
         }
+    }
+
+    /**
+     * @param  Collection<int, DuplicateCandidateMatch>  $matches
+     */
+    private function haltForDuplicates(Collection $matches): never
+    {
+        $this->duplicateMatches = $matches
+            ->map(fn (DuplicateCandidateMatch $match) => ['id' => $match->candidate->id, ...$match->maskedSummary()])
+            ->all();
+
+        Notification::make()
+            ->title('This candidate is already in our system')
+            ->body('Choose the existing candidate below to refer them.')
+            ->warning()
+            ->persistent()
+            ->send();
+
+        throw new Halt;
     }
 
     protected function getCreatedNotificationTitle(): ?string

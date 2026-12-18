@@ -65,7 +65,7 @@ test('an authorised user hands an accepted offer over: RMS sends candidate.hande
         ->and($sent)->event_type->toBe('candidate.handed_over')->event_id->toBe($event->event_id)
         ->and(array_keys($sent['data']))->toBe(['candidate', 'application_id', 'requisition_id', 'offer', 'position', 'manager', 'handover', 'documents'])
         ->and($sent['data']['handover'])->toBe(['reference' => 'HO-2026-000001', 'handed_over_at' => '2026-12-14T09:00:00+00:00', 'preboarding_completed_at' => '2026-12-13T17:00:00+00:00'])
-        ->and($sent['data']['offer'])->toMatchArray(['id' => 'OFR-2026-000101', 'status' => 'accepted', 'expected_joining_date' => '2027-01-04'])
+        ->and($sent['data']['offer'])->toMatchArray(['id' => 'OFR-2026-000101', 'status' => 'accepted', 'expected_joining_date' => '2027-01-04', 'ctc' => '1200000.00', 'currency' => 'INR'])
         ->and($sent['data']['documents'])->toHaveCount(1)
         ->and($sent['data']['documents'][0])->toMatchArray(['type' => 'id_proof', 'sha256' => hash('sha256', "%PDF-1.4 fixture ID proof\n"), 'verified' => true, 'mime_type' => 'application/pdf'])
         ->and($sent['data']['documents'][0]['id'])->toMatch('/^DOC-[0-9A-F]{24}$/')
@@ -73,6 +73,23 @@ test('an authorised user hands an accepted offer over: RMS sends candidate.hande
         ->and($audit->changes)->toMatchArray(['reference' => 'HO-2026-000001', 'event_id' => $event->event_id, 'approved_by_user_id' => $this->humiq->admin->id])
         // HumIQ hears the reference and the times, never who approved it.
         ->and(str_contains(json_encode($sent), (string) $this->humiq->admin->email))->toBeFalse();
+});
+
+test('the approver sees the yearly CTC HumIQ will receive, when they may see pay', function (): void {
+    $joining = HumiqWorld::readyForHandover();
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee(['CTC sent: ₹12,00,000 a year (₹1,00,000 a month)', 'works out the salary breakup']);
+
+    $this->humiq->admin->roles->each(fn ($role) => $role->revokePermissionTo('compensation.view'));
+    $this->actingAs($this->humiq->admin->fresh());
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee('creates an upcoming joiner')
+        ->assertMountedActionModalDontSee('CTC sent');
 });
 
 test('a hand-over after the offer events goes out after them, in order, for the same candidate', function (): void {
@@ -101,6 +118,7 @@ test('RMS\'s checks hold a hand-over back until its own steps are complete', fun
     'joining documents not submitted' => [fn (CandidateJoining $joining) => $joining->forceFill(['documents_status' => DocumentStatus::Pending])->save(), 'documents are not submitted'],
     'joining date in the past' => [fn (CandidateJoining $joining) => $joining->forceFill(['expected_doj' => '2026-12-13'])->save(), 'joining date has passed'],
     'offer withdrawn' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['status' => OfferStatus::Withdrawn])->save(), 'offer is not accepted'],
+    'offer without a CTC' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['offered_ctc' => null])->save(), 'The offer has no CTC'],
     'joining closed' => [fn (CandidateJoining $joining) => $joining->forceFill(['status' => JoiningStatus::Dropout])->save(), 'The joining is Dropout'],
 ]);
 

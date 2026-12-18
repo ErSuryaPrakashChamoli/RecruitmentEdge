@@ -30,6 +30,8 @@ class AiConversationResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'AI Assistant';
 
+    protected static ?int $navigationSort = 40;
+
     protected static ?string $navigationLabel = 'AI Conversations';
 
     protected static ?string $recordTitleAttribute = 'title';

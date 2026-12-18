@@ -25,6 +25,8 @@ class Integrations extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 100;
+
     protected static ?string $navigationLabel = 'Integrations';
 
     protected static ?string $title = 'Integrations';

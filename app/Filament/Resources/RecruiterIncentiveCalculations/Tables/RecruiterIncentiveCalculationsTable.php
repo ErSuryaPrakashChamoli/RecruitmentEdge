@@ -65,18 +65,16 @@ class RecruiterIncentiveCalculationsTable
                 SelectFilter::make('status')
                     ->options(collect(IncentiveCalculationStatus::cases())->mapWithKeys(fn (IncentiveCalculationStatus $s) => [$s->value => $s->label()])),
             ])
-            ->headerActions([
-                // Phase 8.8 (SEC-88-15): the export carries incentive amounts — pay needs compensation.view.
-                ExportAction::make()
-                    ->exporter(RecruiterIncentiveCalculationExporter::class)
-                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export') && (bool) auth()->user()?->can('compensation.view')),
-            ])
             ->recordActions([
                 ViewAction::make(),
                 ...IncentiveLifecycleActions::make(),
                 self::adjustAction(),
             ])
-            ->toolbarActions([])
+            ->toolbarActions([
+                // Phase 8.8 (SEC-88-15): the export carries incentive amounts — pay needs compensation.view.
+                ExportAction::make()
+                    ->exporter(RecruiterIncentiveCalculationExporter::class)
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export') && (bool) auth()->user()?->can('compensation.view')), ])
             ->emptyStateHeading('No incentive calculations yet')
             ->emptyStateDescription('Calculations are generated automatically when a candidate joins.')
             ->emptyStateIcon('heroicon-o-banknotes');

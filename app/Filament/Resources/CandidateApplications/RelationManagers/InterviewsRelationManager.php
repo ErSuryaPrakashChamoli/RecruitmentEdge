@@ -14,6 +14,7 @@ use App\Services\InterviewService;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -75,7 +76,7 @@ class InterviewsRelationManager extends RelationManager
             ->label('Schedule Interview')
             ->icon('heroicon-o-calendar-days')
             ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage'))
-            ->schema(fn (): array => InterviewForm::schedulingFields($this->getOwnerRecord()))
+            ->schema(fn (): array => [Grid::make(2)->schema(InterviewForm::schedulingFields($this->getOwnerRecord()))])
             ->action(function (array $data): void {
                 /** @var CandidateApplication $application */
                 $application = $this->getOwnerRecord();
