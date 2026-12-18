@@ -59,9 +59,12 @@ return [
         'from' => env('TWILIO_SMS_FROM'),
     ],
 
+    // Optional GOOGLE_CALENDAR_REDIRECT_URI: when set it must equal the app's own callback,
+    // APP_URL/integrations/calendar/google_calendar/callback (connecting is refused otherwise).
     'google_calendar' => [
         'client_id' => env('GOOGLE_CALENDAR_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CALENDAR_CLIENT_SECRET'),
+        'redirect_uri' => env('GOOGLE_CALENDAR_REDIRECT_URI'),
     ],
 
     'microsoft_graph' => [

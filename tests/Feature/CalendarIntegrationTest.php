@@ -108,8 +108,12 @@ test('a failed token refresh marks the connection for reconnection', function ()
     Http::fake(['oauth2.googleapis.com/token' => Http::response(['error' => 'invalid_grant'], 400)]);
     $broken = CalendarConnection::factory()->create(['token_expires_at' => now()->subMinute()]);
 
-    expect(fn () => app(CalendarSyncService::class)->sync(calendarInterview($broken->employee), 'create'))->toThrow(DomainException::class, 'reconnect');
-    expect($broken->fresh()->status)->toBe('error');
+    $result = app(CalendarSyncService::class)->sync(calendarInterview($broken->employee), 'create');
+
+    expect($result->ok)->toBeFalse()
+        ->and($result->retryable)->toBeFalse()
+        ->and($result->error)->toContain('reconnect')
+        ->and($broken->fresh()->status)->toBe('error');
 });
 
 test('a temporary calendar failure is retried by the job and never changes the interview', function (): void {

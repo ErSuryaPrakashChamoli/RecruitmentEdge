@@ -9,10 +9,14 @@ use Carbon\CarbonInterface;
  */
 final readonly class OAuthTokens
 {
+    /**
+     * @param  array<int, string>  $scopes  the scopes the account owner granted (empty: the provider did not say)
+     */
     public function __construct(
         public string $accessToken,
         public ?string $refreshToken,
         public CarbonInterface $expiresAt,
         public ?string $accountEmail = null,
+        public array $scopes = [],
     ) {}
 }
