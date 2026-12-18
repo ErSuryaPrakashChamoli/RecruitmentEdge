@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Integrations\Calendar\CalendarConnectionService;
+use App\Services\Integrations\Calendar\CalendarScopesNotGranted;
 use App\Services\Tenancy\TenantContext;
 use DomainException;
 use Filament\Notifications\Notification;
@@ -17,7 +18,8 @@ use Throwable;
 /**
  * OAuth connect flow for an employee's own calendar (Phase 5). The `state` value is kept in the
  * session and must round-trip unchanged (CSRF protection for the callback); tokens never appear
- * in a URL, response or log.
+ * in a URL, response or log. Both legs use CalendarConnectionService::redirectUri(), the URL the
+ * provider must have registered: APP_URL/integrations/calendar/{provider}/callback.
  */
 class CalendarOAuthController extends Controller
 {
@@ -28,7 +30,7 @@ class CalendarOAuthController extends Controller
         abort_unless((bool) $request->user()?->can('calendar.connect') && $request->user()?->employee !== null, 403);
 
         try {
-            $auth = $connections->authorizationRequest($provider, route('integrations.calendar.callback', $provider));
+            $auth = $connections->authorizationRequest($provider);
         } catch (DomainException $e) {
             return $this->back($e->getMessage(), 'danger');
         }
@@ -62,7 +64,9 @@ class CalendarOAuthController extends Controller
         }
 
         try {
-            $connections->complete($user->employee, $provider, (string) $request->query('code'), route('integrations.calendar.callback', $provider));
+            $connections->complete($user->employee, $provider, (string) $request->query('code'));
+        } catch (CalendarScopesNotGranted $e) {
+            return $this->back($e->getMessage(), 'danger');
         } catch (Throwable $e) {
             report($e);
 

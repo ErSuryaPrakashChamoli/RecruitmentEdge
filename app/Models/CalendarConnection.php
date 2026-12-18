@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * serialisation and excluded from audit diffs (Auditable skips hidden attributes). Written only
  * by CalendarConnectionService (OAuth callback, token refresh, disconnect).
  */
-#[Fillable(['employee_id', 'provider', 'account_email', 'access_token', 'refresh_token', 'token_expires_at', 'calendar_id', 'status', 'last_error', 'connected_at', 'last_synced_at'])]
+#[Fillable(['employee_id', 'provider', 'account_email', 'access_token', 'refresh_token', 'token_expires_at', 'calendar_id', 'calendar_name', 'granted_scopes', 'status', 'last_error', 'connected_at', 'last_synced_at'])]
 #[Hidden(['access_token', 'refresh_token'])]
 class CalendarConnection extends Model
 {
@@ -29,6 +29,7 @@ class CalendarConnection extends Model
             'access_token' => 'encrypted',
             'refresh_token' => 'encrypted',
             'token_expires_at' => 'datetime',
+            'granted_scopes' => 'array',
             'connected_at' => 'datetime',
             'last_synced_at' => 'datetime',
         ];
@@ -50,5 +51,19 @@ class CalendarConnection extends Model
     public function tokenExpired(): bool
     {
         return $this->token_expires_at === null || $this->token_expires_at->subMinute()->isPast();
+    }
+
+    /**
+     * Whether the account owner granted this scope. Connections made before scopes were recorded
+     * (granted_scopes null) were granted everything the app asked for then.
+     */
+    public function grantedScope(string $scope): bool
+    {
+        return $this->granted_scopes === null || in_array($scope, $this->granted_scopes, true);
+    }
+
+    public function calendarLabel(): string
+    {
+        return $this->calendar_name ?? ($this->calendar_id === 'primary' ? 'Primary calendar' : $this->calendar_id);
     }
 }
