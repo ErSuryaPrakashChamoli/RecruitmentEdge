@@ -7,7 +7,8 @@ use App\Models\User;
 
 /**
  * Employees manage their own calendar connection (calendar.connect); integrations.manage users may
- * see and disconnect anyone's. Tokens are never shown to anyone.
+ * see and disconnect anyone's. Tokens are never shown to anyone. Only the owner lists and chooses
+ * the account's calendars — their names are the owner's business.
  */
 class CalendarConnectionPolicy
 {
@@ -29,6 +30,11 @@ class CalendarConnectionPolicy
     public function update(User $user, CalendarConnection $calendarConnection): bool
     {
         return $this->view($user, $calendarConnection);
+    }
+
+    public function selectCalendar(User $user, CalendarConnection $calendarConnection): bool
+    {
+        return $user->can('calendar.connect') && $user->employee_id !== null && $calendarConnection->employee_id === $user->employee_id;
     }
 
     public function delete(User $user, CalendarConnection $calendarConnection): bool

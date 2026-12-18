@@ -4,7 +4,9 @@ namespace App\Services\Integrations\Calendar\Providers;
 
 use App\Models\CalendarConnection;
 use App\Services\Communication\Data\IntegrationTestResult;
+use App\Services\Integrations\Calendar\CalendarAuthorizationLost;
 use App\Services\Integrations\Calendar\CalendarProvider;
+use App\Services\Integrations\Calendar\CalendarProviderUnavailable;
 use App\Services\Integrations\Calendar\Data\CalendarEventData;
 use App\Services\Integrations\Calendar\Data\CalendarEventResult;
 use App\Services\Integrations\Calendar\Data\OAuthTokens;
@@ -81,7 +83,7 @@ class MicrosoftCalendarProvider implements CalendarProvider
 
     public function exchangeCode(string $code, string $redirectUri): OAuthTokens
     {
-        $response = Http::asForm()->timeout(15)->post($this->authority().'/token', [
+        $response = $this->tokenRequest([
             'client_id' => config('services.microsoft_graph.client_id'),
             'client_secret' => config('services.microsoft_graph.client_secret'),
             'code' => $code,
@@ -99,7 +101,11 @@ class MicrosoftCalendarProvider implements CalendarProvider
 
     public function refresh(CalendarConnection $connection): OAuthTokens
     {
-        $response = Http::asForm()->timeout(15)->post($this->authority().'/token', [
+        if (blank($connection->refresh_token)) {
+            throw new CalendarAuthorizationLost('No Microsoft refresh token is stored for this connection.');
+        }
+
+        $response = $this->tokenRequest([
             'client_id' => config('services.microsoft_graph.client_id'),
             'client_secret' => config('services.microsoft_graph.client_secret'),
             'refresh_token' => $connection->refresh_token,
@@ -107,22 +113,60 @@ class MicrosoftCalendarProvider implements CalendarProvider
             'scope' => 'offline_access User.Read Calendars.ReadWrite',
         ]);
 
-        $this->ensureOk($response, 'token refresh');
+        if (! $response->successful()) {
+            throw $response->json('error') === 'invalid_grant'
+                ? new CalendarAuthorizationLost('Microsoft refused the token refresh (invalid_grant).')
+                : new CalendarProviderUnavailable("Microsoft token refresh failed ({$response->status()}).");
+        }
 
         return new OAuthTokens((string) $response->json('access_token'), $response->json('refresh_token') ?? $connection->refresh_token, now()->addSeconds((int) $response->json('expires_in', 3600)), $connection->account_email);
     }
 
-    public function createEvent(CalendarConnection $connection, CalendarEventData $event): CalendarEventResult
+    /**
+     * Microsoft has no per-grant revocation for a delegated token (revokeSignInSessions would sign
+     * the person out everywhere); disconnecting forgets the tokens only.
+     */
+    public function revoke(CalendarConnection $connection): bool
     {
-        return $this->eventCall(fn () => Http::withToken((string) $connection->access_token)->timeout(15)->post(self::GRAPH.'/me/events', $this->payload($event)));
+        return false;
     }
 
-    public function updateEvent(CalendarConnection $connection, string $externalEventId, CalendarEventData $event): CalendarEventResult
+    public function calendars(CalendarConnection $connection): array
+    {
+        try {
+            $response = Http::withToken((string) $connection->access_token)->timeout(15)->get(self::GRAPH.'/me/calendars', ['$select' => 'id,name,canEdit,isDefaultCalendar', '$top' => 100]);
+        } catch (ConnectionException) {
+            throw new CalendarProviderUnavailable('Microsoft Graph calendar list unreachable.');
+        }
+
+        if (! $response->successful()) {
+            throw new CalendarProviderUnavailable("Microsoft Graph calendar list failed ({$response->status()}).");
+        }
+
+        return collect($response->json('value', []))
+            ->filter(fn (array $calendar) => (bool) ($calendar['canEdit'] ?? false))
+            ->map(fn (array $calendar) => ['id' => (string) $calendar['id'], 'name' => (string) ($calendar['name'] ?? $calendar['id']), 'primary' => (bool) ($calendar['isDefaultCalendar'] ?? false)])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Graph event ids are unique in the mailbox, so only creation names the calendar; update,
+     * cancel and get use /me/events/{id}.
+     */
+    public function createEvent(CalendarConnection $connection, string $calendarId, CalendarEventData $event): CalendarEventResult
+    {
+        $url = $calendarId === 'primary' ? self::GRAPH.'/me/events' : self::GRAPH.'/me/calendars/'.rawurlencode($calendarId).'/events';
+
+        return $this->eventCall(fn () => Http::withToken((string) $connection->access_token)->timeout(15)->post($url, $this->payload($event)));
+    }
+
+    public function updateEvent(CalendarConnection $connection, string $calendarId, string $externalEventId, CalendarEventData $event): CalendarEventResult
     {
         return $this->eventCall(fn () => Http::withToken((string) $connection->access_token)->timeout(15)->patch(self::GRAPH.'/me/events/'.rawurlencode($externalEventId), $this->payload($event)));
     }
 
-    public function cancelEvent(CalendarConnection $connection, string $externalEventId): CalendarEventResult
+    public function cancelEvent(CalendarConnection $connection, string $calendarId, string $externalEventId): CalendarEventResult
     {
         try {
             $response = Http::withToken((string) $connection->access_token)->timeout(15)
@@ -131,12 +175,12 @@ class MicrosoftCalendarProvider implements CalendarProvider
             return CalendarEventResult::failed('Microsoft Graph unreachable: '.$e->getMessage(), retryable: true);
         }
 
-        return $response->successful() || $response->status() === 404
+        return $response->successful() || in_array($response->status(), [404, 410], true)
             ? new CalendarEventResult(true, $externalEventId)
-            : CalendarEventResult::failed('Microsoft Graph error '.$response->status(), $response->serverError() || $response->status() === 429);
+            : CalendarEventResult::failed('Microsoft Graph error '.$response->status(), $response->serverError() || in_array($response->status(), [401, 429], true), $response->status());
     }
 
-    public function getEvent(CalendarConnection $connection, string $externalEventId): CalendarEventResult
+    public function getEvent(CalendarConnection $connection, string $calendarId, string $externalEventId): CalendarEventResult
     {
         return $this->eventCall(fn () => Http::withToken((string) $connection->access_token)->timeout(15)->get(self::GRAPH.'/me/events/'.rawurlencode($externalEventId)));
     }
@@ -149,7 +193,9 @@ class MicrosoftCalendarProvider implements CalendarProvider
             'endTime' => ['dateTime' => $end->copy()->utc()->format('Y-m-d\TH:i:s'), 'timeZone' => 'UTC'],
         ]);
 
-        $this->ensureOk($response, 'schedule lookup');
+        if (! $response->successful()) {
+            throw new CalendarProviderUnavailable("Microsoft schedule lookup failed ({$response->status()}).");
+        }
 
         return collect($response->json('value.0.scheduleItems', []))
             ->filter(fn (array $item) => in_array($item['status'] ?? '', ['busy', 'oof', 'tentative'], true))
@@ -186,10 +232,22 @@ class MicrosoftCalendarProvider implements CalendarProvider
         }
 
         if (! $response->successful()) {
-            return CalendarEventResult::failed('Microsoft Graph error '.$response->status().': '.($response->json('error.message') ?? 'unknown'), $response->serverError() || $response->status() === 429);
+            return CalendarEventResult::failed('Microsoft Graph error '.$response->status().': '.($response->json('error.message') ?? 'unknown'), $response->serverError() || in_array($response->status(), [401, 429], true), $response->status());
         }
 
         return new CalendarEventResult(true, $response->json('id'), $response->json('onlineMeeting.joinUrl'), null);
+    }
+
+    /**
+     * @param  array<string, mixed>  $form
+     */
+    private function tokenRequest(array $form): Response
+    {
+        try {
+            return Http::asForm()->timeout(15)->post($this->authority().'/token', $form);
+        } catch (ConnectionException) {
+            throw new CalendarProviderUnavailable('Microsoft token endpoint unreachable.');
+        }
     }
 
     private function authority(): string
