@@ -100,6 +100,38 @@ return [
             'email' => env('PLATFORM_ADMIN_EMAIL'),
             'password' => env('PLATFORM_ADMIN_PASSWORD'),
         ],
+        /*
+         * The rest of the platform team: one sign-in per role (keyed by PlatformRole value), created
+         * like the administrator. A role without an email is skipped; the name defaults to the
+         * role's label.
+         */
+        'team' => [
+            'sales' => [
+                'name' => env('PLATFORM_SALES_NAME'),
+                'email' => env('PLATFORM_SALES_EMAIL'),
+                'password' => env('PLATFORM_SALES_PASSWORD'),
+            ],
+            'customer_success' => [
+                'name' => env('PLATFORM_CUSTOMER_SUCCESS_NAME'),
+                'email' => env('PLATFORM_CUSTOMER_SUCCESS_EMAIL'),
+                'password' => env('PLATFORM_CUSTOMER_SUCCESS_PASSWORD'),
+            ],
+            'finance' => [
+                'name' => env('PLATFORM_FINANCE_NAME'),
+                'email' => env('PLATFORM_FINANCE_EMAIL'),
+                'password' => env('PLATFORM_FINANCE_PASSWORD'),
+            ],
+            'support' => [
+                'name' => env('PLATFORM_SUPPORT_NAME'),
+                'email' => env('PLATFORM_SUPPORT_EMAIL'),
+                'password' => env('PLATFORM_SUPPORT_PASSWORD'),
+            ],
+            'compliance' => [
+                'name' => env('PLATFORM_COMPLIANCE_NAME'),
+                'email' => env('PLATFORM_COMPLIANCE_EMAIL'),
+                'password' => env('PLATFORM_COMPLIANCE_PASSWORD'),
+            ],
+        ],
         'tenant' => [
             'slug' => env('BOOTSTRAP_TENANT_SLUG'),
             'name' => env('BOOTSTRAP_TENANT_NAME'),
