@@ -17,17 +17,21 @@ use Illuminate\Support\Carbon;
  *
  *   candidate {id, first_name, middle_name, last_name, date_of_birth, gender, personal_email, personal_phone},
  *   application_id, requisition_id,
- *   offer {id, status, released_at, accepted_at, expected_joining_date, ctc, currency, salary_template},
- *   position {company, location, department, designation, grade, level, employment_type},
+ *   offer {id, status, released_at, accepted_at, expected_joining_date, ctc, variable_pay, joining_bonus, currency, salary_template},
+ *   position {company, location, department, designation, grade, level, employment_type, codes {the same fields}},
  *   manager {employee_code, email},
  *   handover {reference, handed_over_at, preboarding_completed_at}   ← candidate.handed_over only (contract 1.1)
  *   documents [{id, type, file_name, url, sha256, mime_type, size_bytes, verified}]   ← added at send time (HumiqDocuments)
  *
  * References are RMS business codes (CAND-…, the application, requisition and offer codes), never
- * database ids. Organisation values are the names shown in RMS; HumIQ maps them to its own masters.
- * RMS keeps no date of birth, gender, grade, level or salary template: those are sent as null.
+ * database ids. Organisation values are the names shown in RMS. Once HumIQ has given its lists
+ * (contract 1.2, HumiqCatalogues) they come with HumIQ's own codes (`position.codes`, null where RMS does
+ * not know one), the grade, level and company chosen for the hire, and `salary_template`: the code of the
+ * salary structure (HumiqPlacement). Without the lists HumIQ maps the names to its own masters.
+ * RMS keeps no date of birth or gender: those are sent as null.
  * `offer.ctc` is the CTC of one year (OfferCompensation), which HumIQ takes as its "Annual CTC" and
- * splits with its own salary structure: RMS sends no breakup, and the joining bonus is not in it.
+ * splits with that salary structure: RMS sends no breakup. `variable_pay` is the part of it paid on
+ * performance; `joining_bonus` is paid once and is not in it ("0.00": there is none).
  * The data is taken as committed in the change's own transaction.
  */
 final class HumiqPayload
@@ -48,6 +52,9 @@ final class HumiqPayload
         $tenant = TenantContext::current()->requireTenant();
         $releasedAt = $offer->statusHistory()->reorder()->where('to_status', OfferStatus::Released->value)->orderBy('id')->value('created_at');
         $manager = $requisition?->reportingManager ?? $requisition?->hiringManager;
+        $joiningDate = ($joining?->expected_doj ?? $offer->expected_joining_date)?->toDateString();
+        $lists = app(HumiqCatalogues::class)->lists();
+        $placement = $lists !== null ? HumiqPlacement::of($offer, $lists, $joiningDate) : null;
 
         return [
             'candidate' => [
@@ -65,19 +72,22 @@ final class HumiqPayload
                 'status' => $offer->status === OfferStatus::Rejected ? 'declined' : $offer->status->value,
                 'released_at' => $releasedAt !== null ? Carbon::parse($releasedAt)->toIso8601String() : null,
                 'accepted_at' => $offer->accepted_at?->toIso8601String(),
-                'expected_joining_date' => ($joining?->expected_doj ?? $offer->expected_joining_date)?->toDateString(),
+                'expected_joining_date' => $joiningDate,
                 'ctc' => $offer->offered_ctc !== null ? (string) $offer->offered_ctc : null,
+                'variable_pay' => (string) ($offer->variable_salary ?? '0.00'),
+                'joining_bonus' => (string) ($offer->joining_bonus ?? '0.00'),
                 'currency' => $tenant->currency ?: 'INR',
-                'salary_template' => null,
+                'salary_template' => $placement?->structure ?? $offer->humiq_structure_code,
             ],
             'position' => [
-                'company' => $tenant->legal_name ?: $tenant->name,
+                'company' => $placement?->name('company') ?? ($tenant->legal_name ?: $tenant->name),
                 'location' => $offer->location?->name ?? $requisition?->location?->name,
                 'department' => $requisition?->department?->name,
                 'designation' => $offer->designation?->name ?? $requisition?->designation?->name,
-                'grade' => null,
-                'level' => null,
+                'grade' => $placement?->name('grade'),
+                'level' => $placement?->name('level'),
                 'employment_type' => $requisition?->employment_type?->label(),
+                'codes' => $placement?->positionCodes(),
             ],
             'manager' => $manager instanceof Employee ? ['employee_code' => $manager->employee_code, 'email' => $manager->email] : null,
             ...($handover !== null ? ['handover' => $handover] : []),

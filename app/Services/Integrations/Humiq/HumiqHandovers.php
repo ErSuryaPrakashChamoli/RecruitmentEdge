@@ -22,10 +22,12 @@ use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\OfferService;
 use App\Services\SequenceCodeGenerator;
 use DomainException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * RMS's formal hand-over of an accepted offer to HumIQ (contract 1.1 §3–4): an authorised user
@@ -45,8 +47,12 @@ use Illuminate\Support\Facades\DB;
  * - an expected joining date is set and not past (business calendar) — HumIQ parks it otherwise;
  * - HumIQ has not reported this hire joined or not joining, the hand-over is still open in HumIQ,
  *   and no earlier send of it is still on its way or failed.
- * The company is not checked in RMS: RMS sends its organisation's legal name, and HumIQ's list of
- * companies the connection may hire into is HumIQ's (a refusal comes back as handover.rejected).
+ * - once HumIQ has given its lists (contract 1.2): the company, place, department, designation and
+ *   employment type stand for HumIQ records, and one salary structure applies (HumiqPlacement) — so
+ *   HumIQ works the salary out from the CTC with exactly what RMS approved. The approver may settle
+ *   these in the hand-over itself ($choices).
+ * Without the lists the company is not checked in RMS: RMS sends its organisation's legal name, and
+ * a refusal comes back as handover.rejected.
  *
  * One hand-over per application per connection, reference HO-<year>-<n>. Sending it again after
  * HumIQ put it on hold or refused it (or after a change) keeps the reference, records a new event
@@ -64,6 +70,8 @@ class HumiqHandovers
         private readonly HumiqOutbox $outbox,
         private readonly HierarchyService $hierarchy,
         private readonly SequenceCodeGenerator $codes,
+        private readonly HumiqCatalogues $catalogues,
+        private readonly OfferService $offers,
     ) {}
 
     /**
@@ -109,7 +117,18 @@ class HumiqHandovers
     }
 
     /**
-     * What keeps the joining from being handed over now; empty when it is ready.
+     * The hire in HumIQ's terms, or null when HumIQ has not given its lists or there is no offer.
+     */
+    public function placement(CandidateJoining $joining): ?HumiqPlacement
+    {
+        $lists = $this->catalogues->lists();
+        $offer = $joining->offer_id !== null ? Offer::query()->find($joining->offer_id) : null;
+
+        return $lists !== null && $offer !== null ? HumiqPlacement::of($offer, $lists, $joining->expected_doj?->toDateString()) : null;
+    }
+
+    /**
+     * What keeps the joining from being handed over now, HumIQ's choices (placement()) apart; empty when it is ready.
      *
      * @return list<string>
      */
@@ -180,9 +199,11 @@ class HumiqHandovers
     /**
      * Approves and sends the hand-over (the approval is the authorised user's action itself).
      *
+     * @param  array<string, mixed>  $choices  what the approver settled with it: any of Offer::HUMIQ, and `matches` (list => HumIQ code) for RMS values HumIQ did not know
+     *
      * @throws DomainException when the actor may not, or RMS's steps are not complete
      */
-    public function handOver(CandidateJoining $joining, User $actor): HumiqHandover
+    public function handOver(CandidateJoining $joining, User $actor, array $choices = []): HumiqHandover
     {
         if (! $this->mayApprove($actor, $joining)) {
             throw new DomainException('Handing a candidate over to HumIQ needs the joining.confirm and offers.release permissions, with the candidate in your team.');
@@ -190,68 +211,123 @@ class HumiqHandovers
 
         $connection = HumiqConnectionService::current() ?? throw new DomainException('Set up the HumIQ connection first (Administration → HumIQ HRMS).');
 
-        return DB::transaction(function () use ($joining, $actor, $connection): HumiqHandover {
-            RowLock::key(CandidateApplication::class, (int) $joining->candidate_application_id);
-            RowLock::fresh($joining);
+        try {
+            return DB::transaction(fn (): HumiqHandover => $this->approve($joining, $actor, $connection, $choices));
+        } catch (Throwable $e) {
+            // Matches made in this hand-over went with it.
+            $this->catalogues->forget();
 
-            $problems = $this->problems($joining, $connection);
+            throw $e;
+        }
+    }
 
-            if ($problems !== []) {
-                throw new DomainException('Not ready for HumIQ: '.implode(' ', $problems));
-            }
+    /**
+     * @param  array<string, mixed>  $choices
+     */
+    private function approve(CandidateJoining $joining, User $actor, IntegrationConnection $connection, array $choices): HumiqHandover
+    {
+        RowLock::key(CandidateApplication::class, (int) $joining->candidate_application_id);
+        RowLock::fresh($joining);
+        $this->settle($joining, $choices);
 
-            /** @var Offer $offer */
-            $offer = Offer::query()->findOrFail($joining->offer_id);
-            /** @var CandidateApplication $application */
-            $application = CandidateApplication::query()->findOrFail($joining->candidate_application_id);
-            /** @var HumiqHandover|null $handover */
-            $handover = HumiqHandover::query()->where('integration_connection_id', $connection->id)
-                ->where('candidate_application_id', $application->id)->lockForUpdate()->first();
-            $before = $handover !== null ? ['status' => $handover->status->value, 'offer_id' => $handover->offer_id, 'times_sent' => $handover->times_sent] : null;
+        $placement = $this->placement($joining);
+        $problems = [...$this->problems($joining, $connection), ...($placement?->problems() ?? [])];
 
-            $attributes = [
-                'offer_id' => $offer->id,
-                'candidate_joining_id' => $joining->id,
-                'status' => HumiqHandoverStatus::Sent,
-                'action_by' => null,
-                'reasons' => null,
-                'handed_over_at' => now()->startOfSecond(),
-                'preboarding_completed_at' => self::preboardingCompletedAt($joining),
-                'approved_by' => $actor->getKey(),
-                'next_reconcile_at' => HumiqReconciliation::nextRun(),
-                'reconcile_error' => null,
-            ];
+        if ($problems !== []) {
+            throw new DomainException('Not ready for HumIQ: '.implode(' ', $problems));
+        }
 
-            if ($handover === null) {
-                $handover = HumiqHandover::query()->create([
-                    ...$attributes,
-                    'integration_connection_id' => $connection->id,
-                    'reference' => $this->codes->next('HO'),
-                    'candidate_id' => $application->candidate_id,
-                    'candidate_application_id' => $application->id,
-                    'times_sent' => 1,
-                ]);
-            } else {
-                $handover->forceFill([...$attributes, 'times_sent' => (int) $handover->times_sent + 1])->save();
-            }
+        /** @var Offer $offer */
+        $offer = Offer::query()->findOrFail($joining->offer_id);
 
-            $event = $this->outbox->handedOver($connection, $handover, $offer, $joining);
-            $handover->forceFill(['outbox_event_id' => $event->id])->save();
+        if ($placement !== null) {
+            $this->keepOnOffer($offer, $placement->offerColumns());
+        }
 
-            /** @var Candidate $candidate */
-            $candidate = Candidate::query()->withTrashed()->findOrFail($application->candidate_id);
-            AuditLog::record($candidate, 'humiq_handover_approved', $before, [
-                'reference' => $handover->reference,
-                'application' => $application->application_code,
-                'offer' => $offer->offer_code,
-                'event_id' => $event->event_id,
-                'approved_by_user_id' => $actor->getKey(),
-                'preboarding_completed_at' => $handover->preboarding_completed_at?->toIso8601String(),
-                'times_sent' => $handover->times_sent,
+        /** @var CandidateApplication $application */
+        $application = CandidateApplication::query()->findOrFail($joining->candidate_application_id);
+        /** @var HumiqHandover|null $handover */
+        $handover = HumiqHandover::query()->where('integration_connection_id', $connection->id)
+            ->where('candidate_application_id', $application->id)->lockForUpdate()->first();
+        $before = $handover !== null ? ['status' => $handover->status->value, 'offer_id' => $handover->offer_id, 'times_sent' => $handover->times_sent] : null;
+
+        $attributes = [
+            'offer_id' => $offer->id,
+            'candidate_joining_id' => $joining->id,
+            'status' => HumiqHandoverStatus::Sent,
+            'action_by' => null,
+            'reasons' => null,
+            'handed_over_at' => now()->startOfSecond(),
+            'preboarding_completed_at' => self::preboardingCompletedAt($joining),
+            'approved_by' => $actor->getKey(),
+            'next_reconcile_at' => HumiqReconciliation::nextRun(),
+            'reconcile_error' => null,
+        ];
+
+        if ($handover === null) {
+            $handover = HumiqHandover::query()->create([
+                ...$attributes,
+                'integration_connection_id' => $connection->id,
+                'reference' => $this->codes->next('HO'),
+                'candidate_id' => $application->candidate_id,
+                'candidate_application_id' => $application->id,
+                'times_sent' => 1,
             ]);
+        } else {
+            $handover->forceFill([...$attributes, 'times_sent' => (int) $handover->times_sent + 1])->save();
+        }
 
-            return $handover;
-        });
+        $event = $this->outbox->handedOver($connection, $handover, $offer, $joining);
+        $handover->forceFill(['outbox_event_id' => $event->id])->save();
+
+        /** @var Candidate $candidate */
+        $candidate = Candidate::query()->withTrashed()->findOrFail($application->candidate_id);
+        AuditLog::record($candidate, 'humiq_handover_approved', $before, [
+            'reference' => $handover->reference,
+            'application' => $application->application_code,
+            'offer' => $offer->offer_code,
+            'event_id' => $event->event_id,
+            'approved_by_user_id' => $actor->getKey(),
+            'preboarding_completed_at' => $handover->preboarding_completed_at?->toIso8601String(),
+            'times_sent' => $handover->times_sent,
+            ...($placement !== null ? ['humiq_codes' => array_filter([...$placement->positionCodes(), 'salary_structure' => $placement->structure])] : []),
+        ]);
+
+        return $handover;
+    }
+
+    /**
+     * Keeps what the approver chose in the hand-over window: the codes on the offer, the matches for every later hire.
+     *
+     * @param  array<string, mixed>  $choices
+     */
+    private function settle(CandidateJoining $joining, array $choices): void
+    {
+        $offer = $joining->offer_id !== null ? Offer::query()->find($joining->offer_id) : null;
+
+        if ($choices === [] || $offer === null || $this->catalogues->lists() === null) {
+            return;
+        }
+
+        // The company first: which values HumIQ does not know depends on it.
+        $this->keepOnOffer($offer, array_intersect_key($choices, Offer::HUMIQ));
+        $unmatched = $this->placement($joining)->unmatched ?? [];
+
+        foreach (array_intersect_key((array) ($choices['matches'] ?? []), $unmatched) as $list => $code) {
+            if (filled($code)) {
+                $this->catalogues->link($list, $unmatched[$list]['value'], (string) $code);
+            }
+        }
+    }
+
+    /**
+     * Part of the hand-over that carries them, so not a change HumIQ hears of separately.
+     *
+     * @param  array<string, string|null>  $columns
+     */
+    private function keepOnOffer(Offer $offer, array $columns): void
+    {
+        HumiqOutbox::withoutRecording(fn (): Offer => $this->offers->updateTerms($offer, $columns));
     }
 
     /**

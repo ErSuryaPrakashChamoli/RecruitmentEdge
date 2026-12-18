@@ -2,8 +2,11 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Actions;
 
+use App\Filament\Resources\Offers\Schemas\HumiqPlacementFields;
 use App\Models\CandidateJoining;
+use App\Models\Offer;
 use App\Models\User;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\OfferCompensation;
@@ -11,6 +14,7 @@ use DomainException;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Section;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\HtmlString;
 
@@ -27,16 +31,29 @@ class HandOverToHumiqAction
             ->icon('heroicon-o-arrow-up-right')
             ->color('primary')
             ->visible(fn (CandidateJoining $record): bool => HumiqConnectionService::current() !== null && self::mayApprove($record))
-            ->requiresConfirmation()
+            ->requiresConfirmation(fn (): bool => ! HumiqPlacementFields::available())
             ->modalHeading('Hand over to HumIQ')
             ->modalDescription(fn (CandidateJoining $record): HtmlString => self::description($record))
             ->modalSubmitActionLabel('Approve and send')
-            ->action(function (CandidateJoining $record): void {
+            ->fillForm(function (CandidateJoining $record): array {
+                // The approver chooses from what HumIQ has now.
+                app(HumiqCatalogues::class)->refreshIfOld();
+
+                return $record->offer?->only(array_keys(Offer::HUMIQ)) ?? [];
+            })
+            ->schema([
+                Section::make('Salary in HumIQ')
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->visible(fn (CandidateJoining $record): bool => $record->offer_id !== null && HumiqPlacementFields::available())
+                    ->description('Chosen from HumIQ\'s own lists, so HumIQ works out the salary from exactly what you approve here.')
+                    ->schema(HumiqPlacementFields::make(matching: true)),
+            ])
+            ->action(function (CandidateJoining $record, array $data): void {
                 $actor = Filament::auth()->user();
                 abort_unless($actor instanceof User, 403);
 
                 try {
-                    $handover = app(HumiqHandovers::class)->handOver($record, $actor);
+                    $handover = app(HumiqHandovers::class)->handOver($record, $actor, $data);
                 } catch (DomainException $e) {
                     Notification::make()->title('Not handed over')->body($e->getMessage())->danger()->persistent()->send();
 
@@ -48,7 +65,7 @@ class HandOverToHumiqAction
     }
 
     /**
-     * The CTC HumIQ will receive, for the approver to check before it becomes a salary there.
+     * The pay HumIQ will receive, for the approver to check before it becomes a salary there.
      */
     private static function pay(CandidateJoining $joining): string
     {
@@ -56,7 +73,14 @@ class HandOverToHumiqAction
             return '';
         }
 
-        return '<br><br>'.e('CTC sent: '.OfferCompensation::describe((float) $joining->offer?->offered_ctc).'. HumIQ works out the salary breakup from it with its own salary structure.');
+        $offer = $joining->offer;
+        $variable = (float) $offer?->variable_salary;
+        $bonus = (float) $offer?->joining_bonus;
+
+        return '<br><br>'.e('CTC sent: '.OfferCompensation::describe((float) $offer?->offered_ctc)
+            .($variable > 0 ? ', of which '.OfferCompensation::money($variable).' is variable pay' : '').'.'
+            .($bonus > 0 ? ' Joining bonus '.OfferCompensation::money($bonus).', paid once on top.' : '')
+            .' HumIQ works out the salary breakup from it with its own salary structure.');
     }
 
     private static function mayApprove(CandidateJoining $joining): bool

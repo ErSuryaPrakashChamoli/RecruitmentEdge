@@ -33,10 +33,12 @@ use Illuminate\Support\Str;
  *   A blank credential on an update keeps the stored one (credential rotation = entering a new one).
  *   A changed webhook secret keeps the previous one verifying for humiq.webhooks.rotation_overlap_hours.
  * - The base URL passes the SSRF guard when saved, and again before every call (HumiqClient).
+ * - HumIQ's lists (HumiqCatalogues) are read when the connection is switched on or points at another
+ *   HumIQ, and on request; which HumIQ record an RMS value stands for is settled here too.
  */
 class HumiqConnectionService
 {
-    public function __construct(private readonly HumiqClient $client) {}
+    public function __construct(private readonly HumiqClient $client, private readonly HumiqCatalogues $catalogues) {}
 
     /**
      * The current tenant's HumIQ connection, if one was set up.
@@ -126,6 +128,7 @@ class HumiqConnectionService
             }
 
             $before = self::auditable((array) $connection->config);
+            $movedHumiq = [$connection->config['base_url'] ?? null, $connection->config['system_code'] ?? null] !== [$baseUrl, $systemCode];
             $secrets = (array) $connection->secrets;
 
             if (isset($credentials['webhook_secret']) && $credentials['webhook_secret'] !== ($secrets['webhook_secret'] ?? null)) {
@@ -143,6 +146,11 @@ class HumiqConnectionService
             ])->save();
 
             AuditLog::record($connection, 'humiq_connection_updated', $before, [...self::auditable($config), 'credentials_changed' => $changed]);
+
+            if ($movedHumiq) {
+                $this->catalogues->discard($connection);
+                DB::afterCommit(fn () => HumiqCatalogues::dispatchDue());
+            }
 
             return $connection;
         });
@@ -373,10 +381,37 @@ class HumiqConnectionService
 
         // Switched back on: events held while it was off go now, oldest first.
         if ($to === ConnectionStatus::Active) {
-            DB::afterCommit(fn () => HumiqDelivery::dispatchDue());
+            DB::afterCommit(function (): void {
+                HumiqCatalogues::dispatchDue();
+                HumiqDelivery::dispatchDue();
+            });
         }
 
         return $switched;
+    }
+
+    /**
+     * Reads HumIQ's lists now (HumiqCatalogues).
+     *
+     * @throws DomainException when the actor may not, or HumIQ did not give its lists
+     */
+    public function refreshLists(User $actor): void
+    {
+        $this->authorise($actor);
+        $error = $this->catalogues->refresh();
+
+        if ($error !== null) {
+            throw new DomainException($error);
+        }
+    }
+
+    /**
+     * Settles which HumIQ record an RMS location, department, designation or employment type stands for. Audited.
+     */
+    public function matchValue(User $actor, string $list, string $value, string $code): void
+    {
+        $this->authorise($actor);
+        $this->catalogues->link($list, $value, $code);
     }
 
     private function authorise(User $actor, bool $forDisabling = false): void

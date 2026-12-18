@@ -15,6 +15,17 @@ return [
     // application code.
     'handovers_path' => env('HUMIQ_HANDOVERS_PATH', '/api/v1/integrations/{system_code}/handovers/{application}'),
 
+    // Contract 1.2 §7a: the companies, grades, salary structures and other records RMS may choose for a hire.
+    'masters_path' => env('HUMIQ_MASTERS_PATH', '/api/v1/integrations/{system_code}/masters'),
+
+    'lists' => [
+        // HumIQ's lists are read again this often (integrations:sweep), and this long after a failed read.
+        'every_hours' => 6,
+        'retry_minutes' => 60,
+        // The hand-over window reads them again first when they are older than this.
+        'hand_over_minutes' => 10,
+    ],
+
     'reconcile' => [
         // Each open hand-over is read back from HumIQ this often (integrations:sweep queues the due ones),
         // and at once after an acknowledgement RMS could not apply.

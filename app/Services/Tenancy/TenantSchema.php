@@ -143,6 +143,8 @@ final class TenantSchema
         'humiq_employee_links',
         // HumIQ hand-over contract 1.1: RMS's formal hand-overs and HumIQ's acknowledgements of them.
         'humiq_handovers',
+        // HumIQ hand-over contract 1.2: HumIQ's lists (companies, grades, salary structures …) as last read.
+        'humiq_catalogues',
         // SaaS-3: the tenant's entitlement overrides and plan assignments (commercial control plane).
         'tenant_entitlement_overrides',
         // SaaS-2: invitations into the tenant (hashed tokens).
@@ -579,6 +581,9 @@ final class TenantSchema
         'humiq_handovers' => [
             'integration_connection_id' => 'integration_connections',
             'candidate_id' => 'candidates',
+        ],
+        'humiq_catalogues' => [
+            'integration_connection_id' => 'integration_connections',
         ],
         'billing_invoices' => [
             'billing_subscription_id' => 'billing_subscriptions',

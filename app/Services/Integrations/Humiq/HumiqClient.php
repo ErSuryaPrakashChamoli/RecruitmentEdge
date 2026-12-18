@@ -9,6 +9,7 @@ use App\Services\Integrations\Http\SafeDestination;
 use App\Services\Integrations\Http\UnsafeDestination;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Psr\Http\Message\StreamInterface;
 use Throwable;
 
 /**
@@ -24,7 +25,8 @@ use Throwable;
  * "timestamp.body" with the signing secret.
  *
  * Reconciliation (contract 1.1 §7): GET {base_url}{humiq.handovers_path} with the same API key and
- * the same guard, pin and limits (handoverStatus()).
+ * the same guard, pin and limits (handoverStatus()). The lists RMS may choose from (contract 1.2 §7a):
+ * GET {base_url}{humiq.masters_path}, the same way (masters()).
  */
 class HumiqClient
 {
@@ -52,6 +54,16 @@ class HumiqClient
     public static function handoversUrl(string $baseUrl, string $systemCode, string $application): string
     {
         $path = str_replace(['{system_code}', '{application}'], [rawurlencode(strtolower(trim($systemCode))), rawurlencode($application)], (string) config('humiq.handovers_path'));
+
+        return rtrim(trim($baseUrl), '/').'/'.ltrim($path, '/');
+    }
+
+    /**
+     * Where HumIQ answers the lists RMS may choose from: humiq.masters_path with the integration code filled in.
+     */
+    public static function mastersUrl(string $baseUrl, string $systemCode): string
+    {
+        $path = str_replace('{system_code}', rawurlencode(strtolower(trim($systemCode))), (string) config('humiq.masters_path'));
 
         return rtrim(trim($baseUrl), '/').'/'.ltrim($path, '/');
     }
@@ -126,10 +138,28 @@ class HumiqClient
     public function handoverStatus(IntegrationConnection $connection, string $application): HumiqResponse
     {
         $config = (array) $connection->config;
-        $secrets = (array) $connection->secrets;
 
+        return $this->read($connection, self::handoversUrl((string) ($config['base_url'] ?? ''), (string) ($config['system_code'] ?? ''), $application), (int) config('humiq.reconcile.response_bytes', 65536));
+    }
+
+    /**
+     * The companies, locations, departments, designations, grades, levels, employment types and salary structures HumIQ
+     * lets this connection choose from (`GET …/masters`, contract 1.2 §7a). An older HumIQ answers 404.
+     */
+    public function masters(IntegrationConnection $connection): HumiqResponse
+    {
+        $config = (array) $connection->config;
+
+        return $this->read($connection, self::mastersUrl((string) ($config['base_url'] ?? ''), (string) ($config['system_code'] ?? '')), SafeDestination::MAX_ANSWER_BYTES);
+    }
+
+    /**
+     * A GET with the connection's API key; at most $bytes of the answer are read.
+     */
+    private function read(IntegrationConnection $connection, string $url, int $bytes): HumiqResponse
+    {
         try {
-            $destination = $this->destination(self::handoversUrl((string) ($config['base_url'] ?? ''), (string) ($config['system_code'] ?? ''), $application));
+            $destination = $this->destination($url);
         } catch (UnsafeDestination $e) {
             return HumiqResponse::refusedLocally('unsafe_destination', $e->getMessage());
         }
@@ -140,7 +170,7 @@ class HumiqClient
             $response = Http::withHeaders([
                 'User-Agent' => 'RecruitmentEdge-HumIQ/1',
                 'Accept' => 'application/json',
-                'X-Api-Key' => (string) ($secrets['api_key'] ?? ''),
+                'X-Api-Key' => (string) (((array) $connection->secrets)['api_key'] ?? ''),
                 'X-Correlation-Id' => (string) Str::uuid(),
             ])->withOptions([
                 'allow_redirects' => false,
@@ -156,12 +186,27 @@ class HumiqClient
                 $stream->rewind();
             }
 
-            $answer = mb_scrub($stream->read(max(1, (int) config('humiq.reconcile.response_bytes', 65536))));
-
-            return HumiqResponse::fromHttp($response->status(), $answer, false, self::elapsed($started));
+            return HumiqResponse::fromHttp($response->status(), mb_scrub(self::upTo($stream, max(1, $bytes))), false, self::elapsed($started));
         } catch (Throwable $e) {
             return HumiqResponse::noAnswer(class_basename($e), self::elapsed($started));
         }
+    }
+
+    private static function upTo(StreamInterface $stream, int $bytes): string
+    {
+        $answer = '';
+
+        while (strlen($answer) < $bytes && ! $stream->eof()) {
+            $part = $stream->read($bytes - strlen($answer));
+
+            if ($part === '') {
+                break;
+            }
+
+            $answer .= $part;
+        }
+
+        return $answer;
     }
 
     /**

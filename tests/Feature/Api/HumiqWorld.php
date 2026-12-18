@@ -236,8 +236,10 @@ final class HumiqWorld
     /**
      * Hands the fixture hand-over over as $actor (HumiqHandovers::handOver, the real path), with the
      * fixture's event id and predictable document references, so what RMS sends is the same on every run.
+     *
+     * @param  array<string, mixed>  $choices  what the approver chose from HumIQ's lists
      */
-    public static function handOverAsFixture(User $actor): HumiqHandover
+    public static function handOverAsFixture(User $actor, array $choices = []): HumiqHandover
     {
         $joining = self::readyForHandover();
         $count = 0;
@@ -250,7 +252,7 @@ final class HumiqWorld
         });
 
         try {
-            return app(HumiqHandovers::class)->handOver($joining, $actor);
+            return app(HumiqHandovers::class)->handOver($joining, $actor, $choices);
         } finally {
             Str::createUuidsNormally();
             Str::createRandomStringsNormally();

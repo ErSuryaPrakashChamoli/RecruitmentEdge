@@ -1,6 +1,6 @@
-# HumIQ hand-over contract 1.1 — RMS side
+# HumIQ hand-over contract 1.2 — RMS side
 
-Contract: HumIQ `docs/api/rms-handover-contract.md` (1.1), `rms-connection-kit.md`,
+Contract: HumIQ `docs/api/rms-handover-contract.md` (1.2; §7 covers what 1.2 added), `rms-connection-kit.md`,
 `docs/hcm-programme/10-document-transfer.md`. This page records what RMS does and why.
 
 ## 1. RMS's own hand-over step
@@ -20,8 +20,8 @@ Contract: HumIQ `docs/api/rms-handover-contract.md` (1.1), `rms-connection-kit.m
   joining date set and not past (business date, Asia/Kolkata); HumIQ has not already recorded
   joined / not joined; hand-over not closed; the previous send not still in flight and not failed.
   Settings live on the HumIQ HRMS page (connection config `handover_requires_confirmed_joining`,
-  `handover_documents`). The company check stays with HumIQ: RMS has one legal entity per tenant
-  and HumIQ refuses one it does not allow (`company_not_permitted`).
+  `handover_documents`). Once HumIQ has given its lists, the checks of §7 apply as well; without them
+  the company check stays with HumIQ, which refuses one it does not allow (`company_not_permitted`).
 - **`preboarding_completed_at`** = the later of the joining's confirmation and the last verification
   of its joining documents; null when neither happened. HumIQ re-verifies documents anyway.
 - **Re-send** keeps the reference and creates a new event (new `event_id`); `times_sent` counts them.
@@ -80,3 +80,26 @@ Contract: HumIQ `docs/api/rms-handover-contract.md` (1.1), `rms-connection-kit.m
   `HumiqContractFixturesTest` fails on any drift; regenerate with `HUMIQ_WRITE_FIXTURES=1`.
 - `handover.on_hold.json`, `handover.rejected.json`, `document.correction_requested.json` — the
   acknowledgements as HumIQ sends them, posted signed by `HumiqHandoverTest`.
+
+## 7. HumIQ's lists and the salary (contract 1.2)
+
+- **What RMS sends about pay**: `offer.ctc` (the yearly CTC), `offer.variable_pay` (the part of it paid
+  on performance), `offer.joining_bonus` (paid once, outside the CTC; `0.00` = none), `offer.currency`
+  and `offer.salary_template` (HumIQ's code of the salary structure). HumIQ works the breakup out;
+  RMS never sends one.
+- **Lists**: `GET /api/v1/integrations/{code}/masters` (`humiq.masters_path`), same guarded client and
+  API key, kept in `humiq_catalogues` (one per connection). Read by `integrations:sweep` every
+  `humiq.lists.every_hours`, when the connection is switched on or points at another HumIQ, with
+  **Refresh lists** on the HumIQ HRMS page, and before the hand-over window opens when older than
+  `humiq.lists.hand_over_minutes`. A failed read keeps the last good copy. An older HumIQ (404) gives
+  none: RMS then sends names only, as in 1.1.
+- **Matching** (`HumiqLists::match`): location, department, designation and employment type find their
+  HumIQ record by the match saved in RMS, else HumIQ's own mapping, else exactly the same name. Two
+  candidates are no match. Saved on the HumIQ HRMS page (**Match a value**, `integrations.manage`) or
+  in the hand-over window, audited `humiq_value_matched`.
+- **Choosing** (offer form, section **Salary in HumIQ**, and the hand-over window): company (when there
+  are several), grade, level and salary structure; only structures that apply on the joining date are
+  offered. Kept on the offer (`humiq_*_code`). They are no offer terms: editable after release, and a
+  change then reaches HumIQ as `offer.revised`.
+- **Hand-over**: refused while a value is not matched, no company is chosen, or no salary structure
+  applies (`HumiqPlacement::problems`). `position.codes` carries HumIQ's codes beside the names.

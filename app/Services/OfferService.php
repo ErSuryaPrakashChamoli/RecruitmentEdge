@@ -18,6 +18,8 @@ use App\Models\Offer;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\User;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
+use App\Services\Integrations\Humiq\HumiqLists;
 use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
@@ -63,6 +65,7 @@ class OfferService
         private readonly CandidateJoiningService $joinings,
         private readonly OfferLetterIssuanceService $letters,
         private readonly HumiqOutbox $humiq,
+        private readonly HumiqCatalogues $humiqLists,
     ) {}
 
     /**
@@ -131,6 +134,8 @@ class OfferService
             if (($blocker = $this->offerBlocker($application)) !== null) {
                 throw new DomainException($blocker);
             }
+
+            $this->checkHumiqChoices(new Offer, $attributes);
 
             $offer = Offer::query()->create([
                 ...OfferCompensation::settle($attributes),
@@ -226,6 +231,7 @@ class OfferService
      * letter wording actions. Decided on the offer's latest committed status under its row lock, so an
      * edit loaded while the offer was a Draft can never land after it was released (its letter and
      * hash already issued); released terms change only through requestRevision()/releaseRevision().
+     * What is chosen for HumIQ (Offer::HUMIQ) is no term: HumIQ hears of a change once the offer is released.
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -241,10 +247,31 @@ class OfferService
                 throw new DomainException("This offer is {$offer->status->label()}; its terms can only change through a revision.");
             }
 
+            $this->checkHumiqChoices($offer, $attributes);
             $offer->update(OfferCompensation::settle($attributes, $offer));
+
+            if ($offer->wasChanged(array_keys(Offer::HUMIQ)) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
+                $this->humiq->offerRevised($offer);
+            }
 
             return $offer;
         });
+    }
+
+    /**
+     * A company, grade, level or salary structure newly chosen for HumIQ must be one HumIQ offers.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function checkHumiqChoices(Offer $offer, array $attributes): void
+    {
+        foreach (Offer::HUMIQ as $column => $list) {
+            $code = $attributes[$column] ?? null;
+
+            if (filled($code) && $code !== $offer->getAttribute($column) && $this->humiqLists->lists()?->entry($list, (string) $code) === null) {
+                throw new DomainException('HumIQ does not offer the '.strtolower(HumiqLists::LABELS[$list])." {$code}: choose one from its lists.");
+            }
+        }
     }
 
     /**
