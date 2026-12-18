@@ -40,7 +40,7 @@ class StaffLogin extends Login
             ]);
         }
 
-        $challengedUserId = $this->challengedUserId();
+        $challengedUser = $this->challengedUser();
 
         try {
             $response = parent::authenticate();
@@ -48,8 +48,8 @@ class StaffLogin extends Login
             RateLimiter::hit($key, self::LOCKOUT_SECONDS);
 
             // A wrong MFA code fails the challenge form rather than firing Laravel's Failed event.
-            if ($challengedUserId !== null && ($user = User::query()->find($challengedUserId)) !== null) {
-                AuditLog::record($user, 'mfa_challenge_failed', null, null);
+            if ($challengedUser !== null) {
+                AuditLog::record($challengedUser, 'mfa_challenge_failed', null, null);
             }
 
             throw $e;
@@ -62,16 +62,18 @@ class StaffLogin extends Login
         return $response;
     }
 
-    private function challengedUserId(): mixed
+    /**
+     * The person whose MFA challenge is open, through Filament's own check of the sealed challenge (since 5.12 it
+     * seals the identifier with keys of the user and the password, not the bare identifier).
+     */
+    private function challengedUser(): ?User
     {
-        if (blank($this->userUndertakingMultiFactorAuthentication)) {
-            return null;
-        }
-
         try {
-            return decrypt($this->userUndertakingMultiFactorAuthentication);
+            $user = $this->getUserUndertakingMultiFactorAuthentication();
         } catch (DecryptException) {
             return null;
         }
+
+        return $user instanceof User ? $user : null;
     }
 }

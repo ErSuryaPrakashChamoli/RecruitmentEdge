@@ -6,12 +6,15 @@ use App\Enums\HumiqJoiningStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Filament\Support\MasterDataLabel;
 use App\Models\Candidate;
+use App\Models\HumiqHandover;
+use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Collection;
+use WeakMap;
 
 /**
  * The candidate's 360 view. Their applications (one per requisition they've been put forward
@@ -103,13 +106,55 @@ class CandidateInfolist
                     TextEntry::make('humiq_last_sync')->label('Last sync')
                         ->state(fn (Candidate $record): ?string => collect([$record->humiqEmployeeLink?->last_event_at, self::humiqEvents($record)->max('delivered_at')])->filter()->max()?->toDayDateTimeString())
                         ->placeholder('—'),
+                    TextEntry::make('humiq_handover')->label('Hand-over to HumIQ')->badge()
+                        ->state(fn (Candidate $record): ?string => ($handover = self::humiqHandover($record)) !== null ? $handover->reference.' · '.$handover->status->label() : null)
+                        ->color(fn (Candidate $record): string => self::humiqHandover($record)?->status->color() ?? 'gray')
+                        ->helperText(fn (Candidate $record): ?string => match (self::humiqHandover($record)?->status->isOpen() ? self::humiqHandover($record)->action_by : null) {
+                            'sender' => 'RMS must act: fix it and send the hand-over again from the joining record.',
+                            'humiq' => 'Waiting on HumIQ HR: nothing to do in RMS.',
+                            default => null,
+                        })
+                        ->placeholder('Not handed over'),
+                    TextEntry::make('humiq_handover_reasons')->label('HumIQ says')->columnSpan(2)->listWithLineBreaks()
+                        ->state(fn (Candidate $record): array => self::humiqHandover($record)?->reasonLines() ?? [])
+                        ->placeholder('—'),
+                    TextEntry::make('humiq_document_corrections')->label('Documents HumIQ asked to replace')->columnSpanFull()->listWithLineBreaks()->color('danger')
+                        ->state(fn (Candidate $record): array => self::humiqCorrections($record))
+                        ->placeholder('None'),
                     TextEntry::make('humiq_history')->label('Integration history')->columnSpanFull()->listWithLineBreaks()
                         ->state(fn (Candidate $record): array => self::humiqEvents($record)->map(fn (IntegrationOutboxEvent $event): string => $event->created_at->toDayDateTimeString().' · '.$event->event_type->label().' · '.$event->status->label()
-                            .($event->last_error_code !== null && $event->status !== IntegrationOutboxStatus::Delivered ? ' ('.$event->last_error_code.')' : ''))->all())
+                            .($event->last_error_code !== null && $event->status !== IntegrationOutboxStatus::Delivered ? ' ('.$event->last_error_code.')' : '')
+                            .($event->humiq_outcome !== null ? ' · HumIQ: '.str_replace('_', ' ', $event->humiq_outcome).' ('.collect((array) $event->humiq_reasons)->pluck('code')->filter()->implode(', ').')' : ''))->all())
                         ->placeholder('—'),
                 ])
                 ->visible(fn (): bool => HumiqConnectionService::current() !== null),
         ]);
+    }
+
+    /**
+     * The candidate's latest hand-over to HumIQ (contract 1.1), read once per record.
+     */
+    private static function humiqHandover(Candidate $record): ?HumiqHandover
+    {
+        /** @var WeakMap<Candidate, array{0: HumiqHandover|null}> $memo */
+        static $memo = new WeakMap;
+
+        return ($memo[$record] ??= [HumiqHandover::query()->where('candidate_id', $record->getKey())->latest('id')->first()])[0];
+    }
+
+    /**
+     * The files RMS handed over for this candidate that HumIQ HR rejected, with HR's note: each needs a new upload.
+     *
+     * @return list<string>
+     */
+    private static function humiqCorrections(Candidate $record): array
+    {
+        return IntegrationDocumentTransfer::query()
+            ->whereIn('integration_outbox_id', IntegrationOutboxEvent::query()->where('candidate_id', $record->getKey())->select('id'))
+            ->where('humiq_status', 'rejected')->orderByDesc('correction_requested_at')->get()
+            ->unique(fn (IntegrationDocumentTransfer $transfer): string => (string) ($transfer->document_id ?? $transfer->sha256))
+            ->map(fn (IntegrationDocumentTransfer $transfer): string => str_replace('_', ' ', ucfirst($transfer->document_type)).' ('.$transfer->file_name.'): '.$transfer->correction)
+            ->values()->all();
     }
 
     /**

@@ -9,7 +9,6 @@ use App\Notifications\Auth\VerifyEmailChange;
 use App\Services\Identity\CredentialService;
 use App\Services\Identity\MfaService;
 use App\Services\Identity\StaffAccessService;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
@@ -33,7 +32,7 @@ beforeEach(function (): void {
  */
 function credentialShownNotifications(): array
 {
-    return collect(Livewire::test(Notifications::class)->instance()->notifications)->map(fn ($notification) => (string) $notification->getTitle())->values()->all();
+    return collect(waitingNotices())->map(fn (array $notification): string => (string) ($notification['title'] ?? ''))->values()->all();
 }
 
 test('a tenant cannot set the password, change the email, reset MFA or end the sessions of a person who also belongs to another tenant', function (): void {

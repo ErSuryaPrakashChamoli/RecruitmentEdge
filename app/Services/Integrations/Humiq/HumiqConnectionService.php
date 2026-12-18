@@ -49,7 +49,7 @@ class HumiqConnectionService
     /**
      * Creates or updates the tenant's connection.
      *
-     * @param  array{base_url: string, system_code: string, api_key?: string|null, signing_secret?: string|null, webhook_secret?: string|null, not_joined_reason_id?: int|string|null, enabled?: bool}  $settings
+     * @param  array{base_url: string, system_code: string, api_key?: string|null, signing_secret?: string|null, webhook_secret?: string|null, not_joined_reason_id?: int|string|null, enabled?: bool, handover_requires_confirmed_joining?: bool|null, handover_documents?: string|null}  $settings
      */
     public function configure(User $actor, array $settings): IntegrationConnection
     {
@@ -86,7 +86,19 @@ class HumiqConnectionService
             Tenant::query()->whereKey($tenantId)->lockForUpdate()->firstOrFail();
             /** @var IntegrationConnection|null $connection */
             $connection = IntegrationConnection::query()->where('type', HumiqConnection::KEY)->lockForUpdate()->first();
-            $config = ['base_url' => $baseUrl, 'system_code' => $systemCode, 'not_joined_reason_id' => $reasonId, 'handler' => HumiqLifecycleHandler::KEY];
+            // Contract 1.1 hand-over checks: kept as they are unless the form sends them.
+            $checks = HumiqHandovers::checks($connection);
+            $documents = $settings['handover_documents'] ?? $checks['documents'];
+
+            if (! array_key_exists((string) $documents, HumiqHandovers::documentOptions())) {
+                throw new DomainException('Choose which joining documents a hand-over to HumIQ needs.');
+            }
+
+            $config = [
+                'base_url' => $baseUrl, 'system_code' => $systemCode, 'not_joined_reason_id' => $reasonId, 'handler' => HumiqLifecycleHandler::KEY,
+                'handover_requires_confirmed_joining' => (bool) ($settings['handover_requires_confirmed_joining'] ?? $checks['requires_confirmed_joining']),
+                'handover_documents' => (string) $documents,
+            ];
 
             if ($connection === null) {
                 if (count($credentials) < 3) {
@@ -308,6 +320,8 @@ class HumiqConnectionService
             'base_url' => is_string($config['base_url'] ?? null) ? strtok($config['base_url'], '?#') : null,
             'system_code' => $config['system_code'] ?? null,
             'not_joined_reason_id' => $config['not_joined_reason_id'] ?? null,
+            'handover_requires_confirmed_joining' => $config['handover_requires_confirmed_joining'] ?? null,
+            'handover_documents' => $config['handover_documents'] ?? null,
         ];
     }
 

@@ -100,10 +100,12 @@ test('an override can switch a feature on or off, and removing it restores the p
 test('a whole set applied again, with the same values and end, writes no new override', function (): void {
     $growth = $this->world->tenant('growth');
     $values = [Entitlement::AiAssistant->value => false, Entitlement::MembersActiveMax->value => 12, Entitlement::RequisitionsActiveMax->value => 50];
-    app(EntitlementOverrideService::class)->apply($growth, $values, 'Client package', now()->addMonth());
+    // One end for both calls: two now()->addMonth() a second apart are different ends (compared to the second).
+    $endsAt = now()->addMonth();
+    app(EntitlementOverrideService::class)->apply($growth, $values, 'Client package', $endsAt);
     $rows = DB::table('tenant_entitlement_overrides')->count();
 
-    $changed = app(EntitlementOverrideService::class)->apply($this->world->tenant('growth'), $values, 'Client package', now()->addMonth());
+    $changed = app(EntitlementOverrideService::class)->apply($this->world->tenant('growth'), $values, 'Client package', $endsAt);
 
     expect($changed)->toBe(['set' => [], 'removed' => []])
         ->and(DB::table('tenant_entitlement_overrides')->count())->toBe($rows)

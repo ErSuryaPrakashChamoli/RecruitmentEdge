@@ -11,6 +11,7 @@ use App\Models\InboundWebhookEvent;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEvent;
 use App\Services\Integrations\Humiq\HumiqDelivery;
+use App\Services\Integrations\Humiq\HumiqReconciliation;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -27,7 +28,10 @@ use Illuminate\Console\Command;
  *   api.webhooks.retention_days, are deleted;
  * - HumIQ outbox events: a stalled send is recovered, every due event queued again (ordering is
  *   re-checked on delivery), and the data of events delivered or dismissed longer than
- *   humiq.payload_retention_days ago is purged.
+ *   humiq.payload_retention_days ago is purged;
+ * - HumIQ hand-overs (contract 1.1 §7): every open hand-over due for its daily read of HumIQ's status
+ *   endpoint — or flagged after an acknowledgement RMS could not apply — is queued
+ *   (ReconcileHumiqHandover).
  */
 #[Signature('integrations:sweep')]
 #[Description('Retry due webhook deliveries, recover stalled inbound events, prune integration records (tenant task)')]
@@ -66,8 +70,9 @@ class IntegrationsSweep extends Command
         $humiqStalled = HumiqDelivery::recoverStalled();
         $humiqQueued = HumiqDelivery::dispatchDue();
         $humiqPurged = HumiqDelivery::purgePayloads();
+        $humiqReconciling = HumiqReconciliation::dispatchDue();
 
-        $this->line("stalled {$stalled}, deliveries queued {$due->count()}, inbound queued {$inbound->count()}, pruned keys {$prunedKeys}, events {$prunedEvents}, inbound {$prunedInbound}, humiq stalled {$humiqStalled}, queued {$humiqQueued}, purged {$humiqPurged}");
+        $this->line("stalled {$stalled}, deliveries queued {$due->count()}, inbound queued {$inbound->count()}, pruned keys {$prunedKeys}, events {$prunedEvents}, inbound {$prunedInbound}, humiq stalled {$humiqStalled}, queued {$humiqQueued}, purged {$humiqPurged}, hand-overs to reconcile {$humiqReconciling}");
 
         return self::SUCCESS;
     }

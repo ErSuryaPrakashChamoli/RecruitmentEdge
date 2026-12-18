@@ -44,7 +44,13 @@ use Throwable;
  *   date HumIQ gives;
  * - employee.not_joined → a pending joining is closed as a dropout with the connection's chosen
  *   Joining reason (CandidateJoiningService::markDropout);
- * - employee.joining_date_changed (or joining.date_changed) → the pending joining's expected date.
+ * - employee.joining_date_changed (or joining.date_changed) → the pending joining's expected date;
+ * - handover.on_hold, handover.rejected, document.correction_requested (contract 1.1) → HumIQ's
+ *   acknowledgement of what RMS sent, kept on the event and the hand-over (HumiqAcknowledgements).
+ *
+ * Any other event is acknowledged (2xx at the receiver) and ignored here. When an event about a
+ * hand-over cannot be applied, the hand-over is read back from HumIQ's status endpoint at once
+ * (HumiqReconciliation::flagDue).
  *
  * The HumIQ status is recorded on the link first (so the candidate page shows it), then RMS's own
  * joining follows. When RMS cannot follow — no accepted offer yet, no reason chosen, the joining
@@ -56,7 +62,10 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
 {
     public const string KEY = 'humiq.lifecycle';
 
-    public function __construct(private readonly CandidateJoiningService $joinings) {}
+    public function __construct(
+        private readonly CandidateJoiningService $joinings,
+        private readonly HumiqAcknowledgements $acknowledgements,
+    ) {}
 
     public function key(): string
     {
@@ -87,15 +96,57 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
 
         $occurredAt = self::instant($payload['occurred_at'] ?? null) ?? $event->received_at ?? now();
 
-        $result = HumiqOutbox::withoutRecording(fn (): array => match ($type) {
-            'employee.created' => $this->created($connection, $data, $type, $occurredAt),
-            'employee.joined' => $this->joined($connection, $data, $type, $occurredAt),
-            'employee.not_joined' => $this->notJoined($connection, $data, $type, $occurredAt),
-            'employee.joining_date_changed', 'joining.date_changed' => $this->dateChanged($connection, $data, $type, $occurredAt),
-            default => throw new InvalidPayload("RMS does not act on HumIQ [{$type}] events."),
-        });
+        try {
+            $result = HumiqOutbox::withoutRecording(fn (): array => match ($type) {
+                'employee.created' => $this->created($connection, $data, $type, $occurredAt),
+                'employee.joined' => $this->joined($connection, $data, $type, $occurredAt),
+                'employee.not_joined' => $this->notJoined($connection, $data, $type, $occurredAt),
+                'employee.joining_date_changed', 'joining.date_changed' => $this->dateChanged($connection, $data, $type, $occurredAt),
+                'handover.on_hold' => $this->acknowledgements->onHold($connection, $data, $type, $occurredAt),
+                'handover.rejected' => $this->acknowledgements->rejected($connection, $data, $type, $occurredAt),
+                'document.correction_requested' => $this->acknowledgements->correctionRequested($connection, $data, $type, $occurredAt),
+                default => throw new InvalidPayload("RMS does not act on HumIQ [{$type}] events."),
+            });
+        } catch (InvalidPayload $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            $this->readBack($connection, $data);
+
+            throw $e;
+        }
+
+        // Contract 1.1 §6: HumIQ created, joined or dropped the employee of a hand-over, so the hand-over's
+        // own status (upcoming, joined and closed, not joining) is read back now, not at the next daily read.
+        // Live rehearsal 2026-12-16: without this the hand-over showed "sent" or "on hold" for up to a day.
+        if (in_array($type, ['employee.created', 'employee.joined', 'employee.not_joined'], true) && ($result['outcome'] ?? null) !== 'stale') {
+            $this->readBack($connection, $data);
+        }
 
         return ['event' => $type, ...$result];
+    }
+
+    /**
+     * The hand-over an event is about (by its reference, RMS's application code, or the references on
+     * an employee event) is read back from HumIQ now: after an acknowledgement RMS could not apply,
+     * and after HumIQ's employee events. Best effort: the next daily read catches a lost one.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function readBack(IntegrationConnection $connection, array $data): void
+    {
+        try {
+            $references = is_array($data['external_references'] ?? null) ? $data['external_references'] : [];
+            $handover = $this->acknowledgements->handoverFor($connection, [
+                'handover_reference' => $data['handover_reference'] ?? null,
+                'application_id' => $data['application_id'] ?? $references['application'] ?? $references['application_id'] ?? null,
+            ], null);
+
+            if ($handover !== null) {
+                HumiqReconciliation::flagDue($handover);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     /**

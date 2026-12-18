@@ -20,7 +20,8 @@ use Illuminate\Support\Carbon;
  *   offer {id, status, released_at, accepted_at, expected_joining_date, ctc, currency, salary_template},
  *   position {company, location, department, designation, grade, level, employment_type},
  *   manager {employee_code, email},
- *   documents [{type, file_name, url, sha256}]   ← added at send time (HumiqDocuments)
+ *   handover {reference, handed_over_at, preboarding_completed_at}   ← candidate.handed_over only (contract 1.1)
+ *   documents [{id, type, file_name, url, sha256, mime_type, size_bytes, verified}]   ← added at send time (HumiqDocuments)
  *
  * References are RMS business codes (CAND-…, the application, requisition and offer codes), never
  * database ids. Organisation values are the names shown in RMS; HumIQ maps them to its own masters.
@@ -30,9 +31,10 @@ use Illuminate\Support\Carbon;
 final class HumiqPayload
 {
     /**
+     * @param  array{reference: string, handed_over_at: string, preboarding_completed_at: string|null}|null  $handover  candidate.handed_over only
      * @return array<string, mixed>
      */
-    public static function data(Offer $offer, ?CandidateJoining $joining = null): array
+    public static function data(Offer $offer, ?CandidateJoining $joining = null, ?array $handover = null): array
     {
         /** @var CandidateApplication $application */
         $application = $offer->candidateApplication()->firstOrFail();
@@ -76,6 +78,7 @@ final class HumiqPayload
                 'employment_type' => $requisition?->employment_type?->label(),
             ],
             'manager' => $manager instanceof Employee ? ['employee_code' => $manager->employee_code, 'email' => $manager->email] : null,
+            ...($handover !== null ? ['handover' => $handover] : []),
         ];
     }
 

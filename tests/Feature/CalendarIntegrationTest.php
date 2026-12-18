@@ -218,6 +218,6 @@ describe('OAuth connect flow', function (): void {
 
         $this->get(route('integrations.calendar.connect', 'microsoft_calendar'))->assertRedirect(CalendarConnectionResource::getUrl());
 
-        expect(collect(session('filament.notifications'))->pluck('title')->all())->toContain('This calendar provider is not configured. Ask an administrator to add its OAuth credentials.');
+        expect(collect(waitingNotices())->pluck('title')->all())->toContain('This calendar provider is not configured. Ask an administrator to add its OAuth credentials.');
     });
 });
