@@ -1,0 +1,89 @@
+<?php
+
+use App\Services\Integrations\Humiq\HumiqSignature;
+use Database\Factories\IntegrationConnectionFactory;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\URL;
+use Tests\Feature\Api\HumiqWorld;
+
+/*
+ * Contract fixtures for the cross-repo check (HumIQ hand-over contract 1.1), in tests/Fixtures/humiq:
+ *
+ * - candidate.handed_over.json is what RMS's own code sends for the fixture hand-over — the request
+ *   HumiqClient made (raw body and headers, signed with the test signing secret at a fixed time) —
+ *   regenerated here on every run and compared with the committed file, so any drift in what RMS
+ *   sends fails. After an intended change, regenerate it: HUMIQ_WRITE_FIXTURES=1 and run this test.
+ * - handover.on_hold.json, handover.rejected.json and document.correction_requested.json are HumIQ's
+ *   acknowledgements as HumIQ sends them (its envelope and data, contract §6), about that hand-over;
+ *   HumiqHandoverTest posts them to RMS's receiver.
+ */
+beforeEach(function (): void {
+    $this->travelTo(Carbon::parse('2026-12-14T09:00:00Z'));
+    $this->humiq = HumiqWorld::build($this->tenant);
+    HumiqWorld::fakeHumiq(HumiqWorld::accepted('hq_evt_fixture'));
+    // What the document links are built from: fixed here, so the links (and their signatures) are too.
+    config(['app.key' => 'base64:'.base64_encode(str_repeat('f', 32))]);
+    URL::forceRootUrl('https://rms.example.com');
+    URL::forceScheme('https');
+});
+
+test('RMS sends candidate.handed_over exactly as the committed contract fixture', function (): void {
+    HumiqWorld::handOverAsFixture($this->humiq->admin);
+
+    /** @var Request $request */
+    $request = Http::recorded()->sole()[0];
+    $headers = collect(['Content-Type', 'Idempotency-Key', 'X-Correlation-Id', 'X-HumIQ-Timestamp', 'X-HumIQ-Signature'])
+        ->mapWithKeys(fn (string $name): array => [$name => $request->header($name)[0] ?? null])->all();
+    $fixture = [
+        'contract' => 'rms-handover 1.1',
+        'generated_by' => 'tests/Feature/Api/HumiqContractFixturesTest.php (RecruitmentEdge); regenerate with HUMIQ_WRITE_FIXTURES=1',
+        'signing_secret' => IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET,
+        'request' => ['method' => $request->method(), 'url' => $request->url(), 'headers' => $headers, 'body' => $request->body()],
+        'envelope' => json_decode($request->body(), true),
+    ];
+    $json = json_encode($fixture, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
+    $path = HumiqWorld::fixturePath('candidate.handed_over');
+
+    // The request is what the contract asks for, whatever the committed file says.
+    expect(HumiqSignature::verify([IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET], $headers['X-HumIQ-Timestamp'], $request->body(), [$headers['X-HumIQ-Signature']], 0, (int) $headers['X-HumIQ-Timestamp']))->toBeTrue()
+        ->and($headers['X-HumIQ-Timestamp'])->toBe((string) Carbon::parse('2026-12-14T09:00:00Z')->getTimestamp())
+        ->and($headers['Idempotency-Key'])->toBe(HumiqWorld::FIXTURE_EVENT_ID)
+        ->and($fixture['envelope']['event_type'])->toBe('candidate.handed_over')
+        ->and($fixture['envelope']['data']['handover']['reference'])->toBe('HO-2026-000001')
+        ->and($fixture['envelope']['data']['documents'][0]['url'])->toStartWith('https://rms.example.com/api/v1/humiq/documents/doc_');
+
+    if (getenv('HUMIQ_WRITE_FIXTURES') === '1') {
+        file_put_contents($path, $json);
+    }
+
+    expect(is_file($path))->toBeTrue('The fixture is missing: run this test with HUMIQ_WRITE_FIXTURES=1 and commit tests/Fixtures/humiq/candidate.handed_over.json.')
+        ->and(file_get_contents($path))->toBe($json);
+});
+
+test('the acknowledgement fixtures are in HumIQ\'s webhook shape and name the fixture hand-over', function (string $name, string $event): void {
+    $handedOver = HumiqWorld::fixture('candidate.handed_over')['envelope'];
+    $fixture = HumiqWorld::fixture($name);
+    $data = $fixture['data'];
+
+    expect(array_keys($fixture))->toBe(['id', 'event', 'occurred_at', 'tenant', 'correlation_id', 'subject', 'data'])
+        ->and($fixture['event'])->toBe($event)
+        ->and($data)->toMatchArray([
+            'application_id' => $handedOver['data']['application_id'],
+            'candidate_id' => $handedOver['data']['candidate']['id'],
+            'offer_id' => $handedOver['data']['offer']['id'],
+            'handover_reference' => $handedOver['data']['handover']['reference'],
+        ]);
+
+    if ($event === 'document.correction_requested') {
+        expect($data['document'])->toEqual(array_intersect_key($handedOver['data']['documents'][0], array_flip(['id', 'type', 'sha256'])) + ['file_name' => $data['document']['file_name']])
+            ->and($data['correction'])->toBeString()->not->toBeEmpty();
+    } else {
+        expect($data)->toMatchArray(['event_id' => $handedOver['event_id'], 'event_type' => 'candidate.handed_over']);
+    }
+})->with([
+    'on hold' => ['handover.on_hold', 'handover.on_hold'],
+    'rejected' => ['handover.rejected', 'handover.rejected'],
+    'document correction' => ['document.correction_requested', 'document.correction_requested'],
+]);

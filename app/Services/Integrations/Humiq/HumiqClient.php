@@ -22,6 +22,9 @@ use Throwable;
  * Request (HumIQ connection contract): POST {base_url}{humiq.events_path} with
  * X-Api-Key, Idempotency-Key (the event id), X-HumIQ-Timestamp and X-HumIQ-Signature over
  * "timestamp.body" with the signing secret.
+ *
+ * Reconciliation (contract 1.1 §7): GET {base_url}{humiq.handovers_path} with the same API key and
+ * the same guard, pin and limits (handoverStatus()).
  */
 class HumiqClient
 {
@@ -38,6 +41,17 @@ class HumiqClient
     public static function eventsUrl(string $baseUrl, string $systemCode): string
     {
         $path = str_replace('{system_code}', rawurlencode(strtolower(trim($systemCode))), (string) config('humiq.events_path'));
+
+        return rtrim(trim($baseUrl), '/').'/'.ltrim($path, '/');
+    }
+
+    /**
+     * Where a hand-over stands in HumIQ: humiq.handovers_path with the integration code and RMS's
+     * application code filled in.
+     */
+    public static function handoversUrl(string $baseUrl, string $systemCode, string $application): string
+    {
+        $path = str_replace(['{system_code}', '{application}'], [rawurlencode(strtolower(trim($systemCode))), rawurlencode($application)], (string) config('humiq.handovers_path'));
 
         return rtrim(trim($baseUrl), '/').'/'.ltrim($path, '/');
     }
@@ -98,7 +112,53 @@ class HumiqClient
 
             $answer = mb_scrub($stream->read(max(1, (int) config('humiq.delivery.response_bytes', 4096))));
 
-            return HumiqResponse::fromHttp($response->status(), $answer, strtolower((string) $response->header('Idempotent-Replayed')) === 'true', self::elapsed($started));
+            return HumiqResponse::fromHttp($response->status(), $answer, strtolower((string) $response->header('Idempotent-Replayed')) === 'true', self::elapsed($started), $response->header('Retry-After'));
+        } catch (Throwable $e) {
+            return HumiqResponse::noAnswer(class_basename($e), self::elapsed($started));
+        }
+    }
+
+    /**
+     * HumIQ's status of one hand-over (`GET …/handovers/{application}`, API key only — HumIQ signs no
+     * GET): its answer's `data` on 200, else HumIQ's error code. The answer is trusted only as far as
+     * this call is: HTTPS to the tenant's checked, pinned HumIQ address with the connection's own key.
+     */
+    public function handoverStatus(IntegrationConnection $connection, string $application): HumiqResponse
+    {
+        $config = (array) $connection->config;
+        $secrets = (array) $connection->secrets;
+
+        try {
+            $destination = $this->destination(self::handoversUrl((string) ($config['base_url'] ?? ''), (string) ($config['system_code'] ?? ''), $application));
+        } catch (UnsafeDestination $e) {
+            return HumiqResponse::refusedLocally('unsafe_destination', $e->getMessage());
+        }
+
+        $started = hrtime(true);
+
+        try {
+            $response = Http::withHeaders([
+                'User-Agent' => 'RecruitmentEdge-HumIQ/1',
+                'Accept' => 'application/json',
+                'X-Api-Key' => (string) ($secrets['api_key'] ?? ''),
+                'X-Correlation-Id' => (string) Str::uuid(),
+            ])->withOptions([
+                'allow_redirects' => false,
+                'connect_timeout' => (int) config('humiq.delivery.connect_timeout_seconds', 5),
+                'timeout' => (int) config('humiq.delivery.timeout_seconds', 20),
+                'progress' => SafeDestination::answerLimit(),
+                'curl' => [CURLOPT_RESOLVE => [$destination->pin()]],
+            ])->get($destination->url);
+
+            $stream = $response->toPsrResponse()->getBody();
+
+            if ($stream->isSeekable()) {
+                $stream->rewind();
+            }
+
+            $answer = mb_scrub($stream->read(max(1, (int) config('humiq.reconcile.response_bytes', 65536))));
+
+            return HumiqResponse::fromHttp($response->status(), $answer, false, self::elapsed($started));
         } catch (Throwable $e) {
             return HumiqResponse::noAnswer(class_basename($e), self::elapsed($started));
         }

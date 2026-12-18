@@ -1,0 +1,33 @@
+{
+    "id": "01JFAKEHUMIQDLV00000000HOLD",
+    "event": "handover.on_hold",
+    "occurred_at": "2026-12-14T09:05:00+00:00",
+    "tenant": "acme-hr",
+    "correlation_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+    "subject": {
+        "type": "App\\Domain\\Employment\\Models\\RecruitmentHandOver",
+        "id": 17
+    },
+    "data": {
+        "event_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+        "event_type": "candidate.handed_over",
+        "correlation_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+        "application_id": "APP-2026-000101",
+        "candidate_id": "CAND-2026-000101",
+        "offer_id": "OFR-2026-000101",
+        "handover_reference": "HO-2026-000001",
+        "status": "on_hold",
+        "reasons": [
+            {
+                "code": "missing",
+                "action_by": "sender",
+                "message": "The expected joining date is missing or already past: send the event again with a date to come."
+            },
+            {
+                "code": "mapping",
+                "action_by": "humiq",
+                "message": "An organisation value is not known in HumIQ yet: HR is matching it."
+            }
+        ]
+    }
+}

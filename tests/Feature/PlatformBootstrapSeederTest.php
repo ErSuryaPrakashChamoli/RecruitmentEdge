@@ -4,6 +4,7 @@ use App\Enums\AccessState;
 use App\Enums\InvitationStatus;
 use App\Enums\PlatformRole;
 use App\Enums\TenantStatus;
+use App\Models\PlatformOperator;
 use App\Models\Tenant;
 use App\Models\TenantInvitation;
 use App\Models\User;
@@ -23,11 +24,13 @@ use Illuminate\Support\Facades\Mail;
 
 /**
  * @param  array<string, mixed>  $tenant
+ * @param  array<string, array{name: ?string, email: ?string, password: ?string}>  $team
  */
-function bootstrapConfiguration(array $tenant = []): void
+function bootstrapConfiguration(array $tenant = [], array $team = []): void
 {
     config([
         'platform.bootstrap.administrator' => ['name' => 'Ops Admin', 'email' => 'Ops@Platform.test', 'password' => 'Platform-Admin-42!'],
+        'platform.bootstrap.team' => $team,
         'platform.bootstrap.tenant' => [...['slug' => '', 'name' => 'Nova Hiring', 'plan' => 'enterprise', 'owner_name' => 'Nova Owner', 'owner_email' => 'owner@nova.test', 'owner_password' => 'Nova-Owner-Pass-42!'], ...$tenant],
     ]);
 }
@@ -91,6 +94,59 @@ test('nothing is seeded while no administrator email is configured', function ()
     $this->seed(PlatformBootstrapSeeder::class);
 
     expect(User::query()->whereEmailIs('ops@platform.test')->exists())->toBeFalse();
+});
+
+test('each configured platform team member is created with their password and holds only their role', function (): void {
+    bootstrapConfiguration(team: [
+        'sales' => ['name' => 'Sam Sales', 'email' => 'Sam@Platform.test', 'password' => 'Sales-Team-Pass-42!'],
+        'finance' => ['name' => null, 'email' => 'finance@platform.test', 'password' => 'Finance-Team-Pass-42!'],
+        'support' => ['name' => 'Nobody', 'email' => null, 'password' => null],
+    ]);
+
+    $this->seed(PlatformBootstrapSeeder::class);
+
+    $sales = User::query()->whereEmailIs('sam@platform.test')->sole();
+    expect($sales->name)->toBe('Sam Sales')
+        ->and(Hash::check('Sales-Team-Pass-42!', $sales->password))->toBeTrue()
+        ->and(app(PlatformAccess::class)->rolesOf($sales)->all())->toBe([PlatformRole::Sales])
+        ->and($sales->canAccessPanel(Filament::getPanel('platform')))->toBeTrue()
+        ->and($sales->canAccessPanel(Filament::getPanel('admin')))->toBeFalse();
+    expect(User::query()->whereEmailIs('finance@platform.test')->sole()->name)->toBe('Finance');
+    expect(PlatformOperator::query()->where('role', PlatformRole::Support->value)->exists())->toBeFalse();
+});
+
+test('an existing identity named for a team role keeps its own password and is granted the role', function (): void {
+    $existing = TenantContext::current()->runWithoutTenant(fn () => User::factory()->create(['email' => 'support@platform.test', 'password' => 'Own-Chosen-Pass-42!']));
+    bootstrapConfiguration(team: ['support' => ['name' => 'Sunil Support', 'email' => 'support@platform.test', 'password' => 'Configured-Pass-42!']]);
+
+    $this->seed(PlatformBootstrapSeeder::class);
+
+    expect(Hash::check('Own-Chosen-Pass-42!', $existing->fresh()->password))->toBeTrue()
+        ->and(app(PlatformAccess::class)->holds($existing, PlatformRole::Support))->toBeTrue();
+});
+
+test('a team password that fails the staff policy is refused before any team member is created', function (): void {
+    bootstrapConfiguration(['slug' => 'nova-hiring'], team: [
+        'sales' => ['name' => 'Sam Sales', 'email' => 'sam@platform.test', 'password' => 'Sales-Team-Pass-42!'],
+        'customer_success' => ['name' => 'Cara Success', 'email' => 'cara@platform.test', 'password' => 'password'],
+    ]);
+
+    expect(fn () => $this->seed(PlatformBootstrapSeeder::class))->toThrow(DomainException::class, 'PLATFORM_CUSTOMER_SUCCESS_PASSWORD');
+
+    expect(User::query()->whereEmailIs('sam@platform.test')->exists())->toBeFalse()
+        ->and(User::query()->whereEmailIs('cara@platform.test')->exists())->toBeFalse()
+        ->and(Tenant::query()->where('slug', 'nova-hiring')->exists())->toBeFalse();
+});
+
+test('a team role revoked since the first run is not granted again', function (): void {
+    bootstrapConfiguration(team: ['compliance' => ['name' => 'Chen Compliance', 'email' => 'chen@platform.test', 'password' => 'Compliance-Pass-42!']]);
+    $this->seed(PlatformBootstrapSeeder::class);
+    $compliance = User::query()->whereEmailIs('chen@platform.test')->sole();
+    app(PlatformAccess::class)->revoke($compliance, PlatformRole::Compliance, 'Moved to another team');
+
+    $this->seed(PlatformBootstrapSeeder::class);
+
+    expect(app(PlatformAccess::class)->holds($compliance, PlatformRole::Compliance))->toBeFalse();
 });
 
 test('the first tenant is provisioned and its owner signs in with the configured password, without a mailed link', function (): void {

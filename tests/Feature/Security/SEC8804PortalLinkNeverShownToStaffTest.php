@@ -8,7 +8,6 @@ use App\Models\Employee;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -31,11 +30,12 @@ beforeEach(function (): void {
  */
 function sec8804ShownToStaff(): string
 {
-    $component = new Notifications;
-    $component->mount();
+    return collect(waitingNotices())
+        ->map(function (array $notice): string {
+            $notification = Notification::fromArray($notice);
 
-    return $component->notifications
-        ->map(fn (Notification $notification): string => $notification->getTitle().' '.$notification->getBody())
+            return $notification->getTitle().' '.$notification->getBody();
+        })
         ->implode("\n");
 }
 

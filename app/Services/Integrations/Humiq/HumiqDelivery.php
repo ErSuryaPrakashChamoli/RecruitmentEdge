@@ -3,6 +3,7 @@
 namespace App\Services\Integrations\Humiq;
 
 use App\Enums\ConnectionStatus;
+use App\Enums\HumiqEventType;
 use App\Enums\IntegrationOutboxStatus;
 use App\Jobs\DeliverHumiqEvent;
 use App\Models\AuditLog;
@@ -26,8 +27,8 @@ use Illuminate\Support\Facades\Log;
  *    later attempt sends the identical body, with the same event id as the Idempotency-Key.
  * 4. POST outside any transaction (HumiqClient). Then record the attempt and decide:
  *    - 200/201/202 (or HumIQ replaying its stored outcome) → Delivered, HumIQ's event id kept;
- *    - no answer, 429 or 5xx → Retrying after min(cap, 2^(n-1)) minutes (1, 2, 4, 8 … 60), Failed
- *      after humiq.delivery.max_attempts;
+ *    - no answer, 429 or 5xx → Retrying after min(cap, 2^(n-1)) minutes (1, 2, 4, 8 … 60) — for a
+ *      429 never before its Retry-After (up to the cap) — Failed after humiq.delivery.max_attempts;
  *    - 409 integration_inactive (HumIQ paused its side of the connection) → Retrying for as long as
  *      HumIQ stays paused, the n-th such answer waiting min(cap, 2^(n-1)) minutes, without spending
  *      one of the event's attempts. HumIQ stored nothing, so when no earlier attempt can have reached
@@ -241,7 +242,8 @@ class HumiqDelivery
         $next = match (true) {
             ! $retrying => null,
             $paused => now()->addMinutes(self::backoffMinutes($event->attemptHistory()->where('error_code', HumiqResponse::RECEIVER_PAUSED)->count() + 1)),
-            default => now()->addMinutes(self::backoffMinutes($attempts)),
+            // 429: never before HumIQ's Retry-After (capped at the backoff cap).
+            default => now()->addSeconds(max(self::backoffMinutes($attempts) * 60, min((int) $response->retryAfterSeconds, (int) config('humiq.delivery.backoff_cap_minutes', 60) * 60))),
         };
         $renewLinks = $paused && $event->documents_expire_at !== null && ! $this->mayBeStoredByHumiq($event);
 
@@ -288,6 +290,10 @@ class HumiqDelivery
 
         if ($outcome === IntegrationOutboxStatus::Delivered) {
             DB::afterCommit(fn () => self::releaseNext($event));
+
+            if ($event->event_type === HumiqEventType::CandidateHandedOver) {
+                HumiqReconciliation::readBackAfterResend($event);
+            }
         }
 
         Log::log($outcome === IntegrationOutboxStatus::Delivered ? 'info' : 'warning', 'humiq.delivery', [

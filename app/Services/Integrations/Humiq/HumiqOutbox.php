@@ -11,6 +11,7 @@ use App\Jobs\DeliverHumiqEvent;
 use App\Models\Candidate;
 use App\Models\CandidateJoining;
 use App\Models\HumiqEmployeeLink;
+use App\Models\HumiqHandover;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Offer;
@@ -35,7 +36,10 @@ use Throwable;
  * - a joining's expected date edited → joining.date_changed; a joining closed after acceptance —
  *   dropout or no-show → offer.declined, cancelled → offer.withdrawn (HumIQ would otherwise keep an
  *   upcoming joiner who will never join);
- * - the candidate's name, e-mail or mobile edited → candidate.updated.
+ * - the candidate's name, e-mail or mobile edited → candidate.updated;
+ * - an authorised user approves RMS's formal hand-over (HumiqHandovers) → candidate.handed_over
+ *   (handedOver(): written inside the hand-over's own transaction and not guarded — a hand-over that
+ *   cannot be recorded for HumIQ is not approved either).
  *
  * Recorded whenever the tenant has a HumIQ connection, switched on or off: a switched-off connection
  * holds its events (HumiqDelivery sends nothing while it is off) and sends them, oldest first, with
@@ -98,6 +102,21 @@ class HumiqOutbox
     public function offerRevised(Offer $offer): void
     {
         $this->record(HumiqEventType::OfferRevised, $offer, 'offer', (int) $offer->id);
+    }
+
+    /**
+     * RMS's formal hand-over (contract 1.1), inside the hand-over's own transaction: the event carries
+     * the offer as it stands, the joining's date and `handover` {reference, handed_over_at,
+     * preboarding_completed_at}, with the candidate's documents. Unlike the hooks above it is not
+     * guarded: when it cannot be recorded the hand-over fails with it.
+     */
+    public function handedOver(IntegrationConnection $connection, HumiqHandover $handover, Offer $offer, CandidateJoining $joining): IntegrationOutboxEvent
+    {
+        return $this->write($connection, HumiqEventType::CandidateHandedOver, $offer, 'handover', (int) $handover->id, $joining, [
+            'reference' => $handover->reference,
+            'handed_over_at' => $handover->handed_over_at->toIso8601String(),
+            'preboarding_completed_at' => $handover->preboarding_completed_at?->toIso8601String(),
+        ]);
     }
 
     /**
@@ -209,7 +228,10 @@ class HumiqOutbox
         }
     }
 
-    private function write(IntegrationConnection $connection, HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining): void
+    /**
+     * @param  array{reference: string, handed_over_at: string, preboarding_completed_at: string|null}|null  $handover
+     */
+    private function write(IntegrationConnection $connection, HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining, ?array $handover = null): IntegrationOutboxEvent
     {
         $application = $offer->candidateApplication()->with('candidate')->firstOrFail();
         $candidate = $application->candidate()->withTrashed()->firstOrFail();
@@ -228,7 +250,7 @@ class HumiqOutbox
             'offer_id' => $offer->id,
             'candidate_reference' => $candidate->candidate_code,
             'application_reference' => $application->application_code,
-            'payload' => HumiqPayload::data($offer, $joining),
+            'payload' => HumiqPayload::data($offer, $joining, $handover),
             'occurred_at' => now(),
             'status' => IntegrationOutboxStatus::Pending,
             'next_retry_at' => now(),
@@ -239,6 +261,8 @@ class HumiqOutbox
         }
 
         DB::afterCommit(fn () => self::queueDelivery($event));
+
+        return $event;
     }
 
     /**
@@ -290,7 +314,7 @@ class HumiqOutbox
     private function humiqKnowsOffer(IntegrationConnection $connection, Offer $offer): bool
     {
         return IntegrationOutboxEvent::query()->where('integration_connection_id', $connection->id)->where('offer_id', $offer->id)
-            ->whereIn('event_type', [HumiqEventType::OfferReleased->value, HumiqEventType::OfferAccepted->value, HumiqEventType::OfferRevised->value])
+            ->whereIn('event_type', [HumiqEventType::OfferReleased->value, HumiqEventType::OfferAccepted->value, HumiqEventType::OfferRevised->value, HumiqEventType::CandidateHandedOver->value])
             ->where('status', '!=', IntegrationOutboxStatus::Dismissed->value)->exists();
     }
 }

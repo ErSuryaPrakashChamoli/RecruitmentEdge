@@ -1,0 +1,76 @@
+{
+    "contract": "rms-handover 1.1",
+    "generated_by": "tests/Feature/Api/HumiqContractFixturesTest.php (RecruitmentEdge); regenerate with HUMIQ_WRITE_FIXTURES=1",
+    "signing_secret": "hq_sign_TestSigningSecret0123456789",
+    "request": {
+        "method": "POST",
+        "url": "https://humiq.example.com/api/v1/integrations/rms/events",
+        "headers": {
+            "Content-Type": "application/json",
+            "Idempotency-Key": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+            "X-Correlation-Id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+            "X-HumIQ-Timestamp": "1797238800",
+            "X-HumIQ-Signature": "sha256=0314d06be7f8e952210d93f924a33a702064ef81756c6c9f508fa57aff717fd3"
+        },
+        "body": "{\"event_id\":\"0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11\",\"event_type\":\"candidate.handed_over\",\"occurred_at\":\"2026-12-14T09:00:00+00:00\",\"data\":{\"candidate\":{\"id\":\"CAND-2026-000101\",\"first_name\":\"Asha\",\"middle_name\":null,\"last_name\":\"Verma\",\"date_of_birth\":null,\"gender\":null,\"personal_email\":\"asha.verma@example.com\",\"personal_phone\":\"9810000001\"},\"application_id\":\"APP-2026-000101\",\"requisition_id\":\"REQ-2026-000101\",\"offer\":{\"id\":\"OFR-2026-000101\",\"status\":\"accepted\",\"released_at\":null,\"accepted_at\":\"2026-12-12T08:00:00+00:00\",\"expected_joining_date\":\"2027-01-04\",\"ctc\":\"1200000.00\",\"currency\":\"INR\",\"salary_template\":null},\"position\":{\"company\":\"Acme Hiring\",\"location\":\"Bengaluru\",\"department\":\"Engineering\",\"designation\":\"Software Engineer\",\"grade\":null,\"level\":null,\"employment_type\":\"Permanent\"},\"manager\":{\"employee_code\":\"EMP00012\",\"email\":\"manager@acme.example.com\"},\"handover\":{\"reference\":\"HO-2026-000001\",\"handed_over_at\":\"2026-12-14T09:00:00+00:00\",\"preboarding_completed_at\":\"2026-12-13T17:00:00+00:00\"},\"documents\":[{\"id\":\"DOC-C48E3F15D1F7B4112CF58C11\",\"type\":\"id_proof\",\"file_name\":\"id-proof.pdf\",\"url\":\"https://rms.example.com/api/v1/humiq/documents/doc_01fixture01fixture01fixture01fixture01fi?expires=1797325200&signature=8dd12d99597da3cff1c1c8917f5ec6871aa6e2f85a36a884f6f9c362f43b2548\",\"sha256\":\"05a510db7f90a97c49795d410bc5e9b6a12c3a0c2acf8d1cb2fbe29dc513e526\",\"mime_type\":\"application/pdf\",\"size_bytes\":26,\"verified\":true}]}}"
+    },
+    "envelope": {
+        "event_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e11",
+        "event_type": "candidate.handed_over",
+        "occurred_at": "2026-12-14T09:00:00+00:00",
+        "data": {
+            "candidate": {
+                "id": "CAND-2026-000101",
+                "first_name": "Asha",
+                "middle_name": null,
+                "last_name": "Verma",
+                "date_of_birth": null,
+                "gender": null,
+                "personal_email": "asha.verma@example.com",
+                "personal_phone": "9810000001"
+            },
+            "application_id": "APP-2026-000101",
+            "requisition_id": "REQ-2026-000101",
+            "offer": {
+                "id": "OFR-2026-000101",
+                "status": "accepted",
+                "released_at": null,
+                "accepted_at": "2026-12-12T08:00:00+00:00",
+                "expected_joining_date": "2027-01-04",
+                "ctc": "1200000.00",
+                "currency": "INR",
+                "salary_template": null
+            },
+            "position": {
+                "company": "Acme Hiring",
+                "location": "Bengaluru",
+                "department": "Engineering",
+                "designation": "Software Engineer",
+                "grade": null,
+                "level": null,
+                "employment_type": "Permanent"
+            },
+            "manager": {
+                "employee_code": "EMP00012",
+                "email": "manager@acme.example.com"
+            },
+            "handover": {
+                "reference": "HO-2026-000001",
+                "handed_over_at": "2026-12-14T09:00:00+00:00",
+                "preboarding_completed_at": "2026-12-13T17:00:00+00:00"
+            },
+            "documents": [
+                {
+                    "id": "DOC-C48E3F15D1F7B4112CF58C11",
+                    "type": "id_proof",
+                    "file_name": "id-proof.pdf",
+                    "url": "https://rms.example.com/api/v1/humiq/documents/doc_01fixture01fixture01fixture01fixture01fi?expires=1797325200&signature=8dd12d99597da3cff1c1c8917f5ec6871aa6e2f85a36a884f6f9c362f43b2548",
+                    "sha256": "05a510db7f90a97c49795d410bc5e9b6a12c3a0c2acf8d1cb2fbe29dc513e526",
+                    "mime_type": "application/pdf",
+                    "size_bytes": 26,
+                    "verified": true
+                }
+            ]
+        }
+    }
+}

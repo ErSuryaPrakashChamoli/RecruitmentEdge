@@ -1,0 +1,25 @@
+{
+    "id": "01JFAKEHUMIQDLV0000CORRECT",
+    "event": "document.correction_requested",
+    "occurred_at": "2026-12-15T11:30:00+00:00",
+    "tenant": "acme-hr",
+    "correlation_id": "01JFAKEHUMIQREQUEST000000001",
+    "subject": {
+        "type": "App\\Domain\\Employment\\Models\\RecruitmentHandOver",
+        "id": 17
+    },
+    "data": {
+        "application_id": "APP-2026-000101",
+        "candidate_id": "CAND-2026-000101",
+        "offer_id": "OFR-2026-000101",
+        "handover_reference": "HO-2026-000001",
+        "employee_code": "ACM00421",
+        "document": {
+            "id": "DOC-C48E3F15D1F7B4112CF58C11",
+            "type": "id_proof",
+            "file_name": "id-proof.pdf",
+            "sha256": "05a510db7f90a97c49795d410bc5e9b6a12c3a0c2acf8d1cb2fbe29dc513e526"
+        },
+        "correction": "The scan cuts off the date of birth: upload a complete, clear copy."
+    }
+}

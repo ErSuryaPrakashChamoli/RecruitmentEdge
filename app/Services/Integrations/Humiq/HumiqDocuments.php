@@ -24,11 +24,17 @@ use Illuminate\Support\Str;
  *   the résumé and the candidate documents of humiq.documents.types that were not rejected — never
  *   a salary slip or bank details), each
  *   with its SHA-256 and the event's link expiry (at most 24 hours);
- * - forPayload(): at send time, `{type, file_name, url, sha256}` per transfer, the url a signed,
- *   read-only, expiring link to the opaque reference — built the same way on every attempt, so a
- *   retried event carries the same body, and never stored or logged;
+ * - forPayload(): at send time, `{id, type, file_name, url, sha256, mime_type, size_bytes, verified}`
+ *   per transfer (contract 1.1; a transfer written before 1.1 keeps its original `{type, file_name,
+ *   url, sha256}`), the url a signed, read-only, expiring link to the opaque reference — built the
+ *   same way on every attempt from what attach() stored, so a retried event carries the same body,
+ *   and never stored or logged. `id` is stable per file (source and SHA-256), so HumIQ's
+ *   document.correction_requested and status endpoint name the file RMS sent;
  * - file(): the download serves the file only while its link is valid and its content still matches
  *   the announced SHA-256.
+ *
+ * The links are built from APP_URL, which ProductionPreflight requires to be the public https://
+ * origin, so HumIQ (public HTTPS only, no redirects) can fetch them.
  */
 class HumiqDocuments
 {
@@ -53,13 +59,13 @@ class HumiqDocuments
         $conversion = $this->letters->pendingConversionFor($offer);
 
         if ($conversion !== null) {
-            $documents[] = ['offer_letter', IntegrationDocumentTransfer::SOURCE_OFFER_LETTER_CONVERSION, $conversion->id, $conversion->document_path, null];
+            $documents[] = ['offer_letter', IntegrationDocumentTransfer::SOURCE_OFFER_LETTER_CONVERSION, $conversion->id, $conversion->document_path, null, null];
         } elseif (($letter = $this->letters->latestFor($offer)) !== null) {
-            $documents[] = ['offer_letter', IntegrationDocumentTransfer::SOURCE_OFFER_LETTER, $letter->id, $letter->file_path, $letter->sha256];
+            $documents[] = ['offer_letter', IntegrationDocumentTransfer::SOURCE_OFFER_LETTER, $letter->id, $letter->file_path, $letter->sha256, null];
         }
 
         if (filled($candidate->resume_path)) {
-            $documents[] = ['resume', IntegrationDocumentTransfer::SOURCE_RESUME, $candidate->id, $candidate->resume_path, null];
+            $documents[] = ['resume', IntegrationDocumentTransfer::SOURCE_RESUME, $candidate->id, $candidate->resume_path, null, null];
         }
 
         $types = array_values(array_diff((array) config('humiq.documents.types', []), array_map(fn (DocumentType $type): string => $type->value, self::NEVER_HANDED_OVER)));
@@ -68,46 +74,67 @@ class HumiqDocuments
             ->where(fn ($query) => $query->whereNull('status')->orWhere('status', '!=', DocumentStatus::Rejected->value))
             ->orderBy('id')->get()
             ->each(function (CandidateDocument $document) use (&$documents): void {
-                $documents[] = [$document->document_type->value, IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT, $document->id, $document->file_path, null];
+                $documents[] = [$document->document_type->value, IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT, $document->id, $document->file_path, null, $document->status === DocumentStatus::Verified];
             });
 
         $disk = Storage::disk('local');
         $counts = [];
 
-        foreach ($documents as [$type, $source, $sourceId, $path, $sha256]) {
+        foreach ($documents as [$type, $source, $sourceId, $path, $sha256, $verified]) {
             if (blank($path) || ! $disk->exists($path)) {
                 continue;
             }
 
             $counts[$type] = ($counts[$type] ?? 0) + 1;
             $extension = strtolower(pathinfo((string) $path, PATHINFO_EXTENSION));
+            $sha256 ??= self::hash($path);
 
             $event->documentTransfers()->create([
                 'reference' => 'doc_'.Str::lower(Str::random(40)),
+                'document_id' => self::documentId((int) $event->tenant_id, $source, (int) $sourceId, $sha256),
                 'document_type' => $type,
                 'source_type' => $source,
                 'source_id' => $sourceId,
                 'file_name' => str_replace('_', '-', $type).($counts[$type] > 1 ? '-'.$counts[$type] : '').($extension !== '' ? '.'.$extension : ''),
                 'mime_type' => $disk->mimeType($path) ?: null,
                 'size' => $disk->size($path),
-                'sha256' => $sha256 ?? self::hash($path),
+                'sha256' => $sha256,
+                'verified' => $verified,
                 'expires_at' => $expiresAt,
             ]);
         }
     }
 
     /**
-     * @return list<array{type: string, file_name: string, url: string, sha256: string}>
+     * The id RMS gives a handed-over file: opaque (no database id leaves RMS), and the same for the
+     * same source file with the same content in every event, so HumIQ — which treats a new SHA-256
+     * as a new document — names it back unambiguously.
+     */
+    public static function documentId(int $tenantId, string $source, int $sourceId, string $sha256): string
+    {
+        return 'DOC-'.strtoupper(substr(hash('sha256', $tenantId.'|'.$source.'|'.$sourceId.'|'.$sha256), 0, 24));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
      */
     public function forPayload(IntegrationOutboxEvent $event): array
     {
         return $event->documentTransfers()->orderBy('id')->get()
-            ->map(fn (IntegrationDocumentTransfer $transfer): array => [
-                'type' => $transfer->document_type,
-                'file_name' => $transfer->file_name,
-                'url' => $this->url($transfer),
-                'sha256' => $transfer->sha256,
-            ])->values()->all();
+            ->map(fn (IntegrationDocumentTransfer $transfer): array => $transfer->document_id === null
+                // Written before contract 1.1: the same body as its earlier attempts (HumIQ compares it).
+                ? ['type' => $transfer->document_type, 'file_name' => $transfer->file_name, 'url' => $this->url($transfer), 'sha256' => $transfer->sha256]
+                : array_filter([
+                    'id' => $transfer->document_id,
+                    'type' => $transfer->document_type,
+                    'file_name' => $transfer->file_name,
+                    'url' => $this->url($transfer),
+                    'sha256' => $transfer->sha256,
+                    'mime_type' => $transfer->mime_type,
+                    'size_bytes' => $transfer->size !== null ? (int) $transfer->size : null,
+                    'verified' => $transfer->verified,
+                ], fn (mixed $value): bool => $value !== null))
+            ->values()->all();
     }
 
     public function url(IntegrationDocumentTransfer $transfer): string

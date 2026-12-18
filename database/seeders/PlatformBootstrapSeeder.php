@@ -6,6 +6,7 @@ use App\Enums\InvitationStatus;
 use App\Enums\PlatformRole;
 use App\Enums\TenantStatus;
 use App\Models\AuditLog;
+use App\Models\PlatformOperator;
 use App\Models\Tenant;
 use App\Models\TenantInvitation;
 use App\Models\User;
@@ -27,6 +28,8 @@ use Illuminate\Database\Seeder;
  * - Platform administrator: created with the configured password when the address has no identity
  *   (an existing identity keeps its own password), then granted the administrator platform role
  *   through PlatformAccess (audited). It opens the platform panel only, never a tenant.
+ * - Platform team (optional): one sign-in per configured role (PLATFORM_SALES_*, …), created the
+ *   same way and granted that role. A role revoked since is never granted again by a re-run.
  * - First tenant (optional): provisioned through TenantProvisioningService, as tenants:provision
  *   does. With an owner password, the owner's invitation is accepted here (identity, CHRO and
  *   ownership all come from TenantInvitationService) and its link is never mailed; without one,
@@ -41,6 +44,7 @@ class PlatformBootstrapSeeder extends Seeder
     {
         TenantContext::current()->runWithoutTenant(function (): void {
             $this->platformAdministrator();
+            $this->platformTeam();
             $this->firstTenant();
         });
     }
@@ -68,6 +72,52 @@ class PlatformBootstrapSeeder extends Seeder
         app(PlatformAccess::class)->grant($administrator, PlatformRole::Administrator, 'Initial platform administrator (PlatformBootstrapSeeder)');
         // Programme PB-005: the first administrator also owns the platform team (Platform team page).
         app(PlatformAccess::class)->grant($administrator, PlatformRole::Owner, 'Initial platform owner (PlatformBootstrapSeeder)');
+    }
+
+    /**
+     * Every new member's password is checked before anyone is created, so a rejected one leaves no
+     * part of the team behind.
+     */
+    private function platformTeam(): void
+    {
+        $members = collect((array) config('platform.bootstrap.team'))
+            ->map(fn (array $member, string $role): array => [
+                'role' => PlatformRole::from($role),
+                'name' => trim((string) ($member['name'] ?? '')),
+                'email' => User::normaliseEmail((string) ($member['email'] ?? '')),
+                'password' => (string) ($member['password'] ?? ''),
+            ])
+            ->filter(fn (array $member): bool => $member['email'] !== '');
+
+        foreach ($members as $member) {
+            if (User::query()->whereEmailIs($member['email'])->doesntExist()) {
+                $this->assertAcceptablePassword($member['password'], $this->teamPasswordVariable($member['role']));
+            }
+        }
+
+        foreach ($members as ['role' => $role, 'name' => $name, 'email' => $email, 'password' => $password]) {
+            $member = User::query()->whereEmailIs($email)->first();
+
+            if ($member === null) {
+                $member = $this->newIdentity($email, $name ?: $role->label(), $password, $this->teamPasswordVariable($role));
+                $this->command?->info("Platform {$role->label()} created: {$email}");
+            } else {
+                $this->command?->info("{$email} already exists: its password is unchanged.");
+            }
+
+            if (PlatformOperator::query()->where('user_id', $member->getKey())->where('role', $role->value)->whereNotNull('revoked_at')->exists()) {
+                $this->command?->warn("{$email}: its {$role->value} platform role was revoked, so it is not granted again.");
+
+                continue;
+            }
+
+            app(PlatformAccess::class)->grant($member, $role, "Initial platform {$role->label()} (PlatformBootstrapSeeder)");
+        }
+    }
+
+    private function teamPasswordVariable(PlatformRole $role): string
+    {
+        return 'PLATFORM_'.strtoupper($role->value).'_PASSWORD';
     }
 
     private function firstTenant(): void

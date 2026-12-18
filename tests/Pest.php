@@ -3,6 +3,7 @@
 use App\Http\Controllers\PrivateFileController;
 use App\Models\AuditLog;
 use App\Services\Lifecycle\LifecycleGuard;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -117,4 +118,18 @@ function rc02CanonicalJson(mixed $value): mixed
 function lifecycleFixture(Closure $arrange): mixed
 {
     return LifecycleGuard::allow($arrange);
+}
+
+/**
+ * The notices (Filament notifications) waiting to be shown to the signed-in person, oldest first. Since Filament 5.12
+ * they wait in a mailbox kept in the cache, not in the session.
+ *
+ * @return list<array<string, mixed>>
+ */
+function waitingNotices(): array
+{
+    $mailbox = app(NotificationMailbox::class);
+    $mailbox->flush();
+
+    return array_values($mailbox->pull());
 }

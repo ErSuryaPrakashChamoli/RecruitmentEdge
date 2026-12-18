@@ -37,7 +37,7 @@ beforeEach(function (): void {
  *
  * @param  class-string  $component
  */
-function switchingLivewireUpdate(TestCase $test, TestResponse $page, string $component): TestResponse
+function switchingLivewireUpdate(TestCase $test, TestResponse $page, string $component, array $updates = []): TestResponse
 {
     // Each update is its own request: Livewire's per-request state (which routes' persistent
     // middleware already ran) is flushed between real requests, not between test requests.
@@ -46,10 +46,25 @@ function switchingLivewireUpdate(TestCase $test, TestResponse $page, string $com
     preg_match_all('/wire:snapshot="([^"]+)"/', $page->getContent(), $matches);
     $snapshot = collect($matches[1])->map(fn (string $encoded): string => html_entity_decode($encoded))
         ->first(fn (string $json): bool => json_decode($json, true)['memo']['name'] === $component);
+    $memo = json_decode($snapshot, true)['memo'];
+
+    // A lazy component (Filament's bell) is a placeholder until the browser loads it; since Livewire 4.4.13 nothing
+    // but that load may run on a placeholder. Load it the way the browser does, then refresh the loaded component.
+    if (($memo['lazyLoaded'] ?? true) === false) {
+        preg_match_all("/__lazyLoad\\((?:'|&#039;|&#39;)([^'&]+)(?:'|&#039;|&#39;)\\)/", $page->getContent(), $lazy);
+        $encoded = collect($lazy[1])->first(fn (string $params): bool => (json_decode(base64_decode($params), true)['data']['forId'] ?? null) === $memo['id']);
+
+        $snapshot = $test->withHeaders(['X-Livewire' => '1'])->postJson(EndpointResolver::updatePath(), ['components' => [[
+            'snapshot' => $snapshot,
+            'updates' => [],
+            'calls' => [['path' => '', 'method' => '__lazyLoad', 'params' => [$encoded]]],
+        ]]])->assertOk()->json('components.0.snapshot');
+        Livewire::flushState();
+    }
 
     return $test->withHeaders(['X-Livewire' => '1'])->postJson(EndpointResolver::updatePath(), ['components' => [[
         'snapshot' => $snapshot,
-        'updates' => [],
+        'updates' => $updates,
         'calls' => [['path' => '', 'method' => '$refresh', 'params' => []]],
     ]]]);
 }
@@ -194,8 +209,9 @@ test('the profile\'s notifications bell refreshes in the working tenant, not onl
     $this->get('/admin/beta')->assertOk();
     $page = $this->get('/admin/profile')->assertOk();
 
-    // The bell is its own component: its poll is a Livewire update that never boots the profile page.
-    switchingLivewireUpdate($this, $page, DatabaseNotifications::class)->assertOk()
+    // The bell is its own component: its poll is a Livewire update that never boots the profile page. Since
+    // Filament 5.12 it lists notifications only while open, as the browser marks it when the person opens it.
+    switchingLivewireUpdate($this, $page, DatabaseNotifications::class, ['isOpen' => true])->assertOk()
         ->assertSee('Beta bell alert')
         ->assertDontSee('Acme bell alert');
 });

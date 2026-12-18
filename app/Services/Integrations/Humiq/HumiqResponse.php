@@ -7,8 +7,9 @@ namespace App\Services\Integrations\Humiq;
  *
  * - accepted: 200, 201 or 202 (a 200 with `duplicate` or `Idempotent-Replayed: true` is HumIQ
  *   replaying its stored outcome for the same event id — also done);
- * - retryable: no answer (network error, timeout), 429 or 5xx — and 409 `integration_inactive`,
- *   HumIQ's answer while its side of the connection is paused (it refuses before storing anything);
+ * - retryable: no answer (network error, timeout), 429 (not before its Retry-After) or 5xx — and
+ *   409 `integration_inactive`, HumIQ's answer while its side of the connection is paused (it refuses
+ *   before storing anything);
  * - anything else is a permanent refusal (401, 403, 404, 409 `idempotency_conflict`, 422 …): never
  *   retried automatically.
  *
@@ -31,9 +32,10 @@ final readonly class HumiqResponse
         public array $data = [],
         public bool $replayed = false,
         public int $durationMs = 0,
+        public ?int $retryAfterSeconds = null,
     ) {}
 
-    public static function fromHttp(int $status, string $body, bool $replayedHeader, int $durationMs): self
+    public static function fromHttp(int $status, string $body, bool $replayedHeader, int $durationMs, ?string $retryAfter = null): self
     {
         $decoded = json_decode($body, true);
         $decoded = is_array($decoded) ? $decoded : [];
@@ -47,7 +49,28 @@ final readonly class HumiqResponse
             data: $data,
             replayed: $replayedHeader || ($data['duplicate'] ?? false) === true,
             durationMs: $durationMs,
+            retryAfterSeconds: $status === 429 ? self::retryAfter($retryAfter) : null,
         );
+    }
+
+    /**
+     * Retry-After as seconds from now: delta-seconds or an HTTP date; null when absent or unreadable.
+     */
+    private static function retryAfter(?string $value): ?int
+    {
+        $value = trim((string) $value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        if (preg_match('/^\d{1,9}$/', $value) === 1) {
+            return (int) $value;
+        }
+
+        $at = strtotime($value);
+
+        return $at !== false ? max(0, $at - now()->getTimestamp()) : null;
     }
 
     public static function noAnswer(string $reason, int $durationMs): self
