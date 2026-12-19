@@ -453,6 +453,7 @@ class InterviewWorkspace extends Page
         $visibleIds = $this->visibleEmployeeIds();
 
         return Interview::query()
+            ->withExistingCandidate()
             ->when($visibleIds !== null, fn (Builder $query) => $query->where(function (Builder $q) use ($visibleIds): void {
                 $q->whereIn('interviewer_id', $visibleIds)
                     ->orWhereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds));

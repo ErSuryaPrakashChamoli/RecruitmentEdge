@@ -11,6 +11,8 @@ use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
 use Database\Factories\InterviewFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -65,6 +67,18 @@ class Interview extends Model
             'scheduled_at' => 'datetime',
             'meeting_provider' => MeetingProvider::class,
         ];
+    }
+
+    /**
+     * Interviews whose application and candidate still exist. Both are soft-deleted, so an interview
+     * can outlive them; the interview pages read through both and would fail on the missing one.
+     *
+     * @param  Builder<Interview>  $query
+     */
+    #[Scope]
+    protected function withExistingCandidate(Builder $query): void
+    {
+        $query->whereHas('candidateApplication.candidate');
     }
 
     /**

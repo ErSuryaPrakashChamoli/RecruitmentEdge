@@ -45,7 +45,7 @@ class InterviewResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery();
+        $query = parent::getEloquentQuery()->withExistingCandidate();
 
         /** @var User $user */
         $user = Filament::auth()->user();
