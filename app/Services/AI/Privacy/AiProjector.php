@@ -206,7 +206,7 @@ class AiProjector
             'experience_max' => $this->number($requisition->experience_max),
             'qualification' => $requisition->qualification,
             'skills' => array_values($requisition->skills ?? []),
-            'shift' => $requisition->shift,
+            'shift' => $requisition->workShift?->name,
             'opening_date' => $this->date($requisition->opening_date),
             'target_joining_date' => $this->date($requisition->target_joining_date),
             'closing_date' => $this->date($requisition->closing_date),
@@ -392,7 +392,7 @@ class AiProjector
      */
     public function compensationFit(Candidate $candidate, ?RecruitmentRequisition $requisition): string
     {
-        $expected = $candidate->expected_salary !== null ? (float) $candidate->expected_salary : null;
+        $expected = $candidate->expectedYearlySalary();
 
         if ($expected === null || $requisition === null || ($requisition->salary_min === null && $requisition->salary_max === null)) {
             return self::FIT_UNKNOWN;

@@ -19,10 +19,14 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\On;
 
 class ApplicationsRelationManager extends RelationManager
 {
     protected static string $relationship = 'applications';
+
+    #[On('refresh-page')]
+    public function refreshApplications(): void {}
 
     public function form(Schema $schema): Schema
     {
@@ -87,7 +91,9 @@ class ApplicationsRelationManager extends RelationManager
                         $data['application_date'] = now();
 
                         return $data;
-                    }),
+                    })
+                    // The candidate page shows the new application's card straight away.
+                    ->after(fn (self $livewire) => $livewire->dispatch('refresh-page')),
             ])
             ->recordActions([
                 EditAction::make(),

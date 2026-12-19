@@ -40,7 +40,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'experience_max',
     'qualification',
     'skills',
-    'shift',
+    'shift_id',
     'reporting_manager_id',
     'hiring_manager_id',
     'assistant_manager_id',
@@ -134,6 +134,16 @@ class RecruitmentRequisition extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class)->withTrashed();
+    }
+
+    /**
+     * Not shift(): the old text column of that name is still on the table (unread since shifts are master data).
+     *
+     * @return BelongsTo<Shift, $this>
+     */
+    public function workShift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class, 'shift_id')->withTrashed();
     }
 
     /**
@@ -388,6 +398,7 @@ class RecruitmentRequisition extends Model
             'department_id' => Department::class,
             'designation_id' => Designation::class,
             'location_id' => Location::class,
+            'shift_id' => Shift::class,
         ];
     }
 }

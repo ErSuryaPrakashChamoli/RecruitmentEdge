@@ -159,13 +159,13 @@ class ManageRecruitmentConfiguration extends Page implements HasForms
             return;
         }
 
-        $this->data['change_reason'] = null;
-
         Notification::make()
             ->title($changed === [] ? 'Nothing changed' : 'Recruitment configuration saved')
             ->body($changed === [] ? null : count($changed).' setting(s) changed.')
             ->success()
             ->send();
+
+        $this->redirect(RecruitmentSettingResource::getUrl());
     }
 
     private static function daysInput(string $key, string $label, ?string $helperText = null): TextInput

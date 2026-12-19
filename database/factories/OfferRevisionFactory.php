@@ -22,7 +22,7 @@ class OfferRevisionFactory extends Factory
             'revision' => 2,
             'status' => OfferRevisionStatus::Pending,
             'offered_ctc' => 1200000,
-            'fixed_salary' => 1000000,
+            'fixed_salary' => 1200000,
             'reason' => 'Matched a competing offer',
         ];
     }

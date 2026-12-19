@@ -34,11 +34,11 @@ class OutcomeDashboard extends Page implements HasForms
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPathRoundedSquare;
 
-    protected static string|UnitEnum|null $navigationGroup = 'EDGE Intelligence';
+    protected static string|UnitEnum|null $navigationGroup = 'Reports & Intelligence';
 
     protected static ?string $navigationLabel = 'Hiring Outcomes';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 50;
 
     protected static ?string $title = 'Hiring Outcomes';
 

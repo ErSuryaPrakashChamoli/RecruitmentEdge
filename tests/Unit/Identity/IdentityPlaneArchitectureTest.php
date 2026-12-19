@@ -57,6 +57,8 @@ test('the tenant plane never consults the platform plane', function (): void {
         'app/Console/Commands/PlatformOperatorCommand.php', 'app/Console/Commands/DisableIdentity.php', 'app/Console/Commands/PlatformSweep.php', 'app/Console/Commands/TenantsDeletion.php', 'app/Console/Commands/TenantsOwner.php',
         'app/Jobs/PurgeTenantJob.php', 'app/Jobs/GenerateComplianceExport.php',
         'app/Filament/Pages/SupportAccess.php',
+        // The public website belongs to the platform: this is its one gate, and what it grants is website editing only.
+        'app/Services/Website/WebsiteAccess.php',
     ];
 
     foreach (identityPlaneSources() as $path => $source) {

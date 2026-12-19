@@ -29,6 +29,8 @@ class QueueHealth extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 160;
+
     protected static ?string $navigationLabel = 'Queue health';
 
     protected static ?string $title = 'Queue health';

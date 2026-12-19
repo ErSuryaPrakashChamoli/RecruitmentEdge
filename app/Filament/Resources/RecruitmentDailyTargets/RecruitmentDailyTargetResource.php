@@ -25,9 +25,13 @@ class RecruitmentDailyTargetResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedFlag;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Performance';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
+
+    protected static ?int $navigationSort = 10;
 
     protected static ?string $navigationLabel = 'Recruiter Targets';
+
+    protected static ?string $modelLabel = 'recruiter target';
 
     public static function form(Schema $schema): Schema
     {

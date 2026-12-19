@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Filament\Resources\CandidateJoinings\Pages;
+
+use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
+use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\CandidateJoinings\Schemas\OnboardingDetailsForm;
+use App\Models\CandidateJoining;
+use App\Models\Offer;
+use App\Models\User;
+use App\Services\CandidateOnboardingService;
+use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\Metrics\MetricPeriod;
+use App\Services\OnboardingSections;
+use DomainException;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
+use Filament\Resources\Pages\EditRecord;
+use Filament\Schemas\Schema;
+use Filament\Support\Exceptions\Halt;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * "Onboarding details" of a joining: what the HR team needs before the person is handed over — the employment details the
+ * recruiter settles, and the candidate's own, filled by them through the preboarding link or here.
+ */
+class OnboardingDetails extends EditRecord
+{
+    protected static string $resource = CandidateJoiningResource::class;
+
+    protected static ?string $title = 'Onboarding details';
+
+    protected static ?string $breadcrumb = 'Onboarding details';
+
+    public function getHeading(): string
+    {
+        return 'Onboarding details: '.$this->joining()->candidateApplication?->candidate?->full_name;
+    }
+
+    public function getSubheading(): string
+    {
+        $detail = app(CandidateOnboardingService::class)->of($this->joining()->candidateApplication->candidate);
+
+        return match (true) {
+            $detail->submitted_at !== null => 'The candidate submitted their details on '.$detail->submitted_at->setTimezone(MetricPeriod::timezone())->format('d M Y, h:i A').'.',
+            $detail->requested_at !== null => 'Preboarding link sent on '.$detail->requested_at->setTimezone(MetricPeriod::timezone())->format('d M Y, h:i A').'. The candidate has not submitted yet.',
+            default => 'The candidate has not been asked yet: send the preboarding link, or fill everything in here.',
+        };
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return OnboardingDetailsForm::configure($schema, function (CandidateJoining $joining): array {
+            $handovers = app(HumiqHandovers::class);
+
+            return [...$handovers->missingDetails($joining), ...($handovers->placement($joining)?->placeProblems($handovers->required()) ?? [])];
+        });
+    }
+
+    public function getRelationManagers(): array
+    {
+        return [];
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            RequestPreboardingAction::make(),
+            HandOverToHumiqAction::make(),
+        ];
+    }
+
+    protected function getRedirectUrl(): ?string
+    {
+        return null;
+    }
+
+    protected function getSavedNotificationTitle(): string
+    {
+        return 'Onboarding details saved';
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $joining = $this->joining();
+        $details = app(CandidateOnboardingService::class)->of($joining->candidateApplication->candidate)->details();
+        $address = (array) ($details['address'] ?? []);
+
+        return [
+            ...Arr::only($joining->attributesToArray(), ['shift_id', 'reporting_manager_id', 'humiq_position']),
+            ...($joining->offer?->only(array_keys(Offer::HUMIQ)) ?? []),
+            ...$details,
+            'personal' => $details['personal'] ?? ['nationality' => 'Indian'],
+            'address' => ['current' => $address['current'] ?? ['country_code' => 'IN'], 'permanent' => $address['permanent'] ?? ['country_code' => 'IN']],
+            'same_address' => array_filter($address['current'] ?? []) !== [] && $address['current'] == ($address['permanent'] ?? null),
+            'is_fresher' => (bool) ($details['is_fresher'] ?? false),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        /** @var CandidateJoining $record */
+        $actor = Filament::auth()->user();
+        abort_unless($actor instanceof User, 403);
+
+        $details = Arr::only($data, array_keys(OnboardingSections::LABELS));
+        $details['is_fresher'] = (bool) ($data['is_fresher'] ?? false);
+
+        if ($details['is_fresher']) {
+            $details['previous_employment'] = [];
+        }
+
+        if ($data['same_address'] ?? false) {
+            $details['address']['permanent'] = $details['address']['current'] ?? [];
+        }
+
+        try {
+            DB::transaction(function () use ($record, $actor, $data, $details): void {
+                app(HumiqHandovers::class)->saveEmployment($record, $actor, Arr::only($data, ['shift_id', 'reporting_manager_id', 'humiq_position', 'matches', ...array_keys(Offer::HUMIQ)]));
+                app(CandidateOnboardingService::class)->save($record->candidateApplication->candidate, $details);
+            });
+        } catch (ValidationException $e) {
+            // The form keeps its own state path.
+            throw ValidationException::withMessages($this->onForm($e->errors()));
+        } catch (DomainException $e) {
+            Notification::make()->title('Not saved')->body($e->getMessage())->danger()->persistent()->send();
+
+            throw new Halt;
+        }
+
+        return $record->refresh();
+    }
+
+    protected function afterSave(): void
+    {
+        // Tidied values (a PAN in capitals, empty rows left out) and the choices that are now matched.
+        $this->fillForm();
+    }
+
+    /**
+     * The service names row 0 of a section; the form keys its rows by their own ids.
+     *
+     * @param  array<string, list<string>>  $errors
+     * @return array<string, list<string>>
+     */
+    private function onForm(array $errors): array
+    {
+        return collect($errors)->mapWithKeys(function (array $messages, string $key): array {
+            $parts = explode('.', $key);
+
+            if (isset(OnboardingSections::ROWS[$parts[0]], $parts[1])) {
+                $parts[1] = array_keys((array) ($this->data[$parts[0]] ?? []))[(int) $parts[1]] ?? $parts[1];
+            }
+
+            return ['data.'.implode('.', $parts) => $messages];
+        })->all();
+    }
+
+    private function joining(): CandidateJoining
+    {
+        /** @var CandidateJoining $joining */
+        $joining = $this->getRecord();
+
+        return $joining;
+    }
+}

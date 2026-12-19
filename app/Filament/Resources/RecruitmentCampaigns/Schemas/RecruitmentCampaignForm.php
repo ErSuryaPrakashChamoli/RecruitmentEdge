@@ -4,6 +4,7 @@ namespace App\Filament\Resources\RecruitmentCampaigns\Schemas;
 
 use App\Enums\CampaignStatus;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
+use App\Filament\Support\RupeeInput;
 use App\Models\CandidateSource;
 use App\Models\Employee;
 use App\Models\RecruitmentRequisition;
@@ -46,7 +47,7 @@ class RecruitmentCampaignForm
                             ->required(),
                         DatePicker::make('starts_on'),
                         DatePicker::make('ends_on')->afterOrEqual('starts_on'),
-                        TextInput::make('budget')->numeric()->minValue(0)->prefix('₹'),
+                        RupeeInput::make('budget')->minValue(0),
                         TextInput::make('target_hires')->numeric()->integer()->minValue(0),
                         Textarea::make('description')->columnSpanFull(),
                     ]),

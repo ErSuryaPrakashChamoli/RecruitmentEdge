@@ -24,6 +24,8 @@ class AiActionLogResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'AI Assistant';
 
+    protected static ?int $navigationSort = 50;
+
     protected static ?string $navigationLabel = 'AI Action Audit';
 
     public static function canCreate(): bool

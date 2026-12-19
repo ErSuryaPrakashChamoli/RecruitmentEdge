@@ -25,6 +25,8 @@ class UserResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 10;
+
     protected static ?string $recordTitleAttribute = 'name';
 
     /**

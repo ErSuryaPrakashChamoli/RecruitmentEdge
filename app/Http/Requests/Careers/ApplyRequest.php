@@ -28,7 +28,7 @@ class ApplyRequest extends FormRequest
             'current_city' => ['nullable', 'string', 'max:255'],
             'current_company' => ['nullable', 'string', 'max:255'],
             'total_experience' => ['nullable', 'numeric', 'min:0', 'max:60'],
-            'resume' => ['required', File::types(['pdf', 'doc', 'docx'])->max(5120)],
+            'resume' => ['required', File::types(['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'])->max(5120)],
             'privacy_consent' => ['accepted'],
             'consent_email' => ['nullable', 'boolean'],
             'consent_whatsapp' => ['nullable', 'boolean'],

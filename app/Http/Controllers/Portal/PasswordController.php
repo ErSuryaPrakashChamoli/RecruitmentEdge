@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Portal;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Portal\SetPasswordRequest;
 use App\Models\CandidatePortalAccount;
+use App\Services\CandidateOnboardingService;
 use App\Services\CandidatePortalService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +25,7 @@ class PasswordController extends Controller
         return view('portal.auth.set-password', ['account' => $account, 'action' => $request->fullUrl()]);
     }
 
-    public function update(SetPasswordRequest $request, CandidatePortalAccount $account, CandidatePortalService $portal): RedirectResponse
+    public function update(SetPasswordRequest $request, CandidatePortalAccount $account, CandidatePortalService $portal, CandidateOnboardingService $onboarding): RedirectResponse
     {
         $this->ensureLinkIsCurrent($request, $account, $portal);
 
@@ -34,7 +35,8 @@ class PasswordController extends Controller
         $request->session()->regenerate();
         $portal->recordLogin($account);
 
-        return redirect()->route('portal.dashboard')->with('status', 'Your password is set. Welcome!');
+        // Somebody asked for their joining details starts with those.
+        return redirect()->route($onboarding->isOpenFor($account) ? 'portal.preboarding.show' : 'portal.dashboard')->with('status', 'Your password is set. Welcome!');
     }
 
     public function forgot(): View

@@ -41,11 +41,11 @@ class IncentiveDashboard extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartPie;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Incentives';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
 
     protected static ?string $navigationLabel = 'Incentive Dashboard';
 
-    protected static ?int $navigationSort = -1;
+    protected static ?int $navigationSort = 40;
 
     public static function canAccess(): bool
     {

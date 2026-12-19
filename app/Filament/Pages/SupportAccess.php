@@ -40,6 +40,8 @@ class SupportAccess extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 70;
+
     protected static ?string $navigationLabel = 'Support Access';
 
     protected static ?string $title = 'Support Access';

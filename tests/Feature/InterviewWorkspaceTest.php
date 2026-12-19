@@ -77,7 +77,7 @@ test('rescheduling an interview from the workspace updates scheduled_at and noti
     $chro->assignRole('chro');
     actingAs($chro);
 
-    $newTime = now()->addDays(3);
+    $newTime = now()->addDays(3)->startOfMinute(); // the picker has no seconds
 
     Livewire::test(InterviewWorkspace::class)
         ->callAction(TestAction::make('reschedule')->arguments(['record' => $interview->id]), data: ['scheduled_at' => $newTime]);

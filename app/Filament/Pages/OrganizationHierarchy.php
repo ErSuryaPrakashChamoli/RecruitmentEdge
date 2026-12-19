@@ -32,7 +32,9 @@ class OrganizationHierarchy extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShare;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Organisation';
+
+    protected static ?int $navigationSort = 20;
 
     protected static ?string $navigationLabel = 'Organization / Hierarchy';
 

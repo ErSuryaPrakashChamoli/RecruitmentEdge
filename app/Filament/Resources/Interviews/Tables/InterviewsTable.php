@@ -83,11 +83,6 @@ class InterviewsTable
                 SelectFilter::make('status')
                     ->options(collect(InterviewStatus::cases())->mapWithKeys(fn (InterviewStatus $s) => [$s->value => $s->label()])),
             ])
-            ->headerActions([
-                ExportAction::make()
-                    ->exporter(InterviewExporter::class)
-                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
-            ])
             ->recordActions([
                 self::confirmAction(),
                 self::rescheduleAction(),
@@ -100,6 +95,9 @@ class InterviewsTable
                 EditAction::make(),
             ])
             ->toolbarActions([
+                ExportAction::make()
+                    ->exporter(InterviewExporter::class)
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
                 ]),
@@ -112,6 +110,7 @@ class InterviewsTable
     public static function confirmAction(): Action
     {
         return Action::make('confirm')
+            ->label('Confirm')
             ->color('success')
             ->icon('heroicon-o-check')
             ->visible(fn (Interview $record) => $record->status->awaitsConfirmation())
@@ -128,6 +127,7 @@ class InterviewsTable
     public static function rescheduleAction(): Action
     {
         return Action::make('reschedule')
+            ->label('Reschedule')
             ->color('warning')
             ->icon('heroicon-o-calendar')
             ->visible(fn (Interview $record) => ! $record->status->isTerminal())

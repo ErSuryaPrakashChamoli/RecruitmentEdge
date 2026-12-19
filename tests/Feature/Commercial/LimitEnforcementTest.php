@@ -6,10 +6,7 @@ use App\Enums\RequisitionStatus;
 use App\Filament\Resources\RecruitmentRequisitions\Pages\CreateRecruitmentRequisition;
 use App\Filament\Resources\RecruitmentRequisitions\Pages\ListRecruitmentRequisitions;
 use App\Filament\Resources\Users\Pages\ListUsers;
-use App\Models\Department;
-use App\Models\Designation;
 use App\Models\Employee;
-use App\Models\Location;
 use App\Models\RecruitmentRequisition;
 use App\Models\Role;
 use App\Models\TenantMembership;
@@ -85,14 +82,7 @@ test('the create button explains the limit, and a direct Livewire create is stil
     Livewire::test(ListRecruitmentRequisitions::class)->assertActionDisabled('create');
 
     Livewire::test(CreateRecruitmentRequisition::class)
-        ->fillForm([
-            'department_id' => Department::factory()->create()->id,
-            'designation_id' => Designation::factory()->create()->id,
-            'location_id' => Location::factory()->create()->id,
-            'openings' => 1,
-            'employment_type' => 'permanent',
-            'priority' => 'medium',
-        ])
+        ->fillForm(completeRequisitionFormData())
         ->call('create')
         ->assertNotified('Requisition not created');
 

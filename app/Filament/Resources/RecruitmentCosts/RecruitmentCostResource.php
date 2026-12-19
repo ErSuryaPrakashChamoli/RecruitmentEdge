@@ -22,7 +22,9 @@ class RecruitmentCostResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCurrencyRupee;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
+
+    protected static ?int $navigationSort = 90;
 
     protected static ?string $navigationLabel = 'Recruitment Costs';
 

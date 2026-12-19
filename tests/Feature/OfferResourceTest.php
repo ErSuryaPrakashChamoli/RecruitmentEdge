@@ -95,6 +95,8 @@ test('creating an offer from the panel writes its initial status history row', f
         ->fillForm([
             'candidate_application_id' => $selected->id,
             'offer_date' => now()->toDateString(),
+            'offer_expiry' => now()->addDays(7)->toDateString(),
+            'expected_joining_date' => now()->addMonth()->toDateString(),
             'offered_ctc' => 750000,
         ])
         ->call('create')

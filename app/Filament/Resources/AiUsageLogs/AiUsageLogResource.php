@@ -19,6 +19,8 @@ class AiUsageLogResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'AI Assistant';
 
+    protected static ?int $navigationSort = 60;
+
     protected static ?string $navigationLabel = 'AI Usage';
 
     public static function canCreate(): bool

@@ -36,13 +36,13 @@ class OutcomeInsightResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedLightBulb;
 
-    protected static string|UnitEnum|null $navigationGroup = 'EDGE Intelligence';
+    protected static string|UnitEnum|null $navigationGroup = 'Reports & Intelligence';
 
     protected static ?string $navigationLabel = 'Outcome Insights';
 
     protected static ?string $modelLabel = 'outcome insight';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 70;
 
     public static function table(Table $table): Table
     {

@@ -122,7 +122,7 @@ describe('creating a candidate from the form', function (): void {
         loginWithRole('recruiter');
 
         Livewire::test(CreateCandidate::class)
-            ->fillForm(['full_name' => 'Rahul S', 'mobile' => '+91 98765 43210', 'source_id' => $this->source->id])
+            ->fillForm(completeCandidateFormData(['full_name' => 'Rahul S', 'mobile' => '+91 98765 43210', 'email' => 'rahul.s@example.net', 'source_id' => $this->source->id]))
             ->call('create')
             ->assertNotified('Potential duplicate detected')
             ->assertSet('duplicateMatches.0.mobile', 'XXXXXXX210')
@@ -135,7 +135,7 @@ describe('creating a candidate from the form', function (): void {
         loginWithRole('recruiter');
 
         Livewire::test(CreateCandidate::class)
-            ->fillForm(['full_name' => 'Rahul S', 'mobile' => '9876543210', 'source_id' => $this->source->id, 'duplicate_override_reason' => 'Different person'])
+            ->fillForm(completeCandidateFormData(['full_name' => 'Rahul S', 'mobile' => '9876543210', 'email' => 'rahul.s@example.net', 'source_id' => $this->source->id, 'duplicate_override_reason' => 'Different person']))
             ->call('create')
             ->assertNotified('Potential duplicate detected');
 
@@ -146,13 +146,16 @@ describe('creating a candidate from the form', function (): void {
         loginWithRole('manager');
 
         Livewire::test(CreateCandidate::class)
-            ->fillForm(['full_name' => 'Rahul Sharma', 'mobile' => '9876543210', 'source_id' => $this->source->id])
+            ->fillForm(completeCandidateFormData(['full_name' => 'Rahul Sharma', 'mobile' => '9876543210', 'email' => 'rahul.sharma.jr@example.net', 'source_id' => $this->source->id]))
             ->call('create')
-            ->fillForm(['full_name' => 'Rahul Sharma', 'mobile' => '9876543210', 'source_id' => $this->source->id, 'duplicate_override_reason' => 'Father and son share the number'])
+            ->fillForm(['duplicate_override_reason' => 'Father and son share the number'])
             ->call('create')
             ->assertHasNoFormErrors();
 
         $created = Candidate::query()->latest('id')->first();
+
+        // The resume uploaded before the halt is kept (it is stored only once the create goes through).
+        expect($created->resume_path)->not->toBeNull();
         $audit = AuditLog::query()->where('action', 'duplicate_override')->where('auditable_id', $created->id)->sole();
 
         expect($created->id)->not->toBe($this->existing->id)
@@ -164,7 +167,7 @@ describe('creating a candidate from the form', function (): void {
         loginWithRole('recruiter');
 
         Livewire::test(CreateCandidate::class)
-            ->fillForm(['full_name' => 'Priya Nair', 'mobile' => '9000011111', 'source_id' => $this->source->id])
+            ->fillForm(completeCandidateFormData(['full_name' => 'Priya Nair', 'mobile' => '9000011111', 'email' => 'priya.nair@example.net', 'source_id' => $this->source->id]))
             ->call('create')
             ->assertHasNoFormErrors()
             ->assertNotNotified('Potential duplicate detected');

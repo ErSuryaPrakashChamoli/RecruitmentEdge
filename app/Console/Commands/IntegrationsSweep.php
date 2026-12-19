@@ -10,6 +10,7 @@ use App\Models\ApiIdempotencyKey;
 use App\Models\InboundWebhookEvent;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEvent;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqDelivery;
 use App\Services\Integrations\Humiq\HumiqReconciliation;
 use App\Services\Tenancy\TenantContext;
@@ -31,7 +32,8 @@ use Illuminate\Console\Command;
  *   humiq.payload_retention_days ago is purged;
  * - HumIQ hand-overs (contract 1.1 §7): every open hand-over due for its daily read of HumIQ's status
  *   endpoint — or flagged after an acknowledgement RMS could not apply — is queued
- *   (ReconcileHumiqHandover).
+ *   (ReconcileHumiqHandover);
+ * - HumIQ's lists (contract 1.2 §7a) are read again when due (RefreshHumiqCatalogue).
  */
 #[Signature('integrations:sweep')]
 #[Description('Retry due webhook deliveries, recover stalled inbound events, prune integration records (tenant task)')]
@@ -71,8 +73,9 @@ class IntegrationsSweep extends Command
         $humiqQueued = HumiqDelivery::dispatchDue();
         $humiqPurged = HumiqDelivery::purgePayloads();
         $humiqReconciling = HumiqReconciliation::dispatchDue();
+        $humiqLists = HumiqCatalogues::dispatchDue();
 
-        $this->line("stalled {$stalled}, deliveries queued {$due->count()}, inbound queued {$inbound->count()}, pruned keys {$prunedKeys}, events {$prunedEvents}, inbound {$prunedInbound}, humiq stalled {$humiqStalled}, queued {$humiqQueued}, purged {$humiqPurged}, hand-overs to reconcile {$humiqReconciling}");
+        $this->line("stalled {$stalled}, deliveries queued {$due->count()}, inbound queued {$inbound->count()}, pruned keys {$prunedKeys}, events {$prunedEvents}, inbound {$prunedInbound}, humiq stalled {$humiqStalled}, queued {$humiqQueued}, purged {$humiqPurged}, hand-overs to reconcile {$humiqReconciling}, lists to read {$humiqLists}");
 
         return self::SUCCESS;
     }

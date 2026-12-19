@@ -57,12 +57,12 @@ class StandardOfferLetterDocument
         $table = $section->addTable(['borderSize' => 6, 'borderColor' => 'D1D5DB', 'cellMargin' => 80]);
 
         foreach ([
-            'Fixed salary' => '${fixed_salary}',
-            'Variable pay' => '${variable_salary}',
-            'Joining bonus' => '${joining_bonus}',
-            'Total CTC' => '${offered_ctc}',
+            'Fixed pay (per year)' => '${fixed_salary}',
+            'Variable pay (per year)' => '${variable_salary}',
+            'Total CTC (per year)' => '${offered_ctc}',
+            'Joining bonus (one time, outside the CTC)' => '${joining_bonus}',
         ] as $label => $placeholder) {
-            $style = $label === 'Total CTC' ? ['bold' => true] : [];
+            $style = $placeholder === '${offered_ctc}' ? ['bold' => true] : [];
 
             $table->addRow();
             $table->addCell(4000)->addText($label, $style);

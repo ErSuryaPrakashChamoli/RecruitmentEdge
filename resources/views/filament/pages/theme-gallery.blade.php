@@ -5,7 +5,7 @@
     >
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-gray-900">
             <div>
-                <p class="text-sm font-medium text-gray-950 dark:text-white">Compare all 8 themes</p>
+                <p class="text-sm font-medium text-gray-950 dark:text-white">Compare all themes</p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">Previewing here never changes your active theme — only "Apply Theme" does.</p>
             </div>
             <div class="flex items-center gap-1 rounded-lg border border-gray-200 p-1 dark:border-white/10" role="radiogroup" aria-label="Preview mode">

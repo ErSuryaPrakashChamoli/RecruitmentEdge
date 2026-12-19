@@ -36,6 +36,8 @@ class InboundWebhookEvents extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 150;
+
     protected static ?string $navigationLabel = 'Inbound Webhook Events';
 
     protected static ?string $title = 'Inbound Webhook Events';

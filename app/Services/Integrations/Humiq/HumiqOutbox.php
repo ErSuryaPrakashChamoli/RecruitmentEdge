@@ -36,7 +36,7 @@ use Throwable;
  * - a joining's expected date edited → joining.date_changed; a joining closed after acceptance —
  *   dropout or no-show → offer.declined, cancelled → offer.withdrawn (HumIQ would otherwise keep an
  *   upcoming joiner who will never join);
- * - the candidate's name, e-mail or mobile edited → candidate.updated;
+ * - the candidate's name, e-mail or mobile edited, or their onboarding details once handed over → candidate.updated;
  * - an authorised user approves RMS's formal hand-over (HumiqHandovers) → candidate.handed_over
  *   (handedOver(): written inside the hand-over's own transaction and not guarded — a hand-over that
  *   cannot be recorded for HumIQ is not approved either).
@@ -151,10 +151,24 @@ class HumiqOutbox
      */
     public function candidateSaved(Candidate $candidate): void
     {
-        if (! $candidate->wasChanged(['full_name', 'email', 'mobile'])) {
-            return;
+        if ($candidate->wasChanged(['full_name', 'email', 'mobile'])) {
+            $this->candidateUpdated($candidate);
         }
+    }
 
+    /**
+     * The candidate's onboarding details changed (CandidateOnboardingService): HumIQ hears of it once they were handed
+     * over. Before that the hand-over itself carries them.
+     */
+    public function onboardingDetailsSaved(Candidate $candidate): void
+    {
+        if (HumiqHandover::query()->where('candidate_id', $candidate->id)->exists()) {
+            $this->candidateUpdated($candidate);
+        }
+    }
+
+    private function candidateUpdated(Candidate $candidate): void
+    {
         $this->guarded(HumiqEventType::CandidateUpdated, function (IntegrationConnection $connection) use ($candidate): void {
             // HumIQ owns the person once they joined: RMS's copy of their details no longer updates HumIQ's.
             $joined = HumiqEmployeeLink::query()->where('integration_connection_id', $connection->id)->where('candidate_id', $candidate->id)

@@ -69,6 +69,18 @@ function switchingLivewireUpdate(TestCase $test, TestResponse $page, string $com
     ]]]);
 }
 
+test('the top bar names the organisation, and is a switcher only for a person with several', function (): void {
+    $this->actingAs($this->world->personB)->get('/admin/acme')
+        ->assertSeeInOrder(['fi-topbar-end', 're-organisation-name', $this->world->acme->name], false)
+        ->assertDontSee('fi-tenant-menu-trigger', false)
+        ->assertDontSee('All organisations');
+
+    Livewire::flushState();
+
+    $this->actingAs($this->world->personA)->get('/admin/acme')
+        ->assertSeeInOrder(['fi-topbar-end', 'fi-tenant-menu-trigger', $this->world->acme->name, $this->world->beta->name, 'All organisations'], false);
+});
+
 test('a person with one tenant lands in it; a person with several and no default chooses', function (): void {
     $this->actingAs($this->world->personB)->get('/admin')->assertRedirect('/admin/acme');
 

@@ -21,6 +21,7 @@ class RecruitmentDailyTargetForm
     public static function configure(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 Section::make('Scope')
                     ->description('Set exactly one: a recruiter-specific target overrides a designation target, which overrides a department target.')

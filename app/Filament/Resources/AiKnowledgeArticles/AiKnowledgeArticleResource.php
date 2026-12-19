@@ -28,7 +28,11 @@ class AiKnowledgeArticleResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'AI Assistant';
 
+    protected static ?int $navigationSort = 20;
+
     protected static ?string $navigationLabel = 'Knowledge Base';
+
+    protected static ?string $modelLabel = 'knowledge article';
 
     /**
      * SaaS-3: the knowledge base feeds the AI assistant; without it in the plan, nothing could be

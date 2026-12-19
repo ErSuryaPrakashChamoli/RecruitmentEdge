@@ -61,6 +61,17 @@ enum PlatformCapability: string
     case SupportCasesManage = 'platform.support_cases.manage';
 
     /**
+     * The public website and its CMS: pages, blog, media, SEO, tracking, publishing, the sign-in notice and the
+     * website team (the marketing people who work in the Website studio). Owners and administrators.
+     */
+    case WebsiteManage = 'platform.website.manage';
+
+    /**
+     * The website's "talk to sales" enquiries (leads): see, update and export them. The sales side of the website.
+     */
+    case WebsiteLeads = 'platform.website.leads';
+
+    /**
      * The smallest safe mapping of the SaaS-2 roles (docs/saas-5-decision-register.md D-S5-01),
      * extended by programme decision PD-02. Administrator keeps exactly what it had, plus the finer
      * capabilities its old ones covered; Owner is Administrator plus team management. Support and
@@ -89,6 +100,8 @@ enum PlatformCapability: string
             self::AgreementsApprove => [$owner, $administrator, PlatformRole::Finance],
             self::TeamManage => [$owner],
             self::SupportCasesManage => [$owner, $administrator, PlatformRole::Support, PlatformRole::CustomerSuccess],
+            self::WebsiteManage => [$owner, $administrator],
+            self::WebsiteLeads => [$owner, $administrator, PlatformRole::Sales],
         };
     }
 
@@ -110,6 +123,8 @@ enum PlatformCapability: string
             self::AgreementsApprove => 'Approve commercial agreements',
             self::TeamManage => 'Manage the platform team',
             self::SupportCasesManage => 'Work support cases',
+            self::WebsiteManage => 'Manage the public website and its team',
+            self::WebsiteLeads => 'Work the website\'s sales enquiries',
         };
     }
 }

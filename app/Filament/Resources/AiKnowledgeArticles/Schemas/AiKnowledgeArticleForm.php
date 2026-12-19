@@ -33,6 +33,7 @@ class AiKnowledgeArticleForm
                     ->columnSpanFull()
                     ->helperText('Used by the AI Copilot: semantically indexed for AI answers once published, and keyword-searched when full AI is not configured. Write it the way you would answer the question directly.'),
                 Toggle::make('is_published')
+                    ->label('Published')
                     ->default(true)
                     ->required(),
             ]);

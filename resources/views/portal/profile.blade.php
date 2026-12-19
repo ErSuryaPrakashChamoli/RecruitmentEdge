@@ -12,9 +12,10 @@
             @foreach (['alternate_mobile' => 'Alternate mobile', 'current_city' => 'Current city', 'location' => 'Preferred location', 'current_company' => 'Current company', 'current_designation' => 'Current designation'] as $field => $label)
                 <label class="flex flex-col gap-1 text-sm font-medium">
                     {{ $label }}
-                    <input type="text" name="{{ $field }}" value="{{ old($field, $candidate->{$field}) }}" maxlength="255" class="@include('portal.partials.input-class')">
+                    <input type="text" name="{{ $field }}" value="{{ old($field, $candidate->{$field}) }}" maxlength="255" @if (in_array($field, ['current_city', 'location'], true)) list="city-options" @endif class="@include('portal.partials.input-class')">
                 </label>
             @endforeach
+            <x-portal.city-options />
             <label class="flex flex-col gap-1 text-sm font-medium">
                 Notice period (days)
                 <input type="number" name="notice_period_days" min="0" max="365" value="{{ old('notice_period_days', $candidate->notice_period_days) }}" class="@include('portal.partials.input-class')">

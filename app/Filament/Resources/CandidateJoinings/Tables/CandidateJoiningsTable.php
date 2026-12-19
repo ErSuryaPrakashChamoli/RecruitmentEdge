@@ -7,6 +7,8 @@ use App\Enums\DocumentStatus;
 use App\Enums\EmployeeStatus;
 use App\Enums\JoiningStatus;
 use App\Filament\Exports\CandidateJoiningExporter;
+use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\RecruitmentRejectionReason;
@@ -111,12 +113,9 @@ class CandidateJoiningsTable
                         };
                     }),
             ])
-            ->headerActions([
-                ExportAction::make()
-                    ->exporter(CandidateJoiningExporter::class)
-                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
-            ])
             ->recordActions([
+                self::onboardingDetailsAction(),
+                RequestPreboardingAction::make(),
                 self::confirmAction(),
                 self::markJoinedAction(),
                 self::markNoShowAction(),
@@ -127,6 +126,9 @@ class CandidateJoiningsTable
                 EditAction::make(),
             ])
             ->toolbarActions([
+                ExportAction::make()
+                    ->exporter(CandidateJoiningExporter::class)
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
                 ]),
@@ -136,7 +138,20 @@ class CandidateJoiningsTable
             ->emptyStateIcon('heroicon-o-user-plus');
     }
 
-    private static function confirmAction(): Action
+    /**
+     * Everything HR needs before the hand-over, on one page.
+     */
+    public static function onboardingDetailsAction(): Action
+    {
+        return Action::make('onboardingDetails')
+            ->label('Onboarding details')
+            ->icon('heroicon-o-clipboard-document-list')
+            ->color('gray')
+            ->visible(fn (CandidateJoining $record): bool => (bool) auth()->user()?->can('update', $record))
+            ->url(fn (CandidateJoining $record): string => CandidateJoiningResource::getUrl('onboarding', ['record' => $record]));
+    }
+
+    public static function confirmAction(): Action
     {
         return Action::make('confirmJoining')
             ->label('Confirm')
@@ -149,7 +164,7 @@ class CandidateJoiningsTable
             ));
     }
 
-    private static function markJoinedAction(): Action
+    public static function markJoinedAction(): Action
     {
         return Action::make('markJoined')
             ->label('Mark Joined')
@@ -163,7 +178,7 @@ class CandidateJoiningsTable
             ));
     }
 
-    private static function markNoShowAction(): Action
+    public static function markNoShowAction(): Action
     {
         return Action::make('markNoShow')
             ->label('No Show')
@@ -187,7 +202,7 @@ class CandidateJoiningsTable
             ));
     }
 
-    private static function markDropoutAction(): Action
+    public static function markDropoutAction(): Action
     {
         return Action::make('markDropout')
             ->label('Dropout')
@@ -211,7 +226,7 @@ class CandidateJoiningsTable
             ));
     }
 
-    private static function markDocumentsCompletedAction(): Action
+    public static function markDocumentsCompletedAction(): Action
     {
         return Action::make('markDocumentsCompleted')
             ->label('Mark Documents Completed')
@@ -226,7 +241,7 @@ class CandidateJoiningsTable
             ));
     }
 
-    private static function markOnboardingCompletedAction(): Action
+    public static function markOnboardingCompletedAction(): Action
     {
         return Action::make('markOnboardingCompleted')
             ->label('Mark Onboarding Completed')
@@ -241,7 +256,7 @@ class CandidateJoiningsTable
             ));
     }
 
-    private static function convertToEmployeeAction(): Action
+    public static function convertToEmployeeAction(): Action
     {
         return Action::make('convertToEmployee')
             ->label('Convert to Employee')

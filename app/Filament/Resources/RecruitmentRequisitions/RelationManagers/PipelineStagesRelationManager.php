@@ -64,7 +64,6 @@ class PipelineStagesRelationManager extends RelationManager
                     ->label('SLA')
                     ->formatStateUsing(fn (?int $state): string => $state !== null ? "{$state} h" : '—')
                     ->placeholder('—'),
-                IconColumn::make('is_skippable')->label('Skippable')->boolean(),
                 IconColumn::make('is_terminal')->label('Terminal')->boolean(),
                 TextColumn::make('applications_count')->label('Active candidates'),
             ])

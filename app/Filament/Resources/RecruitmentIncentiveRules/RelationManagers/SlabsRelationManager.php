@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\RecruitmentIncentiveRules\RelationManagers;
 
 use App\Enums\IncentivePayoutType;
+use App\Filament\Support\RupeeInput;
 use App\Models\RecruitmentIncentiveRule;
 use App\Models\RecruitmentIncentiveSlab;
 use Closure;
@@ -79,10 +80,8 @@ class SlabsRelationManager extends RelationManager
                             }
                         },
                     ]),
-                TextInput::make('amount')
+                RupeeInput::make('amount')
                     ->label($this->amountLabel())
-                    ->prefix('₹')
-                    ->numeric()
                     ->minValue(0)
                     ->required(),
             ]);

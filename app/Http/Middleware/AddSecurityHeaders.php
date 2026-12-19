@@ -54,12 +54,12 @@ class AddSecurityHeaders
     }
 
     /**
-     * Candidate portal, career site, and the staff panel's authentication pages (sign-in,
-     * password reset, multi-factor set-up).
+     * Candidate portal, career site, public website, and the staff panels' authentication pages
+     * (sign-in, password reset, multi-factor set-up).
      */
     public static function appliesTo(Request $request): bool
     {
         return $request->is('portal', 'portal/*', 'careers', 'careers/*')
-            || $request->routeIs('filament.*.auth.*');
+            || $request->routeIs('filament.*.auth.*', 'website.*');
     }
 }

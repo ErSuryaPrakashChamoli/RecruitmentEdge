@@ -8,6 +8,7 @@ use App\Enums\CommunicationStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\InterviewStatus;
+use App\Enums\JoiningStatus;
 use App\Enums\PreferenceStatus;
 use App\Enums\TimelineEventType;
 use App\Enums\TimelineSource;
@@ -21,6 +22,7 @@ use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\CandidateCommunication;
 use App\Models\CandidateDocument;
+use App\Models\CandidateJoining;
 use App\Models\CandidatePortalAccount;
 use App\Models\Employee;
 use App\Models\Interview;
@@ -95,13 +97,31 @@ class CandidatePortalService
      */
     public function invite(Candidate $candidate, ?Employee $actor = null, ?string $email = null): void
     {
+        $account = $this->openAccount($candidate, $actor, $email);
+
+        Mail::to($account->email)->send(new CandidatePortalLink($candidate->full_name, $this->passwordLink($account), isInvitation: true));
+    }
+
+    /**
+     * The candidate's account, ready to sign in with: the one they have, else a new or re-activated one. No email is
+     * sent; the caller's own carries the link (CandidateOnboardingService::request()).
+     */
+    public function grantAccess(Candidate $candidate, ?Employee $actor = null): CandidatePortalAccount
+    {
+        $account = CandidatePortalAccount::query()->where('candidate_id', $candidate->id)->where('is_active', true)->first();
+
+        return $account ?? $this->openAccount($candidate, $actor);
+    }
+
+    private function openAccount(Candidate $candidate, ?Employee $actor, ?string $email = null): CandidatePortalAccount
+    {
         $email = strtolower(trim((string) ($email ?? $candidate->email)));
 
         if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new DomainException('The candidate needs a valid email address to get portal access.');
         }
 
-        $account = DB::transaction(function () use ($candidate, $actor, $email): CandidatePortalAccount {
+        return DB::transaction(function () use ($candidate, $actor, $email): CandidatePortalAccount {
             if (CandidatePortalAccount::query()->where('email', $email)->where('candidate_id', '!=', $candidate->id)->exists()) {
                 throw new DomainException('That email address is already used by another candidate\'s portal account.');
             }
@@ -125,8 +145,6 @@ class CandidatePortalService
 
             return $account;
         });
-
-        Mail::to($account->email)->send(new CandidatePortalLink($candidate->full_name, $this->passwordLink($account), isInvitation: true));
     }
 
     public function deactivate(CandidatePortalAccount $account, ?Employee $actor = null): void
@@ -407,6 +425,9 @@ class CandidatePortalService
         $document = DB::transaction(function () use ($account, $type, $path): CandidateDocument {
             $document = CandidateDocument::query()->create([
                 'candidate_id' => $account->candidate_id,
+                // While they are about to join, it is also one of the joining's documents.
+                'candidate_joining_id' => CandidateJoining::query()->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
+                    ->whereRelation('candidateApplication', 'candidate_id', $account->candidate_id)->latest('id')->value('id'),
                 'document_type' => $type,
                 'file_path' => $path,
                 'status' => DocumentStatus::Submitted,

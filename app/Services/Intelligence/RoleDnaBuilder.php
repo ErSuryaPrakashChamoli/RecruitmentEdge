@@ -48,7 +48,7 @@ class RoleDnaBuilder
      */
     public function build(RecruitmentRequisition $requisition): array
     {
-        $requisition->loadMissing(['designation', 'department', 'location', 'pipelineStages']);
+        $requisition->loadMissing(['designation', 'department', 'location', 'workShift', 'pipelineStages']);
         $attributes = [];
         $evidence = [];
 
@@ -109,9 +109,9 @@ class RoleDnaBuilder
                 [EvidenceItem::configured('work_mode:employment_type', 'Employment type on the requisition', $requisition->employment_type->label(), $requisition)]);
         }
 
-        if (filled($requisition->shift)) {
-            $add('work_mode:shift', RoleDnaCategory::WorkMode, 'Shift', (string) $requisition->shift, RequirementLevel::Informational, RoleDnaOrigin::Configured,
-                [EvidenceItem::configured('work_mode:shift', 'Shift on the requisition', (string) $requisition->shift, $requisition)]);
+        if ($requisition->workShift !== null) {
+            $add('work_mode:shift', RoleDnaCategory::WorkMode, 'Shift', $requisition->workShift->name, RequirementLevel::Informational, RoleDnaOrigin::Configured,
+                [EvidenceItem::configured('work_mode:shift', 'Shift on the requisition', $requisition->workShift->name, $requisition)]);
         }
 
         if ($requisition->salary_min !== null || $requisition->salary_max !== null) {

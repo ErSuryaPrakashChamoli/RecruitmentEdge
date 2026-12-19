@@ -28,6 +28,8 @@ class CandidatePortalAccountResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Candidate Experience';
 
+    protected static ?int $navigationSort = 10;
+
     protected static ?string $navigationLabel = 'Portal Access';
 
     protected static ?string $modelLabel = 'portal account';

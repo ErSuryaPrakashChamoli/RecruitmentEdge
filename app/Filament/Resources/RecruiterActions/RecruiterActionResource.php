@@ -32,8 +32,6 @@ class RecruiterActionResource extends Resource
 
     protected static ?string $modelLabel = 'action';
 
-    protected static ?int $navigationSort = 2;
-
     public static function table(Table $table): Table
     {
         return RecruiterActionsTable::configure($table);
@@ -48,22 +46,25 @@ class RecruiterActionResource extends Resource
             : parent::getEloquentQuery()->whereRaw('1 = 0');
     }
 
-    public static function getNavigationBadge(): ?string
+    /**
+     * Opened from the flash beside the search box in the top bar, so it takes no row in the menu. It stays registered,
+     * so the command search still finds it.
+     */
+    public static function getNavigationItems(): array
+    {
+        return [];
+    }
+
+    /**
+     * The viewer's own open actions, shown on the flash.
+     */
+    public static function openCount(): int
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || $user->employee_id === null) {
-            return null;
-        }
-
-        $open = RecruiterAction::query()->where('owner_id', $user->employee_id)->whereIn('status', RecruiterActionStatus::openStatuses())->count();
-
-        return $open > 0 ? (string) $open : null;
-    }
-
-    public static function getNavigationBadgeColor(): ?string
-    {
-        return 'warning';
+        return $user instanceof User && $user->employee_id !== null
+            ? RecruiterAction::query()->where('owner_id', $user->employee_id)->whereIn('status', RecruiterActionStatus::openStatuses())->count()
+            : 0;
     }
 
     public static function getPages(): array

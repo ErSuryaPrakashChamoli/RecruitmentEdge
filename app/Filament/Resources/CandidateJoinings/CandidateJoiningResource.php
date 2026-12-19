@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CandidateJoinings;
 use App\Filament\Resources\CandidateJoinings\Pages\CreateCandidateJoining;
 use App\Filament\Resources\CandidateJoinings\Pages\EditCandidateJoining;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
+use App\Filament\Resources\CandidateJoinings\Pages\OnboardingDetails;
 use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
 use App\Filament\Resources\CandidateJoinings\RelationManagers\DocumentsRelationManager;
 use App\Filament\Resources\CandidateJoinings\Schemas\CandidateJoiningForm;
@@ -27,9 +28,13 @@ class CandidateJoiningResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserPlus;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Offer, Joining & Handover';
 
-    protected static ?string $navigationLabel = 'Joining Tracker';
+    protected static ?int $navigationSort = 20;
+
+    protected static ?string $navigationLabel = 'Joining & Handover';
+
+    protected static ?string $modelLabel = 'joining';
 
     public static function form(Schema $schema): Schema
     {
@@ -71,6 +76,7 @@ class CandidateJoiningResource extends Resource
             'create' => CreateCandidateJoining::route('/create'),
             'view' => ViewCandidateJoining::route('/{record}'),
             'edit' => EditCandidateJoining::route('/{record}/edit'),
+            'onboarding' => OnboardingDetails::route('/{record}/onboarding-details'),
         ];
     }
 }

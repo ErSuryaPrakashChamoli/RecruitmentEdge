@@ -62,11 +62,35 @@ test('moving a card to a new stage writes a stage history row via StageTransitio
     Livewire::test(Pipeline::class)
         ->callAction(
             TestAction::make('moveApplication')->arguments(['applicationId' => $application->id]),
-            data: ['stage' => CandidateStage::Shortlisted->value],
+            data: ['stage' => CandidateStage::ContactAttempted->value],
         );
 
-    expect($application->fresh()->current_stage)->toBe(CandidateStage::Shortlisted)
-        ->and($application->fresh()->stageHistory()->where('new_stage', CandidateStage::Shortlisted->value)->exists())->toBeTrue();
+    expect($application->fresh()->current_stage)->toBe(CandidateStage::ContactAttempted)
+        ->and($application->fresh()->stageHistory()->where('new_stage', CandidateStage::ContactAttempted->value)->exists())->toBeTrue();
+});
+
+test('a later stage can be neither picked in the move dialog nor reached by dragging the card', function (): void {
+    $recruiter = Employee::factory()->create();
+    $application = CandidateApplication::factory()->create([
+        'recruiter_id' => $recruiter->id,
+        'current_stage' => CandidateStage::Sourced,
+    ]);
+
+    $user = User::factory()->create(['employee_id' => $recruiter->id]);
+    $user->assignRole('chro');
+    actingAs($user);
+
+    Livewire::test(Pipeline::class)
+        ->callAction(
+            TestAction::make('moveApplication')->arguments(['applicationId' => $application->id]),
+            data: ['stage' => CandidateStage::Shortlisted->value],
+        )
+        ->assertHasActionErrors(['stage']);
+
+    Livewire::test(Pipeline::class)->call('handleSort', $application->id, 0, 'shortlisted');
+
+    expect($application->fresh()->current_stage)->toBe(CandidateStage::Sourced)
+        ->and($application->stageHistory()->count())->toBe(0);
 });
 
 test('dragging a card between single-stage columns writes a real stage history row via StageTransitionService', function (): void {

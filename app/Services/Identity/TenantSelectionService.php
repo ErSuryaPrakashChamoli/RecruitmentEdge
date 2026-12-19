@@ -39,6 +39,8 @@ class TenantSelectionService
         }
 
         $session?->put(self::SESSION_KEY, (int) $tenant->getKey());
+        // The next sign-in on this browser shows this organisation's name and logo.
+        app(SignInOrganisation::class)->remember($tenant);
 
         TenantMembership::query()->where('tenant_id', $tenant->getKey())->where('user_id', $user->getKey())->update(['last_selected_at' => now()]);
 

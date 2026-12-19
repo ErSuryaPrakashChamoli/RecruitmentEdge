@@ -68,6 +68,7 @@ test('the create interview page saves the selected round number and round name',
             'interviewer_id' => Interviewer::factory()->create()->employee_id,
             'scheduled_at' => now()->addDay(),
             'mode' => 'in_person',
+            'location' => 'Head office, 4th floor',
         ])
         ->call('create')
         ->assertHasNoFormErrors();

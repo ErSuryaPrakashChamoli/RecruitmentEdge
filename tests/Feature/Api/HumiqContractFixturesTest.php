@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\HumiqCatalogue;
 use App\Services\Integrations\Humiq\HumiqSignature;
 use Database\Factories\IntegrationConnectionFactory;
 use Illuminate\Http\Client\Request;
@@ -9,9 +10,10 @@ use Illuminate\Support\Facades\URL;
 use Tests\Feature\Api\HumiqWorld;
 
 /*
- * Contract fixtures for the cross-repo check (HumIQ hand-over contract 1.1), in tests/Fixtures/humiq:
+ * Contract fixtures for the cross-repo check (HumIQ hand-over contract 1.3), in tests/Fixtures/humiq:
  *
- * - candidate.handed_over.json is what RMS's own code sends for the fixture hand-over — the request
+ * - candidate.handed_over.json is what RMS's own code sends for the fixture hand-over, with HumIQ's lists
+ *   read and a grade chosen from them — the request
  *   HumiqClient made (raw body and headers, signed with the test signing secret at a fixed time) —
  *   regenerated here on every run and compared with the committed file, so any drift in what RMS
  *   sends fails. After an intended change, regenerate it: HUMIQ_WRITE_FIXTURES=1 and run this test.
@@ -30,14 +32,15 @@ beforeEach(function (): void {
 });
 
 test('RMS sends candidate.handed_over exactly as the committed contract fixture', function (): void {
-    HumiqWorld::handOverAsFixture($this->humiq->admin);
+    HumiqCatalogue::factory()->create(['integration_connection_id' => $this->humiq->connection->id]);
+    HumiqWorld::handOverAsFixture($this->humiq->admin, ['humiq_grade_code' => 'G1']);
 
     /** @var Request $request */
     $request = Http::recorded()->sole()[0];
     $headers = collect(['Content-Type', 'Idempotency-Key', 'X-Correlation-Id', 'X-HumIQ-Timestamp', 'X-HumIQ-Signature'])
         ->mapWithKeys(fn (string $name): array => [$name => $request->header($name)[0] ?? null])->all();
     $fixture = [
-        'contract' => 'rms-handover 1.1',
+        'contract' => 'rms-handover 1.3',
         'generated_by' => 'tests/Feature/Api/HumiqContractFixturesTest.php (RecruitmentEdge); regenerate with HUMIQ_WRITE_FIXTURES=1',
         'signing_secret' => IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET,
         'request' => ['method' => $request->method(), 'url' => $request->url(), 'headers' => $headers, 'body' => $request->body()],

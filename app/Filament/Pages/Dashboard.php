@@ -55,6 +55,8 @@ class Dashboard extends BaseDashboard
 
     protected static string|UnitEnum|null $navigationGroup = 'Overview';
 
+    protected static ?int $navigationSort = 10;
+
     public function filtersForm(Schema $schema): Schema
     {
         return $schema

@@ -66,7 +66,7 @@
                     @foreach ($this->getSourceAnalytics() as $row)
                         <tr class="border-t border-gray-100 dark:border-white/5">
                             <td class="py-2 pr-4 font-medium">{{ $row['source_name'] }}</td>
-                            <td class="py-2 pr-4 text-right">₹{{ number_format($row['spend'], 2) }}</td>
+                            <td class="py-2 pr-4 text-right">{{ \App\Services\IndianRupees::format($row['spend']) }}</td>
                             <td class="py-2 pr-4 text-right">{{ $row['sourced'] }}</td>
                             <td class="py-2 pr-4 text-right">{{ $row['connected'] }}</td>
                             <td class="py-2 pr-4 text-right">{{ $row['interested'] }}</td>
@@ -75,9 +75,9 @@
                             <td class="py-2 pr-4 text-right">{{ $row['offers'] }}</td>
                             <td class="py-2 pr-4 text-right">{{ $row['joined'] }}</td>
                             <td class="py-2 pr-4 text-right">{{ $row['conversion_percent'] !== null ? $row['conversion_percent'].'%' : '—' }}</td>
-                            <td class="py-2 pr-4 text-right">{{ $row['cost_per_interview'] !== null ? '₹'.number_format($row['cost_per_interview'], 2) : '—' }}</td>
-                            <td class="py-2 pr-4 text-right">{{ $row['cost_per_selection'] !== null ? '₹'.number_format($row['cost_per_selection'], 2) : '—' }}</td>
-                            <td class="py-2 text-right">{{ $row['cost_per_join'] !== null ? '₹'.number_format($row['cost_per_join'], 2) : '—' }}</td>
+                            <td class="py-2 pr-4 text-right">{{ $row['cost_per_interview'] !== null ? \App\Services\IndianRupees::format($row['cost_per_interview']) : '—' }}</td>
+                            <td class="py-2 pr-4 text-right">{{ $row['cost_per_selection'] !== null ? \App\Services\IndianRupees::format($row['cost_per_selection']) : '—' }}</td>
+                            <td class="py-2 text-right">{{ $row['cost_per_join'] !== null ? \App\Services\IndianRupees::format($row['cost_per_join']) : '—' }}</td>
                         </tr>
                     @endforeach
                 </tbody>

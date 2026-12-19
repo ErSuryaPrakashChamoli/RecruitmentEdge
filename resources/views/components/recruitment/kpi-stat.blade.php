@@ -74,7 +74,7 @@
 @endphp
 
 <div {{ $attributes->class([
-    'group rounded-xl border p-4 shadow-sm transition-shadow hover:shadow-md',
+    'group rounded-xl border px-4 py-3 transition-shadow hover:shadow-md',
     $cardClasses,
 ]) }}>
     <div class="flex items-start justify-between gap-2">
@@ -120,7 +120,7 @@
                 <span class="font-medium">{{ $trend > 0 ? '+' : '' }}{{ $trend }}%</span>
             @endif
             @if ($trendLabel)
-                <span class="truncate text-gray-400 dark:text-gray-500">{{ $trendLabel }}</span>
+                <span class="leading-4 text-gray-500 dark:text-gray-400">{{ $trendLabel }}</span>
             @endif
         </p>
     @endif

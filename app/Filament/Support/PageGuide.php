@@ -1,0 +1,401 @@
+<?php
+
+namespace App\Filament\Support;
+
+use App\Filament\Pages\AiCopilot;
+use App\Filament\Pages\HumiqIntegration;
+use App\Filament\Pages\IncentiveDashboard;
+use App\Filament\Pages\InterviewWorkspace;
+use App\Filament\Pages\Leaderboard;
+use App\Filament\Pages\Pipeline;
+use App\Filament\Pages\RecruitmentReports;
+use App\Filament\Pages\TemplateLibrary;
+use App\Filament\Resources\AutomationRules\AutomationRuleResource;
+use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
+use App\Filament\Resources\CandidateCommunications\CandidateCommunicationResource;
+use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\Candidates\CandidateResource;
+use App\Filament\Resources\CandidateSources\CandidateSourceResource;
+use App\Filament\Resources\CommunicationTemplates\CommunicationTemplateResource;
+use App\Filament\Resources\Departments\DepartmentResource;
+use App\Filament\Resources\Designations\DesignationResource;
+use App\Filament\Resources\EmployeeReferrals\EmployeeReferralResource;
+use App\Filament\Resources\InformationSheets\InformationSheetResource;
+use App\Filament\Resources\Interviewers\InterviewerResource;
+use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\JobPostings\JobPostingResource;
+use App\Filament\Resources\Locations\LocationResource;
+use App\Filament\Resources\OfferLetterTemplates\OfferLetterTemplateResource;
+use App\Filament\Resources\Offers\OfferResource;
+use App\Filament\Resources\RecruiterActions\RecruiterActionResource;
+use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
+use App\Filament\Resources\RecruiterIncentivePayments\RecruiterIncentivePaymentResource;
+use App\Filament\Resources\RecruitmentDailyActivities\RecruitmentDailyActivityResource;
+use App\Filament\Resources\RecruitmentDailyTargets\RecruitmentDailyTargetResource;
+use App\Filament\Resources\RecruitmentFollowups\RecruitmentFollowupResource;
+use App\Filament\Resources\RecruitmentIncentiveRules\RecruitmentIncentiveRuleResource;
+use App\Filament\Resources\RecruitmentPipelineTemplates\RecruitmentPipelineTemplateResource;
+use App\Filament\Resources\RecruitmentRejectionReasons\RecruitmentRejectionReasonResource;
+use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
+use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
+use App\Filament\Resources\Shifts\ShiftResource;
+use App\Filament\Resources\TalentPools\TalentPoolResource;
+use App\Filament\Resources\Users\UserResource;
+use Filament\Facades\Filament;
+use Filament\Pages\Page;
+use Filament\Resources\Resource;
+
+/**
+ * What each page is for and how it is used, in plain words, so nobody needs a manual (owner, 2026-12-18). One place
+ * feeds three things: the line under a page's title with its "How it works" steps, the hiring journey in the top bar,
+ * and the Hiring Guide page. Keyed by resource (its list page) or page class; a page without an entry shows nothing.
+ *
+ * @phpstan-type Guide array{purpose: string, steps: list<string>, next?: class-string<resource|Page>}
+ */
+class PageGuide
+{
+    /**
+     * The hiring journey in order: the short name of the step, its page and the other pages that belong to it.
+     *
+     * @return list<array{label: string, page: class-string<resource|Page>, also: list<class-string<resource|Page>>}>
+     */
+    public static function journey(): array
+    {
+        return [
+            ['label' => 'Requisition', 'page' => RecruitmentRequisitionResource::class, 'also' => [JobPostingResource::class]],
+            ['label' => 'Candidates', 'page' => CandidateResource::class, 'also' => [InformationSheetResource::class, EmployeeReferralResource::class, TalentPoolResource::class]],
+            ['label' => 'Screening', 'page' => CandidateApplicationResource::class, 'also' => [Pipeline::class]],
+            ['label' => 'Interview', 'page' => InterviewResource::class, 'also' => [InterviewWorkspace::class]],
+            ['label' => 'Offer', 'page' => OfferResource::class, 'also' => []],
+            ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => []],
+        ];
+    }
+
+    /**
+     * The journey's steps the signed-in person may open, with the one the given URL path belongs to marked.
+     *
+     * @return list<array{number: int, label: string, url: string, purpose: string, current: bool}>
+     */
+    public static function journeyFor(string $path): array
+    {
+        // Tenant-less pages (profile, MFA) have no organisation to link into.
+        if (Filament::getTenant() === null) {
+            return [];
+        }
+
+        $isOn = function (string $page) use ($path): bool {
+            $own = trim((string) parse_url($page::getUrl(), PHP_URL_PATH), '/');
+
+            return trim($path, '/') === $own || str_starts_with(trim($path, '/').'/', $own.'/');
+        };
+
+        $steps = [];
+
+        foreach (self::journey() as $index => $step) {
+            if (! $step['page']::canAccess()) {
+                continue;
+            }
+
+            $steps[] = [
+                'number' => $index + 1,
+                'label' => $step['label'],
+                'url' => $step['page']::getUrl(),
+                'purpose' => self::for($step['page'])['purpose'] ?? '',
+                'current' => collect([$step['page'], ...$step['also']])->contains($isOn),
+            ];
+        }
+
+        return $steps;
+    }
+
+    /**
+     * @param  class-string  $page
+     * @return Guide|null
+     */
+    public static function for(string $page): ?array
+    {
+        return self::all()[$page] ?? null;
+    }
+
+    /**
+     * The guide for the page being rendered: a list page shows its resource's guide, any other resource page none (a
+     * record or a form speaks for itself).
+     *
+     * @param  array<int, string>  $scopes  the page's render-hook scopes: its own class, then its resource
+     * @return Guide|null
+     */
+    public static function forScopes(array $scopes): ?array
+    {
+        foreach ($scopes as $scope) {
+            if (is_subclass_of($scope, Resource::class)) {
+                return is_a($scopes[0], $scope::getPages()['index']?->getPage() ?? '', true) ? self::for($scope) : null;
+            }
+        }
+
+        return self::for($scopes[0] ?? '');
+    }
+
+    /**
+     * The Hiring Guide's chapters after the journey itself.
+     *
+     * @return array<string, list<class-string<resource|Page>>>
+     */
+    public static function chapters(): array
+    {
+        return [
+            'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class],
+            'More ways to find people' => [InformationSheetResource::class, JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
+            'Targets and incentives' => [RecruitmentDailyTargetResource::class, RecruitmentIncentiveRuleResource::class, RecruiterIncentiveCalculationResource::class, RecruiterIncentivePaymentResource::class],
+            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, UserResource::class],
+        ];
+    }
+
+    /**
+     * @return array<class-string, Guide>
+     */
+    public static function all(): array
+    {
+        return [
+            // Requisition & sourcing
+            RecruitmentRequisitionResource::class => [
+                'purpose' => 'Every hire starts here: say which position you need, get it approved and open it.',
+                'steps' => [
+                    'Click "New requisition" and fill in the position, openings, skills, experience and budget.',
+                    'Submit it for approval. Someone other than the requester approves it.',
+                    'Use "Open" on the approved requisition. Recruiters can now add candidates to it.',
+                    'Watch Requested, Filled and Remaining. When the last person has joined, use "Close".',
+                ],
+                'next' => CandidateResource::class,
+            ],
+            JobPostingResource::class => [
+                'purpose' => 'Put an open requisition on your career site so people can apply.',
+                'steps' => [
+                    'Create a posting for an open requisition and write the job description.',
+                    'Publish it. The career site shows it at once.',
+                    'People who apply appear under Applications & Screening.',
+                    'Pause or unpublish the posting when you have enough applicants.',
+                ],
+                'next' => CandidateApplicationResource::class,
+            ],
+            EmployeeReferralResource::class => [
+                'purpose' => 'Candidates recommended by employees, from referral to bonus.',
+                'steps' => [
+                    'Click "New referral", choose the position and enter the candidate\'s details and resume.',
+                    'A recruiter starts the review, then accepts or rejects the referral.',
+                    'An accepted referral continues as an application. Bonus eligibility is shown on the referral.',
+                ],
+                'next' => CandidateApplicationResource::class,
+            ],
+            TalentPoolResource::class => [
+                'purpose' => 'Groups of good candidates to come back to when a similar position opens.',
+                'steps' => [
+                    'Create a pool, for example "Java developers, Pune".',
+                    'Add candidates from the pool itself or from the Candidates list.',
+                    'When a position opens, look here first and add the matching people to it.',
+                ],
+                'next' => RecruitmentRequisitionResource::class,
+            ],
+
+            // Candidates & screening
+            CandidateResource::class => [
+                'purpose' => 'Every person you may hire. Add each one once, then apply them to a position.',
+                'steps' => [
+                    'Click "New candidate". Fields with a red star are needed to shortlist someone.',
+                    'If the person is already here, you are warned and can use the existing record.',
+                    'Open the person and click "Apply to a position". Their page then holds every next step: stage, interview, offer and joining.',
+                ],
+                'next' => CandidateApplicationResource::class,
+            ],
+            InformationSheetResource::class => [
+                'purpose' => 'Let candidates fill in their own details on their phone. What they send comes straight to you.',
+                'steps' => [
+                    'Click "Send form to a candidate" to email or text them the link, or share "My form link" with anyone.',
+                    'The candidate fills in the form, takes a photo and signs. You get a notification.',
+                    'They are added to your candidates. If you chose a position, they are already applied to it.',
+                    '"Check needed" means the mobile number or email already belongs to a candidate: say whether it is the same person.',
+                    'Open the candidate and take them forward to interview.',
+                ],
+                'next' => CandidateApplicationResource::class,
+            ],
+            CandidateApplicationResource::class => [
+                'purpose' => 'One row per candidate and position. Move each one forward a stage at a time.',
+                'steps' => [
+                    'Click "New application" to link a candidate to an open requisition.',
+                    'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after.',
+                    'Schedule an interview when the candidate is shortlisted.',
+                    'Not going ahead? Put the application on hold, reject it or mark a dropout, always with a reason.',
+                ],
+                'next' => InterviewResource::class,
+            ],
+            Pipeline::class => [
+                'purpose' => 'The same applications as a board: one column per stage, one card per candidate.',
+                'steps' => [
+                    'Narrow the board with the filters at the top.',
+                    'Drag a card to the next column, or use "Move to next stage" on the card. Stages cannot be skipped.',
+                    'Open a card to see the candidate\'s full history.',
+                ],
+                'next' => InterviewResource::class,
+            ],
+
+            // Interviews
+            InterviewResource::class => [
+                'purpose' => 'Schedule interviews, record what happened and select the right person.',
+                'steps' => [
+                    'Click "New interview" and choose the application, round, interviewer, date and mode.',
+                    'Confirm it, or reschedule if someone cannot make it.',
+                    'After the interview add the feedback, then complete it with the result.',
+                    'Use "Select Candidate" for the person you want to hire.',
+                ],
+                'next' => OfferResource::class,
+            ],
+            InterviewWorkspace::class => [
+                'purpose' => 'Your interviews by day, with who is free and who is busy.',
+                'steps' => [
+                    'Check today\'s and the coming interviews.',
+                    'Open a card to see the candidate and add feedback.',
+                    'Use the calendar to find a free slot before you schedule.',
+                ],
+                'next' => InterviewResource::class,
+            ],
+
+            // Offer, joining & handover
+            OfferResource::class => [
+                'purpose' => 'Make the offer to a selected candidate and follow it until it is accepted.',
+                'steps' => [
+                    'Click "New offer" and enter the CTC (per year or per month), the valid-until date and the expected joining date.',
+                    'Check the offer letter, then use "Release Offer". Releasing needs its own permission.',
+                    'Record the candidate\'s answer with "Change Status". Use "Request revision" if the terms change.',
+                    'An accepted offer creates the joining record for you.',
+                ],
+                'next' => CandidateJoiningResource::class,
+            ],
+            CandidateJoiningResource::class => [
+                'purpose' => 'From accepted offer to first day, documents and hand-over to HR.',
+                'steps' => [
+                    'Confirm the joining date with the candidate.',
+                    'On the first day use "Mark Joined". If the person does not come, use "No Show" or "Dropout" with a reason.',
+                    'Check the documents and mark them completed.',
+                    'Open the record and hand it over to HumIQ if it is connected, or use "Convert to Employee".',
+                    'When every opening is filled, close the requisition.',
+                ],
+                'next' => RecruitmentRequisitionResource::class,
+            ],
+
+            // Daily work
+            RecruiterActionResource::class => [
+                'purpose' => 'What needs your attention now, most important first.',
+                'steps' => ['Start with the top of the list.', 'Open the record, do what it asks, then mark the action complete.', 'Dismiss what no longer applies, with a reason.'],
+                'next' => RecruitmentFollowupResource::class,
+            ],
+            RecruitmentFollowupResource::class => [
+                'purpose' => 'Calls and messages you promised to make, with their due time.',
+                'steps' => ['Add a follow-up with a date whenever you agree to get back to someone.', 'Complete it once done and note the outcome.', 'Overdue follow-ups also show on the dashboard.'],
+                'next' => CandidateApplicationResource::class,
+            ],
+            RecruitmentDailyActivityResource::class => [
+                'purpose' => 'Your calls, line-ups and other work, day by day. Targets are measured against it.',
+                'steps' => ['Log an activity right after it happens.', 'Compare the day with your target under Recruiter Targets.'],
+                'next' => RecruitmentDailyTargetResource::class,
+            ],
+            CandidateCommunicationResource::class => [
+                'purpose' => 'Every message sent to candidates and whether it arrived.',
+                'steps' => ['Send a message from a ready template.', 'Check the status. Resend a message that failed.', 'Change the wording under Message Templates.'],
+                'next' => CommunicationTemplateResource::class,
+            ],
+
+            // Targets & incentives
+            RecruitmentDailyTargetResource::class => [
+                'purpose' => 'What each recruiter is expected to achieve per day, week or month.',
+                'steps' => ['Create a target for a recruiter and period.', 'Progress is counted from recorded activities and results.'],
+                'next' => Leaderboard::class,
+            ],
+            RecruitmentIncentiveRuleResource::class => [
+                'purpose' => 'How much a recruiter earns for a result, and when it becomes due.',
+                'steps' => ['Create a rule: what triggers it, who gets it and the amount or slabs.', 'Activate it. New results are calculated with it automatically.'],
+                'next' => RecruiterIncentiveCalculationResource::class,
+            ],
+            RecruiterIncentiveCalculationResource::class => [
+                'purpose' => 'Incentives earned, from calculation to approval to payment.',
+                'steps' => ['Check the calculated amounts and adjust one with a reason if needed.', 'Approve them. Nobody approves their own.', 'Once paid, use "Record payment". It then shows in Payout History.'],
+                'next' => RecruiterIncentivePaymentResource::class,
+            ],
+            RecruiterIncentivePaymentResource::class => [
+                'purpose' => 'What has been paid to whom. Read only: payments are recorded on an approved incentive.',
+                'steps' => ['To add a payment, open Incentive Calculations, choose an approved one and use "Record payment".'],
+                'next' => RecruiterIncentiveCalculationResource::class,
+            ],
+            Leaderboard::class => [
+                'purpose' => 'How recruiters compare on joinings, interviews and other results for a period.',
+                'steps' => ['Choose the period.', 'Open Recruiter Targets to see what was expected of each person.'],
+                'next' => RecruitmentDailyTargetResource::class,
+            ],
+            IncentiveDashboard::class => [
+                'purpose' => 'Your earned, approved and paid incentives at a glance.',
+                'steps' => ['Choose the period.', 'Open Incentive Calculations for the detail behind a figure.'],
+                'next' => RecruiterIncentiveCalculationResource::class,
+            ],
+
+            // Insight
+            RecruitmentReports::class => [
+                'purpose' => 'Hiring numbers for any period: funnel, sources, time to hire and recruiter results.',
+                'steps' => ['Choose a report and a period.', 'Filter by department or recruiter.', 'Export it if you need the figures elsewhere.'],
+            ],
+            AiCopilot::class => [
+                'purpose' => 'Ask about your hiring data in your own words. It asks before it changes anything.',
+                'steps' => ['Type a question, for example "Which offers expire this week?"', 'Check any action it proposes, then approve or decline it.'],
+            ],
+
+            // Templates & setup
+            TemplateLibrary::class => [
+                'purpose' => 'Ready-made templates for every step of hiring. Read one, add it with one click, then make it your own.',
+                'steps' => ['Choose a kind: job descriptions, pipelines, messages, offer letters and more.', 'Open the preview, then use "Add to workspace". What you already have is never changed.', 'Open the added template and adapt the wording. Messages arrive as drafts: set them to Active when you are ready.'],
+                'next' => CommunicationTemplateResource::class,
+            ],
+            CommunicationTemplateResource::class => [
+                'purpose' => 'Ready wording for emails and messages to candidates.',
+                'steps' => ['Write the message once and insert fields such as the candidate\'s name.', 'Activate it. It can then be picked when a message is sent.'],
+                'next' => CandidateCommunicationResource::class,
+            ],
+            OfferLetterTemplateResource::class => [
+                'purpose' => 'The design and wording of your offer letters.',
+                'steps' => ['Start from the standard letter or upload your own Word file.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Choose the template when you prepare an offer.'],
+                'next' => OfferResource::class,
+            ],
+            RecruitmentPipelineTemplateResource::class => [
+                'purpose' => 'The stages a position goes through. Use different ones for different kinds of roles.',
+                'steps' => ['Create a template and put the stages in order.', 'Set the one you use most as default.', 'Apply it to a requisition. Candidates then move through those stages one by one.'],
+                'next' => RecruitmentStageResource::class,
+            ],
+            RecruitmentStageResource::class => [
+                'purpose' => 'The building blocks for pipeline templates.',
+                'steps' => ['Add a stage and link it to the standard stage it stands for.', 'Say what must be done before a candidate can enter it.', 'Use it in a pipeline template.'],
+                'next' => RecruitmentPipelineTemplateResource::class,
+            ],
+            InterviewerResource::class => [
+                'purpose' => 'The people who may be chosen as interviewers.',
+                'steps' => ['Add an employee as interviewer.', 'They can now be picked when you schedule an interview.'],
+                'next' => InterviewResource::class,
+            ],
+            CandidateSourceResource::class => [
+                'purpose' => 'Where candidates come from, such as job portals, referrals or walk-ins.',
+                'steps' => ['Add each source you use.', 'Deactivate one you no longer use; old records keep it.'],
+            ],
+            RecruitmentRejectionReasonResource::class => [
+                'purpose' => 'The reasons offered when a candidate is rejected or drops out.',
+                'steps' => ['Keep the list short and clear, so reports stay meaningful.'],
+            ],
+            AutomationRuleResource::class => [
+                'purpose' => 'Let the system do routine steps: when something happens, do this.',
+                'steps' => ['Start from a ready automation or create a rule.', 'Choose the trigger, the conditions and the actions.', 'Try it with a dry run before you activate it.'],
+            ],
+
+            // Organisation
+            DepartmentResource::class => ['purpose' => 'Your departments, used on requisitions and employees.', 'steps' => ['Add each department once.', 'Archive one that is no longer used; history keeps its name.']],
+            DesignationResource::class => ['purpose' => 'Job titles, used on requisitions, offers and employees.', 'steps' => ['Add each title once.', 'Archive one that is no longer used; history keeps its name.']],
+            LocationResource::class => ['purpose' => 'Your offices, used on requisitions and offers.', 'steps' => ['Add each office with its city.', 'Archive one that is no longer used; history keeps its name.']],
+            ShiftResource::class => ['purpose' => 'Working hours people are hired for, chosen on a requisition.', 'steps' => ['Add each shift with the same code and timings it has in HumIQ.', 'Archive one that is no longer used; history keeps its name.']],
+            UserResource::class => ['purpose' => 'Who can sign in and what they may do.', 'steps' => ['Invite a person by email and give them a role.', 'Change the role when their work changes.', 'Suspend access when someone leaves.']],
+            HumiqIntegration::class => ['purpose' => 'Connects RecruitmentEdge to HumIQ, so people who join are handed over to HR.', 'steps' => ['Enter the connection details from HumIQ and test them.', 'Hand over a joined candidate from the Joining & Handover record.'], 'next' => CandidateJoiningResource::class],
+        ];
+    }
+}

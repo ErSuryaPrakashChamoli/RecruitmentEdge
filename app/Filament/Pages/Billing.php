@@ -42,6 +42,8 @@ class Billing extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 90;
+
     protected static ?string $navigationLabel = 'Billing';
 
     protected static ?string $title = 'Billing';

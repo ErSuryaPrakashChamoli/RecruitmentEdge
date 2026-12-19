@@ -47,9 +47,9 @@ test('a chro sees every permission-gated command', function (): void {
     $user->assignRole('chro');
     actingAs($user);
 
-    $labels = collect(Livewire::test(CommandPalette::class)->get('commands'))->pluck('label');
+    $titles = collect(Livewire::test(CommandPalette::class)->set('mode', 'actions')->get('commands'))->pluck('title');
 
-    expect($labels)->toContain('Create Candidate', 'Create Requisition', 'Schedule Interview', 'Open Incentive Dashboard');
+    expect($titles)->toContain('New candidate', 'New requisition', 'Schedule interview', 'Release offer', 'Mark candidate as joined', 'Requisition: approve', 'Invite member');
 });
 
 test('a recruiter does not see commands they are not permitted to run', function (): void {
@@ -57,9 +57,12 @@ test('a recruiter does not see commands they are not permitted to run', function
     $user->assignRole('recruiter');
     actingAs($user);
 
-    $labels = collect(Livewire::test(CommandPalette::class)->get('commands'))->pluck('label');
+    $titles = collect(Livewire::test(CommandPalette::class)->set('mode', 'actions')->get('commands'))->pluck('title');
 
-    expect($labels)->not->toContain('Create Requisition');
+    expect($titles)->toContain('New candidate', 'Move to next stage')
+        ->not->toContain('New requisition')
+        ->not->toContain('Invite member')
+        ->not->toContain('Release offer');
 });
 
 test('searching finds a matching candidate, scoped by hierarchy', function (): void {
@@ -176,6 +179,7 @@ test('jump-to navigation is filtered by the search term', function (): void {
         ->not->toContain('Dashboard');
 });
 
+<<<<<<< HEAD
 test('searching finds the other globally searchable records too, only where the user has access', function (): void {
     User::factory()->create(['name' => 'Zqx Staffer']);
 
@@ -192,4 +196,128 @@ test('searching finds the other globally searchable records too, only where the 
     actingAs($recruiter);
 
     expect(collect(Livewire::test(CommandPalette::class)->set('search', 'Zqx Staffer')->get('results'))->pluck('group')->all())->not->toContain('Users');
+=======
+/**
+ * The titles in one group of what the search shows.
+ */
+function searchGroup(mixed $palette, string $group): array
+{
+    return collect($palette->instance()->groups())->firstWhere('key', $group)['items'] ?? [];
+}
+
+/**
+ * A signed-in person whose own recruiter record is the scope of what they see.
+ */
+function searchPerson(string $role, ?Employee $employee = null): User
+{
+    $user = User::factory()->create(['employee_id' => ($employee ?? Employee::factory()->create())->id]);
+    $user->assignRole($role);
+    actingAs($user);
+
+    return $user;
+}
+
+test('the search box is in the top bar and replaces the plain search field', function (): void {
+    searchPerson('chro');
+
+    $this->get('/admin/acme')
+        ->assertSuccessful()
+        ->assertSee('Search candidate or action')
+        ->assertSee('command-search-open', false)
+        ->assertDontSee('fi-global-search-field', false);
+});
+
+test('nothing is searched until the box is opened', function (): void {
+    searchPerson('chro');
+
+    Livewire::test(CommandPalette::class)
+        ->assertViewHas('groups', [])
+        ->call('opened')
+        ->assertSee('What do you want to do?')
+        ->assertSee('Move to next stage');
+});
+
+test('a candidate is found with where they stand and the actions used most', function (): void {
+    $user = searchPerson('chro');
+    $application = CandidateApplication::factory()->create(['recruiter_id' => $user->employee_id]);
+    $application->candidate->update(['full_name' => 'Asha Quickfind']);
+
+    $item = searchGroup(Livewire::test(CommandPalette::class)->call('opened')->set('search', 'quickfind'), 'candidates')[0];
+
+    expect($item['title'])->toBe('Asha Quickfind')
+        ->and($item['url'])->toBe(CandidateResource::getUrl('view', ['record' => $application->candidate]))
+        ->and($item['subtitle'])->toContain($application->current_stage->label())
+        ->and(array_column($item['shortcuts'], 'label'))->toContain('Next stage', 'Schedule interview', 'Add follow-up');
+});
+
+test('an action is found by what people call it', function (string $typed, string $expected): void {
+    searchPerson('chro');
+
+    $titles = array_column(searchGroup(Livewire::test(CommandPalette::class)->call('opened')->set('search', $typed), 'actions'), 'title');
+
+    expect($titles)->toContain($expected);
+})->with([
+    ['create candidate', 'New candidate'],
+    ['next stage', 'Move to next stage'],
+    ['book interview', 'Schedule interview'],
+    ['approve requisition', 'Requisition: approve'],
+    ['handover', 'Hand over to HumIQ'],
+    ['email candidate', 'Send message to candidate'],
+    ['import interviewers', 'Import from Excel'],
+]);
+
+test('every module action the search offers leads somewhere', function (): void {
+    searchPerson('chro');
+
+    $commands = Livewire::test(CommandPalette::class)->instance()->catalog;
+
+    expect(count($commands))->toBeGreaterThan(120);
+
+    foreach ($commands as $id => $command) {
+        expect($command['title'])->not->toBeEmpty()
+            ->and(filled($command['url']) xor filled($command['pick']))->toBeTrue("{$id} has neither a page nor a record to choose");
+    }
+});
+
+test('an action that needs a candidate asks which one and opens their page with the action ready', function (): void {
+    $user = searchPerson('chro');
+    $active = CandidateApplication::factory()->create(['recruiter_id' => $user->employee_id, 'status' => 'active']);
+    $rejected = CandidateApplication::factory()->create(['recruiter_id' => $user->employee_id, 'status' => 'rejected']);
+
+    $items = searchGroup(Livewire::test(CommandPalette::class)->call('opened')->call('pick', 'candidate:advanceStage'), 'pick');
+
+    expect(array_column($items, 'title'))->toBe([$active->candidate->full_name])
+        ->and($items[0]['url'])->toContain('action=advanceStage')->toContain("actionComponent=application-{$active->id}")
+        ->and(array_column(searchGroup(Livewire::test(CommandPalette::class)->call('pick', 'candidate:reactivate'), 'pick'), 'title'))->toBe([$rejected->candidate->full_name]);
+});
+
+test('choosing for an action never offers someone outside the person\'s team', function (): void {
+    $manager = Employee::factory()->create();
+    searchPerson('manager', $manager);
+    $mine = CandidateApplication::factory()->create(['recruiter_id' => $manager->id, 'status' => 'active']);
+    CandidateApplication::factory()->create(['status' => 'active']);
+
+    foreach (['candidate:addFollowup', 'person:addNote'] as $command) {
+        expect(array_column(searchGroup(Livewire::test(CommandPalette::class)->call('pick', $command), 'pick'), 'title'))->toBe([$mine->candidate->full_name]);
+    }
+});
+
+test('an action on another module asks for its record and lists only those it applies to', function (): void {
+    searchPerson('chro');
+    $waiting = RecruitmentRequisition::factory()->create(['status' => 'pending_approval']);
+    RecruitmentRequisition::factory()->create(['status' => 'closed']);
+
+    $items = searchGroup(Livewire::test(CommandPalette::class)->call('pick', 'row:recruitment-requisitions:approve'), 'pick');
+
+    expect($items)->toHaveCount(1)
+        ->and($items[0]['title'])->toContain($waiting->code)
+        ->and($items[0]['url'])->toContain('tableAction=approve')->toContain("tableActionRecord={$waiting->id}");
+});
+
+test('an action the person is not offered cannot be picked', function (): void {
+    searchPerson('recruiter');
+
+    Livewire::test(CommandPalette::class)->call('pick', 'candidate:offerReleaseOffer')->assertSet('picking', null)
+        ->call('pick', 'nonsense')->assertSet('picking', null);
+>>>>>>> main
 });

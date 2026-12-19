@@ -37,6 +37,8 @@ class DashboardQuoteSettings extends Page implements HasForms
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 180;
+
     protected static ?string $navigationLabel = 'Dashboard Quote';
 
     /**

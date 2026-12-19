@@ -45,7 +45,7 @@ test('merge tags in the letter are filled from the offer', function (): void {
 
     $html = app(OfferLetterRenderer::class)->renderBody($this->offer);
 
-    expect(strip_tags($html))->toBe('Dear Asha Verma, your offered CTC is ₹1,200,000.00.')
+    expect(strip_tags($html))->toBe('Dear Asha Verma, your offered CTC is ₹12,00,000.00.')
         ->and($html)->not->toContain('"></span>');
 });
 

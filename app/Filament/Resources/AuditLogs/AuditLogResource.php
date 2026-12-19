@@ -24,6 +24,8 @@ class AuditLogResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 60;
+
     protected static ?string $navigationLabel = 'Audit Logs';
 
     public static function form(Schema $schema): Schema

@@ -39,26 +39,41 @@ class CreateCandidate extends CreateRecord
     protected ?string $overrideJustification = null;
 
     /**
+     * Duplicates are checked on the raw form state, before validation stores the uploaded resume:
+     * a halt after that left the stored path in the form, which Filament then refused on the next
+     * submit as a tampered file path — the override flow could never complete.
+     */
+    protected function beforeValidate(): void
+    {
+        $state = $this->form->getRawState();
+        $justification = trim((string) ($state['duplicate_override_reason'] ?? ''));
+
+        $this->overriddenMatches = null;
+        $this->overrideJustification = null;
+
+        $matches = app(CandidateDuplicateDetector::class)->strongMatches($state);
+
+        if ($matches->isEmpty()) {
+            return;
+        }
+
+        $canOverride = (bool) Filament::auth()->user()?->can('candidates.override-duplicate');
+
+        if (! $canOverride || $justification === '') {
+            $this->haltForDuplicates($matches, $canOverride);
+        }
+
+        $this->overriddenMatches = $matches;
+        $this->overrideJustification = $justification;
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $justification = trim((string) ($data['duplicate_override_reason'] ?? ''));
         unset($data['duplicate_override_reason']);
-
-        $matches = app(CandidateDuplicateDetector::class)->strongMatches($data);
-
-        if ($matches->isNotEmpty()) {
-            $canOverride = (bool) Filament::auth()->user()?->can('candidates.override-duplicate');
-
-            if (! $canOverride || $justification === '') {
-                $this->haltForDuplicates($matches, $canOverride);
-            }
-
-            $this->overriddenMatches = $matches;
-            $this->overrideJustification = $justification;
-        }
 
         $data['candidate_code'] = app(SequenceCodeGenerator::class)->next('CAND');
         $data['created_by'] = Filament::auth()->user()?->employee_id;

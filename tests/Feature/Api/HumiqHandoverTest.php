@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Enums\HumiqEventType;
 use App\Enums\HumiqHandoverStatus;
 use App\Enums\InboundWebhookStatus;
@@ -31,6 +32,7 @@ use Database\Factories\IntegrationConnectionFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Feature\Api\HumiqWorld;
 
@@ -63,9 +65,9 @@ test('an authorised user hands an accepted offer over: RMS sends candidate.hande
         ->approved_by->toBe($this->humiq->admin->id)->outbox_event_id->toBe($event->id)
         ->and($event)->event_type->toBe(HumiqEventType::CandidateHandedOver)->status->toBe(IntegrationOutboxStatus::Delivered)
         ->and($sent)->event_type->toBe('candidate.handed_over')->event_id->toBe($event->event_id)
-        ->and(array_keys($sent['data']))->toBe(['candidate', 'application_id', 'requisition_id', 'offer', 'position', 'manager', 'handover', 'documents'])
+        ->and(array_keys($sent['data']))->toBe(['candidate', 'application_id', 'requisition_id', 'offer', 'position', 'manager', 'onboarding', 'handover', 'documents'])
         ->and($sent['data']['handover'])->toBe(['reference' => 'HO-2026-000001', 'handed_over_at' => '2026-12-14T09:00:00+00:00', 'preboarding_completed_at' => '2026-12-13T17:00:00+00:00'])
-        ->and($sent['data']['offer'])->toMatchArray(['id' => 'OFR-2026-000101', 'status' => 'accepted', 'expected_joining_date' => '2027-01-04'])
+        ->and($sent['data']['offer'])->toMatchArray(['id' => 'OFR-2026-000101', 'status' => 'accepted', 'expected_joining_date' => '2027-01-04', 'ctc' => '1200000.00', 'currency' => 'INR'])
         ->and($sent['data']['documents'])->toHaveCount(1)
         ->and($sent['data']['documents'][0])->toMatchArray(['type' => 'id_proof', 'sha256' => hash('sha256', "%PDF-1.4 fixture ID proof\n"), 'verified' => true, 'mime_type' => 'application/pdf'])
         ->and($sent['data']['documents'][0]['id'])->toMatch('/^DOC-[0-9A-F]{24}$/')
@@ -75,12 +77,32 @@ test('an authorised user hands an accepted offer over: RMS sends candidate.hande
         ->and(str_contains(json_encode($sent), (string) $this->humiq->admin->email))->toBeFalse();
 });
 
+test('the approver sees the yearly CTC HumIQ will receive, when they may see pay', function (): void {
+    $joining = HumiqWorld::readyForHandover();
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee(['CTC sent: ₹12,00,000 a year (₹1,00,000 a month)', 'works out the salary breakup']);
+
+    $this->humiq->admin->roles->each(fn ($role) => $role->revokePermissionTo('compensation.view'));
+    $this->actingAs($this->humiq->admin->fresh());
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee('creates an upcoming joiner')
+        ->assertMountedActionModalDontSee('CTC sent');
+});
+
 test('a hand-over after the offer events goes out after them, in order, for the same candidate', function (): void {
     $offer = $this->humiq->release(HumiqWorld::offer());
+    $offer->candidateApplication->requisition->update(['reporting_manager_id' => $this->humiq->releaser->id]);
     app(OfferService::class)->moveTo($offer->fresh(), OfferStatus::Accepted, $this->humiq->releaser);
     $joining = CandidateJoining::query()->where('offer_id', $offer->id)->sole();
     app(CandidateJoiningService::class)->confirm($joining);
     $joining->refresh()->update(['documents_status' => DocumentStatus::Submitted]);
+    HumiqWorld::fillOnboarding($joining);
+    CandidateDocument::factory()->create(['candidate_id' => $joining->candidateApplication->candidate_id, 'document_type' => DocumentType::IdProof, 'status' => DocumentStatus::Submitted]);
 
     app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin);
 
@@ -101,6 +123,7 @@ test('RMS\'s checks hold a hand-over back until its own steps are complete', fun
     'joining documents not submitted' => [fn (CandidateJoining $joining) => $joining->forceFill(['documents_status' => DocumentStatus::Pending])->save(), 'documents are not submitted'],
     'joining date in the past' => [fn (CandidateJoining $joining) => $joining->forceFill(['expected_doj' => '2026-12-13'])->save(), 'joining date has passed'],
     'offer withdrawn' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['status' => OfferStatus::Withdrawn])->save(), 'offer is not accepted'],
+    'offer without a CTC' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['offered_ctc' => null])->save(), 'The offer has no CTC'],
     'joining closed' => [fn (CandidateJoining $joining) => $joining->forceFill(['status' => JoiningStatus::Dropout])->save(), 'The joining is Dropout'],
 ]);
 
@@ -109,7 +132,8 @@ test('the connection\'s hand-over settings decide which of RMS\'s preboarding st
     lifecycleFixture(fn () => $joining->forceFill(['status' => JoiningStatus::Expected, 'confirmed_at' => null, 'documents_status' => DocumentStatus::Pending])->save());
     $handovers = app(HumiqHandovers::class);
 
-    expect(HumiqHandovers::checks($this->humiq->connection))->toBe(['requires_confirmed_joining' => true, 'documents' => 'submitted'])
+    expect(HumiqHandovers::checks($this->humiq->connection))->toBe(['requires_confirmed_joining' => true, 'documents' => 'submitted',
+        'details' => ['personal', 'address', 'family', 'emergency_contact', 'education', 'previous_employment', 'statutory', 'documents', 'reporting_manager', 'shift', 'grade', 'employee_category']])
         ->and($handovers->problems($joining->fresh()))->toHaveCount(2);
 
     app(HumiqConnectionService::class)->configure($this->humiq->admin, ['base_url' => 'https://humiq.example.com', 'system_code' => 'rms', 'handover_requires_confirmed_joining' => false, 'handover_documents' => 'none']);
@@ -255,7 +279,7 @@ test('document.correction_requested marks the file for a new upload and keeps it
 
     HumiqWorld::postFixture($this->humiq->connection, 'document.correction_requested')->assertStatus(202);
 
-    $document = CandidateDocument::query()->sole();
+    $document = CandidateDocument::query()->where('document_type', DocumentType::IdProof)->sole();
     expect($transfer->fresh())->humiq_status->toBe('rejected')->correction->toBe($fixture['data']['correction'])
         ->and($document->status)->toBe(DocumentStatus::Rejected)
         ->and($document->remarks)->toContain('HumIQ HR asked for a new copy: '.$fixture['data']['correction'])
@@ -265,9 +289,15 @@ test('document.correction_requested marks the file for a new upload and keeps it
     $this->actingAs($this->humiq->admin);
     Livewire::test(ViewCandidate::class, ['record' => $handover->candidate_id])->assertSee('Documents HumIQ asked to replace')->assertSee($fixture['data']['correction']);
 
+    // The refused file no longer counts as an ID proof, so the hand-over waits for the new copy and carries only that one.
+    expect(fn () => app(HumiqHandovers::class)->handOver($handover->joining->fresh(), $this->humiq->admin))->toThrow(DomainException::class, 'Documents:');
+
+    Storage::disk('local')->put('humiq-fixture/id-proof-2.pdf', "%PDF-1.4 clear scan\n");
+    CandidateDocument::factory()->create(['candidate_id' => $handover->candidate_id, 'candidate_joining_id' => $handover->candidate_joining_id, 'document_type' => DocumentType::IdProof,
+        'file_path' => 'humiq-fixture/id-proof-2.pdf', 'status' => DocumentStatus::Submitted]);
     app(HumiqHandovers::class)->handOver($handover->joining->fresh(), $this->humiq->admin);
 
-    expect(HumiqWorld::sentEvents()[1]['data']['documents'])->toBe([]);
+    expect(array_column(HumiqWorld::sentEvents()[1]['data']['documents'], 'sha256'))->toBe([hash('sha256', "%PDF-1.4 clear scan\n")]);
 });
 
 test('webhooks RMS does not act on are still acknowledged, and ignored', function (): void {
@@ -362,7 +392,7 @@ test('every open hand-over is read back from HumIQ once a day until it is over t
         ->and($handover->fresh())->status->toBe(HumiqHandoverStatus::Upcoming)->humiq_status->toBe('upcoming')->humiq_employee_code->toBe('ACM00421')
         ->humiq_readiness->toBe(['ready' => false, 'requirements' => [['key' => 'verified', 'met' => false], ['key' => 'approval', 'met' => true]]])
         ->and($handover->fresh()->next_reconcile_at->getTimestamp())->toBe(now()->addHours(24)->getTimestamp())
-        ->and(CandidateDocument::query()->sole()->status)->toBe(DocumentStatus::Rejected)
+        ->and(CandidateDocument::query()->where('document_type', DocumentType::IdProof)->sole()->status)->toBe(DocumentStatus::Rejected)
         ->and(IntegrationDocumentTransfer::query()->sole()->correction)->toBe('Blurred: upload a clear scan.');
 
     $status = HumiqWorld::handoverStatus(['status' => 'joined', 'employee.lifecycle_state' => 'active', 'employee.joining_date' => '2027-01-04']);
