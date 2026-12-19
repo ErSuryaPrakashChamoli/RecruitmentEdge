@@ -447,6 +447,9 @@ class Pipeline extends Page
             ->icon('heroicon-o-arrow-right-circle')
             ->modalHeading('Move to the next stage')
             ->modalSubmitActionLabel('Save and move')
+            ->modalSubmitAction(fn (Action $action, array $arguments): Action|false => CandidateApplicationsTable::canSubmitStageMove(
+                CandidateApplication::query()->findOrFail($arguments['applicationId']),
+            ) ? $action : false)
             ->modalWidth('2xl')
             ->schema(fn (array $arguments): array => CandidateApplicationsTable::stageMoveFields(
                 CandidateApplication::query()->findOrFail($arguments['applicationId']),

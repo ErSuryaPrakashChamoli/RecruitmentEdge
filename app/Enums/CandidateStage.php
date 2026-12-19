@@ -63,6 +63,25 @@ enum CandidateStage: string
     }
 
     /**
+     * The candidate is being interviewed: from here a person moves them on only once the interview
+     * has its feedback (StageTransitionService::interviewFeedbackBlocker()).
+     */
+    public function isInterviewStage(): bool
+    {
+        return in_array($this, [self::InterviewScheduled, self::Interview1, self::Interview2, self::FinalInterview], true);
+    }
+
+    /**
+     * This stage is one more interview round for a candidate at $current, so the recruiter decides
+     * whether it is held. The first round is not: it is what Interview Scheduled was for.
+     */
+    public function isFurtherRoundAfter(self $current): bool
+    {
+        return $current->isInterviewStage() && $this->isInterviewStage()
+            && ($current !== self::InterviewScheduled || $this->order() > self::Interview1->order());
+    }
+
+    /**
      * The single source of truth for this stage's badge color (Section 32). Rejection/dropout is
      * a separate ApplicationStatus, not a stage, so there is deliberately no "danger" stage here —
      * every stage represents forward progress, just at different levels of confidence.

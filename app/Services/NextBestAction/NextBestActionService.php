@@ -203,7 +203,7 @@ class NextBestActionService
             CandidateStage::Interested => ['Screen the candidate against the requisition requirements.', RecruiterActionType::ReviewApplication, 'get_requisition'],
             CandidateStage::Screened => ['Decide whether to shortlist the candidate.', RecruiterActionType::ReviewApplication, 'move_candidates_stage'],
             CandidateStage::Shortlisted => ['Schedule the first interview round.', RecruiterActionType::Custom, 'schedule_interview'],
-            CandidateStage::InterviewScheduled, CandidateStage::Interview1, CandidateStage::Interview2 => ['Schedule or complete the next interview round.', RecruiterActionType::Custom, 'schedule_interview'],
+            CandidateStage::InterviewScheduled, CandidateStage::Interview1, CandidateStage::Interview2 => ['Schedule or complete the next interview round, or move the candidate on if no further round is needed.', RecruiterActionType::Custom, 'schedule_interview'],
             CandidateStage::FinalInterview => ['Review all interview feedback and make a selection decision.', RecruiterActionType::CollectFeedback, 'summarize_interview_feedback'],
             CandidateStage::Selected => ['Initiate an offer.', RecruiterActionType::InitiateOffer, null],
             CandidateStage::OfferInitiated => ['Get the offer approved and released.', RecruiterActionType::InitiateOffer, null],

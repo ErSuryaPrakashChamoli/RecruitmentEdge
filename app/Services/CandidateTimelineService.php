@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\CommunicationStatus;
+use App\Enums\StageHistoryEvent;
 use App\Enums\TimelineEventType;
 use App\Enums\TimelineSource;
 use App\Enums\TimelineVisibility;
@@ -188,7 +189,9 @@ class CandidateTimelineService
             $events->push($this->entry(
                 icon: $history->is_override ? 'heroicon-o-shield-exclamation' : 'heroicon-o-arrow-right-circle',
                 color: $history->is_override ? 'warning' : $history->new_stage->color(),
-                title: 'Stage: '.$history->newStageLabel().($history->is_override ? ' (override)' : ''),
+                title: $history->event === StageHistoryEvent::InterviewRoundAdded
+                    ? $history->event->label()
+                    : 'Stage: '.$history->newStageLabel().($history->is_override ? ' (override)' : ''),
                 subtitle: 'by '.($history->changedBy?->fullName() ?? 'System'),
                 meta: $history->remarks,
                 at: $history->created_at,

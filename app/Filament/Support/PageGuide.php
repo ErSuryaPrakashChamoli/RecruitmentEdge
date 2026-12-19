@@ -221,7 +221,7 @@ class PageGuide
                 'purpose' => 'One row per candidate and position. Move each one forward a stage at a time.',
                 'steps' => [
                     'Click "New application" to link a candidate to an open requisition.',
-                    'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after.',
+                    'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after. After an interview, submit its feedback first, then choose: another round, the final round, or no further round.',
                     'Schedule an interview when the candidate is shortlisted.',
                     'Not going ahead? Put the application on hold, reject it or mark a dropout, always with a reason.',
                 ],
@@ -231,7 +231,7 @@ class PageGuide
                 'purpose' => 'The same applications as a board: one column per stage, one card per candidate.',
                 'steps' => [
                     'Narrow the board with the filters at the top.',
-                    'Drag a card to the next column, or use "Move to next stage" on the card. Stages cannot be skipped.',
+                    'Drag a card to the next column, or use "Move to next stage" on the card. Only interview rounds that are not needed can be skipped, and an interview stage needs its feedback first.',
                     'Open a card to see the candidate\'s full history.',
                 ],
                 'next' => InterviewResource::class,

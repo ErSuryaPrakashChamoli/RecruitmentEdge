@@ -13,6 +13,7 @@ use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\StageTransitionService;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -40,7 +41,7 @@ class InterviewForm
      * application's Interviews tab, the Interview Calendar) — all of which hand the resulting data
      * to InterviewService::schedule().
      *
-     * @param  CandidateApplication|null  $application  When known, the round number defaults to the next round.
+     * @param  CandidateApplication|null  $application  When known, the round number defaults to the round chosen for the candidate, else the next one.
      * @return array<int, Component>
      */
     public static function schedulingFields(?CandidateApplication $application = null): array
@@ -48,7 +49,9 @@ class InterviewForm
         return [
             Select::make('round_number')
                 ->options(collect(InterviewRoundNumber::cases())->mapWithKeys(fn (InterviewRoundNumber $round) => [$round->value => $round->label()]))
-                ->default(fn (): ?int => $application !== null ? InterviewRoundNumber::tryFrom($application->interviews()->count() + 1)?->value : null)
+                ->default(fn (): ?int => $application !== null
+                    ? (app(StageTransitionService::class)->roundToBook($application) ?? InterviewRoundNumber::tryFrom($application->interviews()->count() + 1))?->value
+                    : null)
                 ->placeholder('Next round')
                 ->helperText('Leave blank to use the next round number.')
                 ->required(fn (?string $operation): bool => $operation === 'edit')

@@ -7,6 +7,8 @@ use App\Events\CandidateStageChanged;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
+use App\Models\Interview;
+use App\Models\InterviewFeedback;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentStage;
@@ -143,6 +145,27 @@ test('an authorised override bypasses transition rules and is flagged and audite
     expect($application->fresh()->current_stage)->toBe(CandidateStage::Selected)
         ->and($application->stageHistory()->first()->is_override)->toBeTrue()
         ->and($audit->getAttribute('changes'))->toMatchArray(['current_stage' => 'selected', 'reason' => 'Hiring manager fast-tracked']);
+});
+
+test('a configured interview stage is left only with feedback, or by an authorised override', function (): void {
+    $this->seed(RolePermissionSeeder::class);
+    $technical = RecruitmentStage::factory()->milestone(CandidateStage::Interview1)->create();
+    $select = RecruitmentStage::factory()->milestone(CandidateStage::Selected)->create();
+    [$waiting, $overridden] = [pipelineApplicationOn([$technical, $select]), pipelineApplicationOn([$technical, $select])];
+    $interview = Interview::factory()->create(['candidate_application_id' => $waiting->id]);
+    Interview::factory()->create(['candidate_application_id' => $overridden->id]);
+    $transitions = app(StageTransitionService::class);
+
+    expect(fn () => $transitions->moveToStage($waiting, pipelineSnapshotStage($waiting, $select)))->toThrow(DomainException::class, 'has no feedback yet')
+        ->and($waiting->fresh()->current_stage)->toBe(CandidateStage::Interview1);
+
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id]);
+    $transitions->moveToStage($waiting->fresh(), pipelineSnapshotStage($waiting, $select));
+    $transitions->moveToStage($overridden, pipelineSnapshotStage($overridden, $select), pipelineEmployeeWithRole('manager'), 'Feedback given by phone', override: true);
+
+    expect($waiting->fresh()->current_stage)->toBe(CandidateStage::Selected)
+        ->and($overridden->fresh()->current_stage)->toBe(CandidateStage::Selected)
+        ->and($overridden->stageHistory()->first()->is_override)->toBeTrue();
 });
 
 test('an override is refused for an actor without pipeline.override', function (): void {

@@ -72,7 +72,7 @@ class InterviewService
         $interview = DB::transaction(function () use ($application, $data, $mode, $actor): Interview {
             $roundNumber = filled($data['round_number'] ?? null)
                 ? (int) $data['round_number']
-                : $application->interviews()->count() + 1;
+                : $this->stageTransitions->roundToBook($application)->value ?? $application->interviews()->count() + 1;
 
             $interview = $application->interviews()->create([
                 'round_number' => $roundNumber,
@@ -281,7 +281,7 @@ class InterviewService
             if ($result === InterviewResult::Rejected) {
                 $this->stageTransitions->reject($application, $rejectionReason, $actor, 'Rejected at interview round '.$interview->round_number);
             } else {
-                $this->stageTransitions->transitionTo($application, $this->stageForRound($interview->round_number), $actor);
+                $this->stageTransitions->recordRoundHeld($application, $interview->round_number, $actor);
             }
 
             InterviewCompleted::dispatch($interview, $actor);
@@ -293,6 +293,7 @@ class InterviewService
     /**
      * Marks an application Selected outright — a distinct, explicit decision from any single
      * round's result, since an org may run further rounds even after a positive round outcome.
+     * Refused while another round of the candidate is still to be held or has no feedback.
      */
     public function selectCandidate(Interview $interview, ?Employee $actor = null): void
     {
@@ -300,7 +301,12 @@ class InterviewService
             throw new DomainException('A candidate can only be selected from a completed interview that was not rejected.');
         }
 
-        $this->stageTransitions->transitionTo($interview->candidateApplication, CandidateStage::Selected, $actor, 'Selected after interview round '.$interview->round_number);
+        DB::transaction(function () use ($interview, $actor): void {
+            $application = RowLock::fresh($interview->candidateApplication);
+
+            $this->stageTransitions->ensureInterviewFeedback($application);
+            $this->stageTransitions->transitionTo($application, CandidateStage::Selected, $actor, 'Selected after interview round '.$interview->round_number);
+        });
     }
 
     public function canSelectCandidateFrom(Interview $interview): bool
@@ -358,14 +364,5 @@ class InterviewService
             ->filter()
             ->unique('id')
             ->each(fn ($recipient) => $this->notifications->alert($recipient, 'Interviews', $title, $body, $color, $url, $dedupeKey));
-    }
-
-    private function stageForRound(int $roundNumber): CandidateStage
-    {
-        return match (true) {
-            $roundNumber <= 1 => CandidateStage::Interview1,
-            $roundNumber === 2 => CandidateStage::Interview2,
-            default => CandidateStage::FinalInterview,
-        };
     }
 }

@@ -13,6 +13,7 @@ use App\Filament\Resources\RecruitmentStages\Pages\ListRecruitmentStages;
 use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
+use App\Models\Interview;
 use App\Models\RecruitmentPipelineTemplate;
 use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentStage;
@@ -142,6 +143,37 @@ test('creating a requisition snapshots the chosen template onto it', function ()
 
     expect($requisition->pipeline_template_id)->toBe($template->id)
         ->and($requisition->pipelineStages()->count())->toBe(1);
+});
+
+test('while interview feedback is missing the move dialog only saves an override with a reason', function (): void {
+    pipelineActingAs('chro');
+    $technical = RecruitmentStage::factory()->milestone(CandidateStage::Interview1)->create();
+    $select = RecruitmentStage::factory()->milestone(CandidateStage::Selected)->create();
+    $requisition = RecruitmentRequisition::factory()->create();
+    $service = app(PipelineTemplateService::class);
+    $service->applyToRequisition($requisition, $service->create(['name' => 'Flow'], [
+        ['recruitment_stage_id' => $technical->id], ['recruitment_stage_id' => $select->id],
+    ]));
+    $stages = $requisition->pipelineStages()->get()->keyBy('code');
+    $application = CandidateApplication::factory()->create(['requisition_id' => $requisition->id, 'current_stage' => CandidateStage::Interview1]);
+    $application->forceFill(['pipeline_stage_id' => $stages[$technical->code]->id])->save();
+    Interview::factory()->create(['candidate_application_id' => $application->id]);
+
+    Livewire::test(ListCandidateApplications::class)
+        ->callAction(TestAction::make('advanceStage')->table($application), ['override' => false])
+        ->assertHasFormErrors(['override']);
+
+    expect($application->fresh()->pipeline_stage_id)->toBe($stages[$technical->code]->id);
+
+    Livewire::test(ListCandidateApplications::class)
+        ->mountAction(TestAction::make('advanceStage')->table($application))
+        ->setActionData(['override' => true])
+        ->setActionData(['pipeline_stage_id' => $stages[$select->code]->id, 'remarks' => 'Feedback given by phone'])
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    expect($application->fresh()->pipeline_stage_id)->toBe($stages[$select->code]->id)
+        ->and($application->stageHistory()->first()->is_override)->toBeTrue();
 });
 
 test('advancing an application on a configured pipeline only offers the allowed next stages', function (): void {

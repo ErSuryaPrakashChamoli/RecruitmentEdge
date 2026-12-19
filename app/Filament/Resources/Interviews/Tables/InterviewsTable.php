@@ -179,11 +179,32 @@ class InterviewsTable
     }
 
     /**
-     * The round to book from this row: the one after the last round held or booked, or the same round
-     * again when it was cancelled or the candidate did not turn up. Null after the final round.
+     * The round the recruiter chose for this candidate while no interview is booked for it, read from
+     * the loaded rounds (StageTransitionService::roundToBook() for one application).
+     */
+    private static function chosenRoundToBook(Interview $record): ?InterviewRoundNumber
+    {
+        $application = $record->candidateApplication;
+        $chosen = $application->awaited_round;
+
+        return $application->interviews
+            ->reject(fn (Interview $interview): bool => $interview->status->didNotTakePlace())
+            ->contains(fn (Interview $interview): bool => (bool) $chosen?->covers($interview->round_number)) ? null : $chosen;
+    }
+
+    /**
+     * The round to book from this row: the one chosen for the candidate, else the one after the last
+     * round held or booked, or the same round again when it was cancelled or the candidate did not
+     * turn up. Null after the final round.
      */
     private static function roundToSchedule(Interview $record): ?InterviewRoundNumber
     {
+        $chosen = self::chosenRoundToBook($record);
+
+        if ($chosen !== null) {
+            return $chosen;
+        }
+
         $lastRound = (int) $record->candidateApplication->interviews
             ->reject(fn (Interview $interview): bool => $interview->status->didNotTakePlace())
             ->max('round_number');
@@ -392,6 +413,7 @@ class InterviewsTable
         return app(InterviewService::class)->canSelectCandidateFrom($record)
             && $application->status === ApplicationStatus::Active
             && $application->current_stage->order() < CandidateStage::Selected->order()
+            && self::chosenRoundToBook($record) === null
             && (bool) auth()->user()?->can('transitionStage', $application);
     }
 

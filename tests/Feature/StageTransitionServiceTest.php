@@ -2,7 +2,10 @@
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\InterviewStatus;
 use App\Models\CandidateApplication;
+use App\Models\Interview;
+use App\Models\InterviewFeedback;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\StageTransitionService;
 
@@ -38,6 +41,53 @@ test('advancing without a configured pipeline accepts only the next stage', func
 
     expect($application->fresh()->current_stage)->toBe(CandidateStage::Connected)
         ->and($application->stageHistory()->count())->toBe(2);
+});
+
+test('a candidate stays at an interview stage until the interview has its feedback', function (CandidateStage $stage, CandidateStage $next): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => $stage]);
+    $interview = Interview::factory()->create(['candidate_application_id' => $application->id, 'round_number' => 1]);
+
+    expect(fn () => $this->service->advance($application, $next))->toThrow(DomainException::class, 'Interview round 1 on')
+        ->and($application->fresh()->current_stage)->toBe($stage)
+        ->and($application->stageHistory()->count())->toBe(0);
+
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id]);
+    $this->service->advance($application->fresh(), $next);
+
+    expect($application->fresh()->current_stage)->toBe($next);
+})->with([
+    'interview scheduled' => [CandidateStage::InterviewScheduled, CandidateStage::Interview1],
+    'interview 1' => [CandidateStage::Interview1, CandidateStage::Interview2],
+    'interview 2' => [CandidateStage::Interview2, CandidateStage::FinalInterview],
+    'final interview' => [CandidateStage::FinalInterview, CandidateStage::Selected],
+]);
+
+test('feedback on an earlier round does not cover a later round still waiting for its own', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Interview1]);
+    $first = Interview::factory()->create(['candidate_application_id' => $application->id, 'round_number' => 1]);
+    InterviewFeedback::factory()->create(['interview_id' => $first->id]);
+    Interview::factory()->create(['candidate_application_id' => $application->id, 'round_number' => 2]);
+
+    $this->service->advance($application, CandidateStage::Interview2);
+})->throws(DomainException::class, 'Interview round 2 on');
+
+test('an interview that never took place does not count as held', function (InterviewStatus $status): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::InterviewScheduled]);
+    Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => $status]);
+
+    expect(fn () => $this->service->advance($application, CandidateStage::Interview1))->toThrow(DomainException::class, 'No interview has been held');
+
+    $again = Interview::factory()->create(['candidate_application_id' => $application->id]);
+    InterviewFeedback::factory()->create(['interview_id' => $again->id]);
+
+    expect($this->service->advance($application->fresh(), CandidateStage::Interview1)->current_stage)->toBe(CandidateStage::Interview1);
+})->with([InterviewStatus::Cancelled, InterviewStatus::NoShow]);
+
+test('a completed interview never blocks, since feedback can no longer be added to it', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Interview1]);
+    Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::Completed]);
+
+    expect($this->service->advance($application, CandidateStage::Interview2)->current_stage)->toBe(CandidateStage::Interview2);
 });
 
 test('there is nothing to advance to after the last stage', function (): void {

@@ -15,6 +15,7 @@ use App\Services\Intelligence\EvidenceLookup;
 use App\Services\Intelligence\TalentSignalService;
 use App\Services\InterviewSchedulingService;
 use App\Services\InterviewService;
+use App\Services\StageTransitionService;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
@@ -115,7 +116,8 @@ class ApplicationActions
 
     /**
      * Selects the candidate from their latest completed, non-rejected interview round — the same
-     * InterviewService::selectCandidate() decision as the Interviews table's action.
+     * InterviewService::selectCandidate() decision as the Interviews table's action. Not offered while
+     * another round is still to be held or waits for its feedback.
      */
     public static function selectCandidate(): Action
     {
@@ -129,7 +131,8 @@ class ApplicationActions
             ->visible(function (CandidateApplication $record): bool {
                 $interview = self::latestSelectableInterview($record);
 
-                return $interview !== null && InterviewsTable::canSelectCandidate($interview);
+                return $interview !== null && InterviewsTable::canSelectCandidate($interview)
+                    && app(StageTransitionService::class)->interviewFeedbackBlocker($record) === null;
             })
             ->action(function (CandidateApplication $record): void {
                 $interview = self::latestSelectableInterview($record);

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\StageType;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\DescribesPipelineStage;
 use DomainException;
@@ -118,6 +119,16 @@ class RequisitionPipelineStage extends Model
         }
 
         return array_values(array_map(fn (array $t) => (string) $t['code'], $this->transitions));
+    }
+
+    /**
+     * An interview is held at this stage. A custom stage may share an interview milestone without
+     * being a round itself (e.g. an assessment between two rounds).
+     */
+    public function isInterviewRound(): bool
+    {
+        return $this->milestone->isInterviewStage()
+            && ($this->is_interview_stage || $this->stage_type === StageType::Interview);
     }
 
     public function transitionRequiresRemarks(self $target): bool

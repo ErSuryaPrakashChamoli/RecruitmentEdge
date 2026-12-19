@@ -6,11 +6,16 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\Priority;
 use App\Filament\Exports\CandidateApplicationExporter;
+use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\Employees\EmployeeResource;
+use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
+use App\Filament\Support\CandidateActions;
 use App\Models\CandidateApplication;
+use App\Models\CandidateStageHistory;
 use App\Models\Employee;
+use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
@@ -18,6 +23,7 @@ use App\Models\RequisitionPipelineStage;
 use App\Services\ApplicationAssignmentService;
 use App\Services\OfferService;
 use App\Services\StageTransitionService;
+use Closure;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -32,6 +38,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
@@ -40,9 +47,15 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\Collection;
 
 class CandidateApplicationsTable
 {
+    /**
+     * The choice in the move dialog that asks for one more interview round; every other choice is a stage.
+     */
+    public const string EXTRA_ROUND = 'extra_round';
+
     public static function configure(Table $table): Table
     {
         return $table
@@ -145,8 +158,9 @@ class CandidateApplicationsTable
     /**
      * "Move to next stage" — a wizard step, never a free choice (owner, 2026-12-18): the modal shows
      * the whole journey and offers only the next stage (or the next stages the current stage
-     * explicitly lists); once saved, the stage after it unlocks. StageTransitionService enforces the
-     * same rule for every caller. Users with pipeline.override may still override, with a reason,
+     * explicitly lists); once saved, the stage after it unlocks. After an interview the recruiter
+     * chooses: another round, the final round, or no further round (owner, 2026-12-19).
+     * StageTransitionService enforces the same rule for every caller. Users with pipeline.override may still override, with a reason,
      * audited.
      */
     public static function advanceStageAction(): Action
@@ -156,6 +170,7 @@ class CandidateApplicationsTable
             ->icon('heroicon-o-arrow-right-circle')
             ->modalHeading(fn (CandidateApplication $record): string => 'Move '.($record->candidate?->full_name ?? 'candidate').' to the next stage')
             ->modalSubmitActionLabel('Save and move')
+            ->modalSubmitAction(fn (Action $action, CandidateApplication $record): Action|false => self::canSubmitStageMove($record) ? $action : false)
             ->modalWidth('2xl')
             ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
                 && (bool) auth()->user()?->can('transitionStage', $record))
@@ -170,21 +185,30 @@ class CandidateApplicationsTable
      */
     public static function stageMoveFields(CandidateApplication $record): array
     {
+        $blocker = app(StageTransitionService::class)->interviewFeedbackBlocker($record);
+        $choices = self::nextChoices($record);
         $journey = View::make('filament.components.stage-stepper')
-            ->viewData(['steps' => self::stageJourney($record)]);
+            ->viewData(['steps' => self::stageJourney($record), 'blocked' => $blocker !== null, 'choose' => count($choices) > 1]);
+
+        if ($blocker !== null) {
+            return [
+                $journey,
+                self::interviewFeedbackNotice($record, $blocker),
+                ...(self::canOverrideStageMove($record) ? self::pipelineStageFields($record, mustOverride: true) : []),
+            ];
+        }
 
         if ($record->pipeline_stage_id !== null) {
             return [$journey, ...self::pipelineStageFields($record)];
         }
 
-        $next = app(StageTransitionService::class)->nextCanonicalStage($record);
-
         return [
             $journey,
             Radio::make('stage')
-                ->label('Next stage')
-                ->options($next !== null ? [$next->value => $next->label()] : [])
-                ->default($next?->value)
+                ->label(self::choiceLabel($choices))
+                ->options(array_column($choices, 'label', 'key'))
+                ->descriptions(self::choiceDescriptions($choices))
+                ->default(count($choices) === 1 ? $choices[0]['key'] : null)
                 ->required(),
             Textarea::make('remarks')
                 ->placeholder('What happened at this step? (optional)')
@@ -193,30 +217,136 @@ class CandidateApplicationsTable
     }
 
     /**
-     * @return array<int, Component>
+     * What can be chosen next. At an interview stage each further round says so (`round`), as it is
+     * the recruiter's decision whether it is held.
+     *
+     * @return list<array{key: int|string, label: string, round: bool}>
      */
-    public static function pipelineStageFields(CandidateApplication $record): array
+    private static function nextChoices(CandidateApplication $record): array
     {
         $transitions = app(StageTransitionService::class);
-        $canOverride = (bool) auth()->user()?->can('pipeline.override');
-        $next = $transitions->allowedNextStages($record);
+        $extraRound = $transitions->extraRoundOnOffer($record);
+
+        $stages = $record->pipeline_stage_id !== null
+            ? $transitions->allowedNextStages($record)->map(fn (RequisitionPipelineStage $stage): array => [
+                'key' => $stage->id,
+                'label' => $stage->name,
+                'round' => $stage->isInterviewRound(),
+            ])
+            : $transitions->allowedNextCanonicalStages($record)->map(fn (CandidateStage $stage): array => [
+                'key' => $stage->value,
+                'label' => $stage->label(),
+                'round' => $stage->isInterviewStage(),
+            ]);
+
+        return [
+            ...($extraRound !== null ? [['key' => self::EXTRA_ROUND, 'label' => "Another interview round ({$extraRound->label()})", 'round' => true]] : []),
+            ...$stages->values()->all(),
+        ];
+    }
+
+    /**
+     * @param  list<array{key: int|string, label: string, round: bool}>  $choices
+     */
+    private static function choiceLabel(array $choices): string
+    {
+        return count($choices) > 1 ? 'What comes next?' : 'Next stage';
+    }
+
+    /**
+     * Says what each choice commits to, where further interview rounds are optional.
+     *
+     * @param  list<array{key: int|string, label: string, round: bool}>  $choices
+     * @return array<int|string, string>
+     */
+    private static function choiceDescriptions(array $choices): array
+    {
+        if (count($choices) < 2 || ! in_array(true, array_column($choices, 'round'), true)) {
+            return [];
+        }
+
+        return array_column(array_map(fn (array $choice): array => [
+            'key' => $choice['key'],
+            'description' => $choice['round']
+                ? 'This round is needed. The candidate moves on only after it is held and its feedback is submitted.'
+                : 'No further interview round is needed.',
+        ], $choices), 'description', 'key');
+    }
+
+    /**
+     * The move waits for interview feedback and this person cannot override it, so there is nothing to save.
+     */
+    public static function canSubmitStageMove(CandidateApplication $record): bool
+    {
+        return self::canOverrideStageMove($record)
+            || app(StageTransitionService::class)->interviewFeedbackBlocker($record) === null;
+    }
+
+    /**
+     * Only a configured pipeline has an override.
+     */
+    private static function canOverrideStageMove(CandidateApplication $record): bool
+    {
+        return $record->pipeline_stage_id !== null && (bool) auth()->user()?->can('pipeline.override');
+    }
+
+    /**
+     * Says what the move is waiting for and leads to the form that settles it: the interview's
+     * feedback, or scheduling the interview when none has been held.
+     */
+    private static function interviewFeedbackNotice(CandidateApplication $record, string $blocker): Callout
+    {
+        $interview = app(StageTransitionService::class)->interviewAwaitingFeedback($record);
+
+        $interviewer = $interview?->interviewer?->fullName();
+
+        $settle = $interview !== null
+            ? Action::make('giveInterviewFeedback')
+                ->label('Add feedback')
+                ->url(fn (): string => CandidateActions::url('interviewAddFeedback', InterviewsTable::addFeedbackAction(), $interview))
+                ->visible(fn (): bool => (bool) auth()->user()?->can('update', $interview))
+            : Action::make('scheduleMissingInterview')
+                ->label('Schedule interview')
+                ->url(fn (): string => CandidateActions::url('scheduleInterview', ApplicationActions::scheduleInterview(), $record))
+                ->visible(fn (): bool => (bool) auth()->user()?->can('create', Interview::class));
+
+        return Callout::make('Interview feedback is needed first')
+            ->description($interviewer !== null ? "{$blocker} Interviewer: {$interviewer}." : $blocker)
+            ->warning()
+            ->actions([$settle->button()->size('sm')]);
+    }
+
+    /**
+     * @param  bool  $mustOverride  the normal move is not possible yet, so only an override can be saved
+     * @return array<int, Component>
+     */
+    public static function pipelineStageFields(CandidateApplication $record, bool $mustOverride = false): array
+    {
+        $transitions = app(StageTransitionService::class);
+        $canOverride = self::canOverrideStageMove($record);
+        $choices = self::nextChoices($record);
 
         return [
             Radio::make('pipeline_stage_id')
-                ->label(fn (Get $get): string => $get('override') ? 'Move to (override)' : 'Next stage')
-                ->options(fn (Get $get): array => ($get('override') ? $transitions->overridableStages($record) : $next)
-                    ->mapWithKeys(fn (RequisitionPipelineStage $stage) => [$stage->id => $stage->name])
-                    ->all())
-                ->default($next->count() === 1 ? $next->first()->id : null)
+                ->label(fn (Get $get): string => $get('override') ? 'Move to (override)' : self::choiceLabel($choices))
+                ->options(fn (Get $get): array => $get('override')
+                    ? $transitions->overridableStages($record)->pluck('name', 'id')->all()
+                    : array_column($choices, 'label', 'key'))
+                ->descriptions(fn (Get $get): array => $get('override') ? [] : self::choiceDescriptions($choices))
+                ->default(count($choices) === 1 ? $choices[0]['key'] : null)
+                ->visible(fn (Get $get): bool => ! $mustOverride || $get('override'))
                 ->required(),
             Toggle::make('override')
                 ->label('Override: skip to a later stage')
                 ->helperText('Only for corrections. A reason is required and the override is audited.')
                 ->visible($canOverride)
+                ->accepted($mustOverride)
+                ->validationMessages(['accepted' => 'Submit the interview feedback first, or turn on the override and give a reason.'])
                 ->live(),
             Textarea::make('remarks')
                 ->placeholder(fn (Get $get): string => $get('override') ? 'Why must this candidate skip stages?' : 'What happened at this step? (optional)')
                 ->rows(2)
+                ->visible(fn (Get $get): bool => ! $mustOverride || $get('override'))
                 ->required(fn (Get $get): bool => (bool) $get('override')),
         ];
     }
@@ -233,6 +363,7 @@ class CandidateApplicationsTable
         if ($record->pipeline_stage_id !== null) {
             $nextIds = $transitions->allowedNextStages($record)->pluck('id')->all();
             $currentOrder = $record->pipelineStage?->sort_order;
+            $entered = self::enteredStages($record);
 
             return RequisitionPipelineStage::query()
                 ->where('requisition_id', $record->requisition_id)
@@ -243,7 +374,8 @@ class CandidateApplicationsTable
                     'state' => match (true) {
                         $stage->id === $record->pipeline_stage_id => 'current',
                         in_array($stage->id, $nextIds, true) => 'next',
-                        $currentOrder !== null && $stage->sort_order < $currentOrder => 'done',
+                        $currentOrder !== null && $stage->sort_order < $currentOrder => $stage->isInterviewRound()
+                            && self::wasLeftOut($entered, $stage->milestone, $stage->code) ? 'skipped' : 'done',
                         default => 'upcoming',
                     },
                 ])
@@ -251,19 +383,48 @@ class CandidateApplicationsTable
                 ->all();
         }
 
-        $next = $transitions->nextCanonicalStage($record);
+        $next = $transitions->allowedNextCanonicalStages($record);
+        $entered = self::enteredStages($record);
 
         return collect(CandidateStage::cases())
             ->map(fn (CandidateStage $stage): array => [
                 'label' => $stage->label(),
                 'state' => match (true) {
                     $stage === $record->current_stage => 'current',
-                    $stage === $next => 'next',
-                    $stage->order() < $record->current_stage->order() => 'done',
+                    $next->contains($stage) => 'next',
+                    $stage->order() < $record->current_stage->order() => self::wasLeftOut($entered, $stage) ? 'skipped' : 'done',
                     default => 'upcoming',
                 },
             ])
             ->all();
+    }
+
+    /**
+     * The stages the application was moved into, once it is past the first interview round; until
+     * then no round can have been left out.
+     *
+     * @return Collection<int, CandidateStageHistory>
+     */
+    private static function enteredStages(CandidateApplication $record): Collection
+    {
+        return $record->current_stage->order() > CandidateStage::Interview1->order()
+            ? $record->stageHistory()->pipelineStageEntries()->with('newPipelineStage:id,code')->get()->toBase()
+            : collect();
+    }
+
+    /**
+     * Whether the candidate was taken past this interview round without entering it. An application
+     * that has no recorded moves (e.g. imported at a later stage) says nothing about its rounds.
+     *
+     * @param  Collection<int, CandidateStageHistory>  $entered
+     */
+    private static function wasLeftOut(Collection $entered, CandidateStage $milestone, ?string $pipelineStageCode = null): bool
+    {
+        return $entered->isNotEmpty()
+            && in_array($milestone, [CandidateStage::Interview2, CandidateStage::FinalInterview], true)
+            && ! $entered->contains(fn (CandidateStageHistory $entry): bool => $pipelineStageCode !== null && $entry->newPipelineStage !== null
+                ? $entry->newPipelineStage->code === $pipelineStageCode
+                : $entry->new_stage === $milestone);
     }
 
     /**
@@ -273,6 +434,19 @@ class CandidateApplicationsTable
     {
         $actor = auth()->user()?->employee;
         $remarks = $data['remarks'] ?? null;
+        $choice = $data['pipeline_stage_id'] ?? $data['stage'] ?? null;
+        // A round that was just chosen still has to be scheduled: say so at once.
+        $whatIsNeeded = fn (): ?string => app(StageTransitionService::class)->interviewFeedbackBlocker($record);
+
+        if ($choice === self::EXTRA_ROUND) {
+            self::performTransition(
+                fn (StageTransitionService $service) => $service->addInterviewRound($record, $actor, $remarks),
+                'Interview round added',
+                $whatIsNeeded,
+            );
+
+            return;
+        }
 
         if (filled($data['pipeline_stage_id'] ?? null)) {
             $target = RequisitionPipelineStage::query()->findOrFail($data['pipeline_stage_id']);
@@ -280,14 +454,20 @@ class CandidateApplicationsTable
             self::performTransition(
                 fn (StageTransitionService $service) => $service->moveToStage($record, $target, $actor, $remarks, (bool) ($data['override'] ?? false)),
                 'Stage updated',
+                $whatIsNeeded,
             );
 
             return;
         }
 
         self::performTransition(
-            fn (StageTransitionService $service) => $service->advance($record, CandidateStage::from($data['stage']), $actor, $remarks),
+            function (StageTransitionService $service) use ($record, $data, $actor, $remarks): void {
+                // The dialog offers no stage while feedback is missing, which can happen after it was opened.
+                $service->ensureInterviewFeedback($record);
+                $service->advance($record, CandidateStage::from($data['stage']), $actor, $remarks);
+            },
             'Stage updated',
+            $whatIsNeeded,
         );
     }
 
@@ -465,8 +645,9 @@ class CandidateApplicationsTable
      * uncaught one renders a 500 error page over the panel.
      *
      * @param  callable(StageTransitionService): mixed  $transition
+     * @param  (Closure(): ?string)|null  $successBody  asked once the change is saved
      */
-    public static function performTransition(callable $transition, string $successTitle): void
+    public static function performTransition(callable $transition, string $successTitle, ?Closure $successBody = null): void
     {
         try {
             $transition(app(StageTransitionService::class));
@@ -481,6 +662,6 @@ class CandidateApplicationsTable
             throw new Halt;
         }
 
-        Notification::make()->title($successTitle)->success()->send();
+        Notification::make()->title($successTitle)->body($successBody !== null ? $successBody() : null)->success()->send();
     }
 }
