@@ -18,7 +18,8 @@ use ResourceBundle;
  *
  * A value may be saved half finished; what is written must be well formed (rules()), what is still needed is missing().
  * The choices are HumIQ's own where it has given them (contract 1.3), else the same lists HumIQ starts with. Bank details
- * are never asked for (HumiqDocuments::NEVER_HANDED_OVER). Of the Aadhaar number only the last four digits are kept.
+ * are never asked for (HumiqDocuments::NEVER_HANDED_OVER). The Aadhaar number is asked for whole (owner, 2026-12-19) and, like
+ * every value here, kept encrypted; the candidate's form shows only its last four digits again.
  *
  * @phpstan-type Field array{label: string, type: string, options?: string, required?: bool, rules?: list<mixed>, help?: string}
  */
@@ -125,7 +126,7 @@ final class OnboardingSections
             ],
             'statutory' => [
                 'pan' => ['label' => 'PAN', 'type' => 'text', 'required' => true, 'rules' => ['regex:/^[A-Z]{5}[0-9]{4}[A-Z]$/'], 'help' => 'Ten characters, like ABCDE1234F.'],
-                'aadhaar_reference' => ['label' => 'Aadhaar (last 4 digits)', 'type' => 'text', 'required' => true, 'rules' => ['digits:4'], 'help' => 'Only the last 4 digits. Never the whole number.'],
+                'aadhaar_reference' => ['label' => 'Aadhaar number', 'type' => 'text', 'required' => true, 'rules' => ['digits:12'], 'help' => 'All 12 digits, as on the Aadhaar card.'],
                 'uan' => ['label' => 'UAN', 'type' => 'text', 'rules' => ['digits:12'], 'help' => 'Universal Account Number, if there is an earlier provident fund account.'],
                 'pf_number' => ['label' => 'PF number', 'type' => 'text', 'rules' => ['max:32', 'regex:/^[A-Za-z0-9\/ \-]+$/']],
                 'esic_number' => ['label' => 'ESIC number', 'type' => 'text', 'rules' => ['max:32', 'regex:/^[A-Za-z0-9\/ \-]+$/']],
@@ -336,7 +337,7 @@ final class OnboardingSections
                 $definition['type'] === 'checkbox' => filter_var($value, FILTER_VALIDATE_BOOLEAN),
                 $value === null || $value === '' => null,
                 $definition['type'] === 'number' && is_numeric($value) => (int) $value,
-                in_array($field, ['pan', 'uan', 'aadhaar_reference'], true) && is_scalar($value) => strtoupper((string) preg_replace('/\s+/', '', (string) $value)),
+                in_array($field, ['pan', 'uan', 'aadhaar_reference'], true) && is_scalar($value) => strtoupper((string) preg_replace('/[\s\-]+/', '', (string) $value)),
                 default => $value,
             };
         }
@@ -363,7 +364,10 @@ final class OnboardingSections
         foreach (self::fields($section) as $field => $definition) {
             $abroad = $field === 'state_code' && ! in_array($values['country_code'] ?? null, [null, 'IN'], true);
 
-            if (($definition['required'] ?? false) && ! $abroad && blank($values[$field] ?? null)) {
+            // Saved while only the last four digits were asked for: the whole number is still needed.
+            $partial = $field === 'aadhaar_reference' && preg_match('/^\d{12}$/', (string) ($values[$field] ?? '')) !== 1;
+
+            if (($definition['required'] ?? false) && ! $abroad && ($partial || blank($values[$field] ?? null))) {
                 $labels[] = $definition['label'];
             }
         }

@@ -77,4 +77,6 @@ return Application::configure(basePath: dirname(__DIR__))
         // SaaS-6: every /api error has the API's error contract; refusals are not errors to report.
         $exceptions->render(fn (Throwable $e, Request $request) => $request->is('api/*') ? ApiErrorRenderer::render($e) : null);
         $exceptions->dontReport([ApiException::class]);
+        // A form sent back with a mistake keeps what was typed in the session, which is not encrypted: not an Aadhaar number.
+        $exceptions->dontFlash(['statutory.aadhaar_reference']);
     })->create();

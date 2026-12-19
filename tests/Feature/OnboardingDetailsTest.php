@@ -84,6 +84,8 @@ describe('the preboarding link', function (): void {
         $link = null;
         Mail::assertQueued(CandidatePreboardingLink::class, function (CandidatePreboardingLink $mail) use (&$link): bool {
             $link = $mail->url;
+            // What the email asks for is what the form asks for.
+            $mail->assertSeeInHtml('PAN and Aadhaar number')->assertDontSeeInHtml('last four');
 
             return $mail->hasTo('asha.verma@example.com') && ! $mail->hasPassword;
         });
@@ -130,16 +132,16 @@ describe('what the candidate fills in', function (): void {
 
         $this->put(route('portal.preboarding.update', 'address'), ['address' => ['current' => $full['address']['current']], 'same_address' => '1'])->assertRedirect()->assertSessionHasNoErrors();
         $this->put(route('portal.preboarding.update', 'family'), Arr::only($full, ['family', 'emergency_contact']))->assertRedirect()->assertSessionHasNoErrors();
-        $this->put(route('portal.preboarding.update', 'statutory'), ['statutory' => ['pan' => ' abcpv1234f ', 'aadhaar_reference' => '4321']])->assertRedirect()->assertSessionHasNoErrors();
+        $this->put(route('portal.preboarding.update', 'statutory'), ['statutory' => ['pan' => ' abcpv1234f ', 'aadhaar_reference' => '1234 1234-1234']])->assertRedirect()->assertSessionHasNoErrors();
         $this->put(route('portal.preboarding.update', 'statutory'), ['statutory' => ['pan' => '', 'uan' => '1002 0030 0400']])->assertRedirect()->assertSessionHasNoErrors();
 
         expect(onboardingDetailsOf($joining))->toEqual([...$full, 'is_fresher' => false])
-            ->and((string) DB::table('candidate_onboarding_details')->value('details_encrypted'))->not->toContain('ABCPV1234F')
+            ->and((string) DB::table('candidate_onboarding_details')->value('details_encrypted'))->not->toContain('ABCPV1234F')->not->toContain('123412341234')
             ->and(AuditLog::query()->where('action', 'onboarding_details_updated')->get())->toHaveCount(7)
             ->each(fn ($log) => $log->actor_type->toBe($account->getMorphClass())->user_id->toBeNull())
-            ->and(AuditLog::query()->pluck('changes')->toJson())->not->toContain('ABCPV1234F');
+            ->and(AuditLog::query()->pluck('changes')->toJson())->not->toContain('ABCPV1234F')->not->toContain('123412341234');
 
-        $this->get(route('portal.preboarding.edit', 'statutory'))->assertOk()->assertSee('ends in 234F')->assertDontSee('ABCPV1234F');
+        $this->get(route('portal.preboarding.edit', 'statutory'))->assertOk()->assertSee(['ends in 234F', 'ends in 1234'])->assertDontSee('ABCPV1234F')->assertDontSee('123412341234');
         $this->get(route('portal.preboarding.edit', 'address'))->assertOk()->assertSee('12 Residency Road');
     });
 
@@ -155,6 +157,16 @@ describe('what the candidate fills in', function (): void {
         $this->get(route('portal.preboarding.show'))->assertSee('school, college or institute');
     });
 
+    test('an Aadhaar number typed beside a mistake is not left in the session', function (): void {
+        onboardingCandidate(HumiqWorld::readyForHandover());
+
+        $this->from(route('portal.preboarding.edit', 'statutory'))
+            ->put(route('portal.preboarding.update', 'statutory'), ['statutory' => ['pan' => 'ABC123', 'aadhaar_reference' => '123412341234', 'uan' => '100200300400']])
+            ->assertSessionHasErrors('statutory.pan');
+
+        expect(session()->getOldInput('statutory'))->toBe(['pan' => 'ABC123', 'uan' => '100200300400']);
+    });
+
     test('a value that is not well formed is refused by name and nothing is kept', function (string $section, array $data, string $field): void {
         $joining = HumiqWorld::readyForHandover();
         onboardingCandidate($joining);
@@ -165,7 +177,7 @@ describe('what the candidate fills in', function (): void {
         expect(onboardingDetailsOf($joining))->toBe([]);
     })->with([
         'PAN' => ['statutory', ['statutory' => ['pan' => 'ABC123']], 'statutory.pan'],
-        'a whole Aadhaar number' => ['statutory', ['statutory' => ['aadhaar_reference' => '123412341234']], 'statutory.aadhaar_reference'],
+        'only the last digits of the Aadhaar number' => ['statutory', ['statutory' => ['aadhaar_reference' => '1234']], 'statutory.aadhaar_reference'],
         'birth date to come' => ['personal', ['personal' => ['date_of_birth' => '2030-01-01']], 'personal.date_of_birth'],
         'unknown gender' => ['personal', ['personal' => ['gender' => 'x']], 'personal.gender'],
         'Indian PIN code' => ['address', ['address' => ['current' => ['country_code' => 'IN', 'postal_code' => '12']]], 'address.current.postal_code'],
@@ -215,12 +227,12 @@ describe('the recruiter\'s page', function (): void {
         Livewire::test(OnboardingDetails::class, ['record' => $joining->getRouteKey()])
             ->assertSee('KYC and statutory numbers: PAN')
             ->assertSee('Choose the grade')
-            ->fillForm(['statutory.pan' => 'abcpv1234f', 'statutory.aadhaar_reference' => '4321', 'humiq_grade_code' => 'G2', 'humiq_position.employee_category' => 'WORKER',
+            ->fillForm(['statutory.pan' => 'abcpv1234f', 'statutory.aadhaar_reference' => '1234 1234 1234', 'humiq_grade_code' => 'G2', 'humiq_position.employee_category' => 'WORKER',
                 'humiq_position.team' => 'PLAT', 'reporting_manager_id' => $manager->id, 'shift_id' => $night->id])
             ->call('save')->assertHasNoFormErrors()->assertNotified('Onboarding details saved')
             ->assertDontSee('KYC and statutory numbers: PAN');
 
-        expect(onboardingDetailsOf($joining)['statutory'])->toMatchArray(['pan' => 'ABCPV1234F', 'aadhaar_reference' => '4321'])
+        expect(onboardingDetailsOf($joining)['statutory'])->toMatchArray(['pan' => 'ABCPV1234F', 'aadhaar_reference' => '123412341234'])
             ->and($joining->fresh())->shift_id->toBe($night->id)->reporting_manager_id->toBe($manager->id)
             ->humiq_position->toEqual(['employee_category' => 'WORKER', 'team' => 'PLAT'])
             ->and($joining->fresh()->offer->humiq_grade_code)->toBe('G2')
@@ -264,7 +276,8 @@ describe('the hand-over', function (): void {
         'an unfinished contact' => [fn (CandidateJoining $joining) => onboardingChange($joining, ['emergency_contact' => [['name' => 'R', 'relation' => 'Father']]]), 'Emergency contact: phone.'],
         'no studies' => [fn (CandidateJoining $joining) => onboardingChange($joining, ['education' => []]), 'Education: at least one qualification.'],
         'no earlier job and not a fresher' => [fn (CandidateJoining $joining) => onboardingChange($joining, ['previous_employment' => []]), 'Experience: at least one employer'],
-        'no PAN' => [fn (CandidateJoining $joining) => onboardingChange($joining, ['statutory' => ['aadhaar_reference' => '4321']]), 'KYC and statutory numbers: PAN.'],
+        'no PAN' => [fn (CandidateJoining $joining) => onboardingChange($joining, ['statutory' => ['aadhaar_reference' => '123412341234']]), 'KYC and statutory numbers: PAN.'],
+        'an Aadhaar number saved when only its last digits were asked for' => [fn (CandidateJoining $joining) => onboardingChange($joining, ['statutory' => ['pan' => 'ABCPV1234F', 'aadhaar_reference' => '1234']]), 'KYC and statutory numbers: Aadhaar number.'],
         'address proof refused' => [fn (CandidateJoining $joining) => CandidateDocument::query()->where('document_type', DocumentType::AddressProof)->update(['status' => DocumentStatus::Rejected]), 'Documents: Address proof.'],
         'no shift' => [function (CandidateJoining $joining): void {
             $joining->update(['shift_id' => null]);
@@ -317,7 +330,7 @@ describe('the hand-over', function (): void {
                 'personal' => ['salutation' => 'ms', 'marital_status' => 'single', 'nationality' => 'Indian', 'blood_group' => 'O+', 'is_fresher' => false],
                 'address' => [['type' => 'current', ...$details['address']['current']], ['type' => 'permanent', ...$details['address']['permanent']]],
                 ...Arr::only($details, ['emergency_contact', 'family', 'education', 'previous_employment']),
-                'statutory' => ['pan' => 'ABCPV1234F', 'aadhaar_reference' => '4321', 'uan' => '100200300400'],
+                'statutory' => ['pan' => 'ABCPV1234F', 'aadhaar_reference' => '123412341234', 'uan' => '100200300400'],
             ])
             ->and(json_encode($data))->not->toContain('bank');
     });
@@ -341,7 +354,7 @@ describe('the hand-over', function (): void {
         $handovers->handOver($joining, $this->humiq->admin);
         $candidate = $joining->candidateApplication->candidate;
 
-        app(CandidateOnboardingService::class)->save($candidate, ['statutory' => ['pan' => 'ABCPV9999F', 'aadhaar_reference' => '4321']]);
+        app(CandidateOnboardingService::class)->save($candidate, ['statutory' => ['pan' => 'ABCPV9999F', 'aadhaar_reference' => '123412341234']]);
         $handovers->saveEmployment($joining->fresh(), $this->humiq->admin, ['shift_id' => Shift::factory()->create(['name' => 'Night', 'code' => 'NGT'])->id]);
         // Saving the same again says nothing.
         $handovers->saveEmployment($joining->fresh(), $this->humiq->admin, ['shift_id' => $joining->fresh()->shift_id]);
