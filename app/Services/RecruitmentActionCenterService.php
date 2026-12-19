@@ -12,6 +12,7 @@ use App\Enums\RequisitionStatus;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\RecruiterActions\RecruiterActionResource;
 use App\Filament\Resources\RecruitmentFollowups\RecruitmentFollowupResource;
@@ -202,7 +203,7 @@ class RecruitmentActionCenterService
             'label' => 'Interview feedback pending',
             'priority' => 'critical',
             'count' => $count,
-            'url' => InterviewResource::getUrl('index', ['filters' => ['status' => ['value' => InterviewStatus::Completed->value]]]),
+            'url' => InterviewResource::getUrl('index', ['filters' => ['status' => ['value' => InterviewStatus::Completed->value], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]),
         ];
     }
 
@@ -226,7 +227,7 @@ class RecruitmentActionCenterService
             'label' => 'Upcoming interviews not yet confirmed',
             'priority' => 'critical',
             'count' => $count,
-            'url' => InterviewResource::getUrl('index', ['filters' => ['status' => ['value' => InterviewStatus::Scheduled->value]]]),
+            'url' => InterviewResource::getUrl('index', ['filters' => ['status' => ['value' => InterviewStatus::Scheduled->value], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]),
         ];
     }
 

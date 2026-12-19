@@ -57,7 +57,10 @@ class InterviewForm
                 ->options(collect(InterviewRoundName::cases())->mapWithKeys(fn (InterviewRoundName $round) => [$round->value => $round->label()])),
             Select::make('interviewer_id')
                 ->label('Interviewer')
-                ->options(fn (?Model $record): array => Interviewer::selectOptions($record instanceof Interview ? $record->interviewer_id : null))
+                // Only the interview's own pages keep a since-removed interviewer selectable; a new round needs an active one.
+                ->options(fn (?Model $record, ?string $operation): array => Interviewer::selectOptions(
+                    $record instanceof Interview && in_array($operation, ['edit', 'view'], true) ? $record->interviewer_id : null,
+                ))
                 ->helperText(fn (?string $operation): string => $operation === 'edit'
                     ? 'Use "Reschedule" to change the interviewer or time — the candidate and calendar are updated.'
                     : 'Only employees on the interviewer list (Templates & Setup → Interviewers) are shown.')

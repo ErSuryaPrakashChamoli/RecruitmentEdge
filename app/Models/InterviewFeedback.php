@@ -49,6 +49,19 @@ class InterviewFeedback extends Model
     public const int RATING_MAX = 5;
 
     /**
+     * What each rating means, shown beside the number wherever a rating is chosen.
+     *
+     * @var array<int, string>
+     */
+    public const array RATING_LABELS = [
+        1 => 'Poor',
+        2 => 'Below Average',
+        3 => 'Average',
+        4 => 'Good',
+        5 => 'Excellent',
+    ];
+
+    /**
      * The overall `score` column is on a 1–10 scale, so a defaulted score is the criteria average
      * scaled up to 10 (e.g. an average rating of 4 / 5 becomes an 8.0 score).
      */
@@ -91,6 +104,18 @@ class InterviewFeedback extends Model
             ->all();
 
         return $normalized === [] ? null : $normalized;
+    }
+
+    /**
+     * The choices for a rating field, e.g. 1 => "1 – Poor".
+     *
+     * @return array<int, string>
+     */
+    public static function ratingOptions(): array
+    {
+        return collect(self::RATING_LABELS)
+            ->map(fn (string $label, int $rating): string => "{$rating} – {$label}")
+            ->all();
     }
 
     /**

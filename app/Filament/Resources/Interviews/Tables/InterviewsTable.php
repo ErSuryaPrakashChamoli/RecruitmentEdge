@@ -11,6 +11,8 @@ use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\InterviewExporter;
+use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
 use App\Models\RecruitmentRejectionReason;
@@ -29,20 +31,34 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class InterviewsTable
 {
     use GuardsDomainExceptions;
 
+    /**
+     * Value of the `rounds` filter that lists every round. Links that point at particular interviews
+     * (e.g. the Action Center) pass it, as the list otherwise shows each application's current round only.
+     */
+    public const string ALL_ROUNDS = 'all';
+
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
+                'interviewer',
+                'candidateApplication' => ['candidate', 'recruiter', 'requisition.designation', 'interviews'],
+            ]))
             ->columns([
                 TextColumn::make('candidateApplication.candidate.full_name')
                     ->label('Candidate')
@@ -57,7 +73,8 @@ class InterviewsTable
                     ->searchable(),
                 TextColumn::make('round_number')
                     ->label('Round')
-                    ->formatStateUsing(fn (int $state): string => InterviewRoundNumber::tryFrom($state)?->label() ?? (string) $state)
+                    ->formatStateUsing(fn (int $state): string => self::roundLabel($state))
+                    ->description(fn (Interview $record): ?string => self::nextBookedRoundNote($record))
                     ->sortable(),
                 TextColumn::make('interviewer.first_name')
                     ->label('Interviewer')
@@ -82,6 +99,14 @@ class InterviewsTable
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(InterviewStatus::cases())->mapWithKeys(fn (InterviewStatus $s) => [$s->value => $s->label()])),
+                SelectFilter::make('rounds')
+                    ->placeholder('Current round only')
+                    ->options([self::ALL_ROUNDS => 'All rounds, finished ones too'])
+                    ->query(fn (Builder $query, array $data): Builder => ($data['value'] ?? null) === self::ALL_ROUNDS
+                        ? $query
+                        : $query->whereIn($query->qualifyColumn('id'), self::currentRoundIds()))
+                    // A round that has just been finished leaves the list, but its open action must still find it.
+                    ->excludeWhenResolvingRecord(),
             ])
             ->recordActions([
                 self::confirmAction(),
@@ -90,6 +115,7 @@ class InterviewsTable
                 self::addFeedbackAction(),
                 self::completeAction(),
                 self::selectCandidateAction(),
+                self::scheduleNextRoundAction(),
                 self::noShowAction(),
                 self::cancelAction(),
                 EditAction::make(),
@@ -105,6 +131,109 @@ class InterviewsTable
             ->emptyStateHeading('No interviews scheduled')
             ->emptyStateDescription('Interviews scheduled against candidate applications will appear here.')
             ->emptyStateIcon('heroicon-o-video-camera');
+    }
+
+    /**
+     * One interview per application: the earliest round still to be held or closed, or the latest
+     * round once all are finished. Ranked within the viewer's own scope, so an interviewer who only
+     * sees their second-round interview keeps it while someone else's first round is still open.
+     */
+    private static function currentRoundIds(): QueryBuilder
+    {
+        $finished = array_map(fn (InterviewStatus $status): string => $status->value, InterviewStatus::terminal());
+        $isFinished = 'status in ('.implode(', ', array_fill(0, count($finished), '?')).')';
+
+        $ranked = InterviewResource::getEloquentQuery()
+            ->select('interviews.id')
+            ->selectRaw(
+                "row_number() over (partition by candidate_application_id order by case when {$isFinished} then 1 else 0 end, case when {$isFinished} then null else round_number end, round_number desc, id desc) as round_order",
+                [...$finished, ...$finished],
+            );
+
+        return DB::query()->fromSub($ranked, 'ranked_interviews')->where('round_order', 1)->select('id');
+    }
+
+    private static function roundLabel(int $roundNumber): string
+    {
+        return InterviewRoundNumber::tryFrom($roundNumber)?->label() ?? (string) $roundNumber;
+    }
+
+    /**
+     * Says when the following round is, since it has no row of its own until this one is finished.
+     */
+    private static function nextBookedRoundNote(Interview $record): ?string
+    {
+        $next = self::nextBookedRound($record);
+
+        return $next !== null && (bool) auth()->user()?->can('view', $record->candidateApplication)
+            ? 'Next: '.self::roundLabel($next->round_number).', '.$next->scheduled_at->format('d M Y, h:i A')
+            : null;
+    }
+
+    private static function nextBookedRound(Interview $record): ?Interview
+    {
+        return $record->candidateApplication->interviews
+            ->filter(fn (Interview $interview): bool => ! $interview->status->isTerminal() && $interview->round_number > $record->round_number)
+            ->sortBy('round_number')
+            ->first();
+    }
+
+    /**
+     * The round to book from this row: the one after the last round held or booked, or the same round
+     * again when it was cancelled or the candidate did not turn up. Null after the final round.
+     */
+    private static function roundToSchedule(Interview $record): ?InterviewRoundNumber
+    {
+        $lastRound = (int) $record->candidateApplication->interviews
+            ->reject(fn (Interview $interview): bool => $interview->status->didNotTakePlace())
+            ->max('round_number');
+
+        return InterviewRoundNumber::tryFrom(
+            $record->status->didNotTakePlace() && $record->round_number > $lastRound ? $record->round_number : $lastRound + 1,
+        );
+    }
+
+    /**
+     * Offered while the application is still being interviewed and no later round is booked yet.
+     */
+    public static function canScheduleNextRound(Interview $record): bool
+    {
+        $application = $record->candidateApplication;
+
+        return $application->status === ApplicationStatus::Active
+            && $application->current_stage->order() < CandidateStage::Selected->order()
+            && self::nextBookedRound($record) === null
+            && self::roundToSchedule($record) !== null
+            && (bool) auth()->user()?->can('create', Interview::class)
+            && (bool) auth()->user()?->can('view', $application);
+    }
+
+    public static function scheduleNextRoundAction(): Action
+    {
+        return Action::make('scheduleNextRound')
+            ->label(fn (Interview $record): string => self::roundToSchedule($record)?->value === $record->round_number ? 'Schedule Again' : 'Schedule Next Round')
+            ->color('primary')
+            ->icon('heroicon-o-calendar-days')
+            ->visible(fn (Interview $record): bool => self::canScheduleNextRound($record))
+            ->modalHeading(fn (Interview $record): string => 'Schedule an interview for '.$record->candidateApplication->candidate->full_name)
+            ->modalSubmitActionLabel('Schedule interview')
+            ->fillForm(fn (Interview $record): array => ['round_number' => self::roundToSchedule($record)?->value])
+            ->schema([Grid::make(2)->schema(InterviewForm::schedulingFields())])
+            ->action(fn (Interview $record, array $data) => self::performScheduleNextRound($record, $data));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public static function performScheduleNextRound(Interview $record, array $data): void
+    {
+        self::guarded('Interview could not be scheduled', fn () => app(InterviewService::class)->schedule(
+            $record->candidateApplication,
+            $data,
+            auth()->user()?->employee,
+        ));
+
+        Notification::make()->title('Interview scheduled')->success()->send();
     }
 
     public static function confirmAction(): Action
@@ -317,8 +446,6 @@ class InterviewsTable
      */
     public static function ratingFields(): array
     {
-        $ratingOptions = collect(range(1, InterviewFeedback::RATING_MAX))->mapWithKeys(fn (int $rating) => [$rating => (string) $rating])->all();
-
         return [
             Fieldset::make('Ratings (1–5)')
                 ->columns(2)
@@ -326,7 +453,7 @@ class InterviewsTable
                 ->schema(collect(InterviewFeedback::RATING_CRITERIA)
                     ->map(fn (string $label, string $key) => Select::make("ratings.{$key}")
                         ->label($label)
-                        ->options($ratingOptions))
+                        ->options(InterviewFeedback::ratingOptions()))
                     ->values()
                     ->all()),
             TextInput::make('score')

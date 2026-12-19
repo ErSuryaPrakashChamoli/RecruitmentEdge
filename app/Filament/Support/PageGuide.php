@@ -239,11 +239,12 @@ class PageGuide
 
             // Interviews
             InterviewResource::class => [
-                'purpose' => 'Schedule interviews, record what happened and select the right person.',
+                'purpose' => 'One row per candidate, showing the round to act on now. Schedule, record what happened and select the right person.',
                 'steps' => [
                     'Click "New interview" and choose the application, round, interviewer, date and mode.',
                     'Confirm it, or reschedule if someone cannot make it.',
                     'After the interview add the feedback, then complete it with the result.',
+                    'Point at the row and choose "Schedule Next Round" to book the following one. Finished rounds leave the list; the Rounds filter shows them again.',
                     'Use "Select Candidate" for the person you want to hire.',
                 ],
                 'next' => OfferResource::class,

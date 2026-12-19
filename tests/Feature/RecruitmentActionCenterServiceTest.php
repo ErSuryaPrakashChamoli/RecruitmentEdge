@@ -46,7 +46,8 @@ test('pendingWork surfaces completed interviews with no feedback', function (): 
 
     $item = $this->service->pendingWork()->firstWhere('key', 'interview_feedback_pending');
 
-    expect($item['count'])->toBe(1);
+    expect($item['count'])->toBe(1)
+        ->and(urldecode($item['url']))->toContain('filters[rounds][value]=all');
 });
 
 test('pendingWork surfaces selected candidates with no offer yet', function (): void {
@@ -84,7 +85,8 @@ test('pendingWork surfaces upcoming scheduled or rescheduled interviews that are
     $item = $this->service->pendingWork()->firstWhere('key', 'unconfirmed_interviews');
 
     expect($item['count'])->toBe(2)
-        ->and($item['priority'])->toBe('critical');
+        ->and($item['priority'])->toBe('critical')
+        ->and(urldecode($item['url']))->toContain('filters[rounds][value]=all');
 });
 
 test('pendingWork surfaces released offers expiring within offer_expiry_alert_days', function (): void {
