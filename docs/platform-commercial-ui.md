@@ -122,7 +122,7 @@ It shows no forecasts and no converted totals.
 
 | Outcome | What the operator sees |
 |---|---|
-| Success | Redirect to the tenant detail |
+| Success | Redirect to the Tenants list, with "Tenant created" |
 | Refusal (taken slug with other details, reserved slug, plan not offered) | **"Not done"** with the service's reason; the form keeps its input |
 | Unexpected failure | "Provisioning did not finish… can be retried", with no exception detail. The service records the error on the tenant and raises a critical platform event |
 | Slug of an already provisioned tenant | **"Nothing new was created"**, and the tenant is unchanged (§21, finding F1) |

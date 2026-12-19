@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\RecruiterIncentiveCalculations\Actions;
 
 use App\Enums\IncentiveCalculationStatus;
+use App\Filament\Support\RupeeInput;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Services\IncentiveApprovalService;
 use Closure;
@@ -129,8 +130,7 @@ class IncentiveLifecycleActions
             ->modalHeading('Record payment: incentive')
             ->modalSubmitActionLabel('Record Payment')
             ->schema(fn (RecruiterIncentiveCalculation $record): array => [
-                TextInput::make('amount')
-                    ->numeric()
+                RupeeInput::make('amount')
                     ->minValue(0.01)
                     ->default($record->effectiveAmount())
                     ->required(),

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\URL;
 use Tests\Feature\Api\HumiqWorld;
 
 /*
- * Contract fixtures for the cross-repo check (HumIQ hand-over contract 1.2), in tests/Fixtures/humiq:
+ * Contract fixtures for the cross-repo check (HumIQ hand-over contract 1.3), in tests/Fixtures/humiq:
  *
  * - candidate.handed_over.json is what RMS's own code sends for the fixture hand-over, with HumIQ's lists
  *   read and a grade chosen from them — the request
@@ -40,7 +40,7 @@ test('RMS sends candidate.handed_over exactly as the committed contract fixture'
     $headers = collect(['Content-Type', 'Idempotency-Key', 'X-Correlation-Id', 'X-HumIQ-Timestamp', 'X-HumIQ-Signature'])
         ->mapWithKeys(fn (string $name): array => [$name => $request->header($name)[0] ?? null])->all();
     $fixture = [
-        'contract' => 'rms-handover 1.2',
+        'contract' => 'rms-handover 1.3',
         'generated_by' => 'tests/Feature/Api/HumiqContractFixturesTest.php (RecruitmentEdge); regenerate with HUMIQ_WRITE_FIXTURES=1',
         'signing_secret' => IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET,
         'request' => ['method' => $request->method(), 'url' => $request->url(), 'headers' => $headers, 'body' => $request->body()],

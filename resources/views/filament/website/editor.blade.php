@@ -425,15 +425,13 @@
 
                     @elseif ($area === 'sign_in')
                         @php($s = $draft->signIn())
-                        <div class="mx-auto max-w-sm rounded-xl p-4 ring-1 ring-gray-950/10 dark:ring-white/10">
-                            <p class="text-center text-sm font-semibold text-gray-950 dark:text-white">Sign in</p>
-                            @if (($s['notice_enabled'] ?? false) && filled($s['notice_text'] ?? null))
-                                <p @class(['mt-2 rounded-lg px-3 py-2 text-xs', 'bg-warning-50 text-warning-800' => ($s['notice_tone'] ?? 'info') === 'warning', 'bg-primary-50 text-primary-800' => ($s['notice_tone'] ?? 'info') !== 'warning'])>{{ $s['notice_text'] }}</p>
-                            @endif
-                            <div class="mt-3 space-y-2"><div class="h-8 rounded-md bg-gray-100 dark:bg-white/5"></div><div class="h-8 rounded-md bg-gray-100 dark:bg-white/5"></div><div class="h-8 rounded-md bg-primary-600"></div></div>
-                            @if (filled($s['help_url'] ?? null))<p class="mt-2 text-center text-xs underline">{{ $s['help_label'] ?: 'Need help signing in?' }}</p>@endif
-                        </div>
-                        <p class="mt-3 text-sm text-gray-600 dark:text-gray-400">Shown on the staff sign-in pages (organisations and the platform) once published.</p>
+                        @include('filament.components.sign-in-preview', [
+                            'stage' => $this->website()->signInStage($draft),
+                            'client' => null,
+                            'notice' => ($s['notice_enabled'] ?? false) ? ($s['notice_text'] ?? null) : null,
+                            'help' => filled($s['help_url'] ?? null) ? ($s['help_label'] ?: 'Need help signing in?') : null,
+                        ])
+                        <p class="mt-3 text-sm text-gray-600 dark:text-gray-400">The left side, the notice and the help link, for every organisation and the platform, once published. A client's own name, logo and banner belong to the client and show at once: Platform → Tenants → the client → Sign-in page, or the client's own administrators.</p>
 
                     @elseif ($area === 'team')
                         <p class="mb-3 text-sm text-gray-600 dark:text-gray-400">Members sign in at <a href="{{ url('/studio') }}" class="underline" target="_blank">{{ url('/studio') }}</a>{{ config('identity.mfa.enforce') ? ' with an authenticator app' : '' }}. They see only the website, never an organisation's data.</p>

@@ -701,6 +701,38 @@ final class WebsiteService
     }
 
     /**
+     * The left side of the staff sign-in page (the live site's, or $content's for the editor's preview), with its
+     * pictures as addresses. The page must open whatever happens here, so a failure shows the built-in look.
+     *
+     * @return array{name: string, logo: ?string, eyebrow: string, headline: string, highlight: string, text: string, banner: ?string}
+     */
+    public function signInStage(?SiteContent $content = null): array
+    {
+        try {
+            $signIn = ($content ?? $this->published())->signIn();
+            $media = app(WebsiteMediaLibrary::class);
+            $logo = $media->url($signIn['brand_logo'] ?? null);
+            $banner = $media->url($signIn['banner'] ?? null);
+        } catch (Throwable $e) {
+            report($e);
+            [$signIn, $logo, $banner] = [SiteDefaults::content()['sign_in'], null, null];
+        }
+
+        $text = fn (string $key): string => trim((string) ($signIn[$key] ?? ''));
+
+        return [
+            // A logo that already shows the name may stand alone; without one there is always a name.
+            'name' => $text('brand_name') !== '' || $logo !== null ? $text('brand_name') : SiteDefaults::content()['sign_in']['brand_name'],
+            'logo' => $logo,
+            'eyebrow' => $text('eyebrow'),
+            'headline' => $text('headline'),
+            'highlight' => $text('highlight'),
+            'text' => $text('text'),
+            'banner' => $banner,
+        ];
+    }
+
+    /**
      * @param  callable(array<string, mixed>): array<string, mixed>  $change
      */
     private function mutateDraft(User $actor, callable $change, string $area, ?string $detail, string $action = 'website_draft_changed'): void

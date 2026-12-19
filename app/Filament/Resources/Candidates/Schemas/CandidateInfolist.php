@@ -7,16 +7,19 @@ use App\Enums\IntegrationOutboxStatus;
 use App\Enums\SalaryBasis;
 use App\Filament\Actions\OpenFileAction;
 use App\Models\Candidate;
+use App\Models\CandidateInformationSheet;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Services\ExperienceDuration;
+use App\Services\IndianRupees;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Metrics\MetricPeriod;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Number;
 use WeakMap;
 
 /**
@@ -78,6 +81,13 @@ class CandidateInfolist
                         ->suffixAction(OpenFileAction::make('resume_path', 'Open resume'))
                         ->placeholder('Not uploaded'),
                 ]),
+            Section::make('Information form')
+                ->description(fn (Candidate $record): string => 'Filled in by the candidate on '.self::informationSheet($record)?->submitted_at->setTimezone(MetricPeriod::timezone())->format('j M Y, g:i a').'.')
+                ->schema(fn (Candidate $record): array => [
+                    View::make('filament.components.information-sheet')->viewData(['sheet' => self::informationSheet($record)]),
+                ])
+                ->collapsible()
+                ->visible(fn (Candidate $record): bool => self::informationSheet($record) !== null),
             Section::make('Notes')
                 ->schema([
                     TextEntry::make('remarks')
@@ -136,6 +146,14 @@ class CandidateInfolist
     }
 
     /**
+     * The form the candidate filled in last.
+     */
+    private static function informationSheet(Candidate $record): ?CandidateInformationSheet
+    {
+        return $record->loadMissing('informationSheets')->informationSheets->first();
+    }
+
+    /**
      * The candidate's latest hand-over to HumIQ (contract 1.1), read once per record.
      */
     private static function humiqHandover(Candidate $record): ?HumiqHandover
@@ -176,7 +194,7 @@ class CandidateInfolist
      */
     public static function salary(mixed $amount, ?SalaryBasis $basis): string
     {
-        $money = (string) Number::currency((float) $amount, 'INR', 'en_IN');
+        $money = IndianRupees::format((float) $amount);
 
         return $basis === null ? $money : "{$money} / month · {$basis->shortLabel()}";
     }

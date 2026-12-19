@@ -1,7 +1,7 @@
 <?php
 
 use App\Filament\Platform\Pages\CreateTenant;
-use App\Filament\Platform\Pages\TenantDetail;
+use App\Filament\Platform\Pages\Tenants;
 use App\Mail\TenantInvitationMail;
 use App\Models\AuditLog;
 use App\Models\Tenant;
@@ -43,7 +43,7 @@ function createTenantForm(array $overrides = []): array
     ];
 }
 
-test('an administrator creates a tenant through the provisioning service: plan, trial, owner invited, attributed, then the tenant detail', function (): void {
+test('an administrator creates a tenant through the provisioning service: plan, trial, owner invited, attributed, then back to the tenant list', function (): void {
     $this->actingAs($this->world->administrator);
 
     Livewire::test(CreateTenant::class)
@@ -51,7 +51,7 @@ test('an administrator creates a tenant through the provisioning service: plan, 
         ->call('create')
         ->assertHasNoFormErrors()
         ->assertNotified('Tenant created — the owner has been invited')
-        ->assertRedirect(TenantDetail::getUrl(['tenant' => Tenant::query()->where('slug', 'nova-hiring')->value('id')]));
+        ->assertRedirect(Tenants::getUrl());
 
     $tenant = Tenant::query()->where('slug', 'nova-hiring')->sole();
     $defaults = new ProvisioningRequest(slug: 'any-slug', name: 'Any', ownerEmail: 'any@any.test', planCode: 'growth');

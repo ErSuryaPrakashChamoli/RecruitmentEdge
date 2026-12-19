@@ -6,7 +6,9 @@ use App\Enums\AppTheme;
 use App\Filament\Auth\StaffAppAuthentication;
 use App\Filament\Pages\Auth\StaffLogin;
 use App\Filament\Pages\Auth\StaffRequestPasswordReset;
+use App\Filament\Pages\Auth\StaffResetPassword;
 use App\Filament\Platform\Pages\Dashboard;
+use App\Filament\Support\MenuModule;
 use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsurePlatformMfa;
@@ -21,6 +23,9 @@ use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
+use Filament\View\PanelsIconAlias;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -49,10 +54,11 @@ class PlatformPanelProvider extends PanelProvider
             ->favicon(asset('favicon.svg'))
             ->font('Instrument Sans')
             ->defaultThemeMode(ThemeMode::Light)
-            ->sidebarWidth('16.5rem')
+            ->sidebarCollapsibleOnDesktop()
+            ->sidebarWidth('16rem')
             ->maxContentWidth(Width::Full)
             ->login(StaffLogin::class)
-            ->passwordReset(StaffRequestPasswordReset::class)
+            ->passwordReset(StaffRequestPasswordReset::class, StaffResetPassword::class)
             ->multiFactorAuthentication([StaffAppAuthentication::make()->recoverable()->regenerableRecoveryCodes()], isRequired: true)
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsurePlatformMfa::class)
             ->colors([
@@ -64,7 +70,22 @@ class PlatformPanelProvider extends PanelProvider
                 'danger' => Color::Rose,
                 'info' => Color::Blue,
             ])
-            ->navigationGroups(['Tenants', 'Commercial', 'Support', 'Compliance', 'Operations', 'Website', 'Settings'])
+            // The same menu as the organisations' panel: the work with customers in modules, one open at a time.
+            ->navigationGroups([
+                MenuModule::make('Tenants', 'menu-tenants', 'blue', 'Customers'),
+                MenuModule::make('Commercial', 'menu-commercial', 'gold', 'Customers'),
+                MenuModule::make('Support', 'menu-services', 'teal', 'Customers'),
+                MenuModule::pages('Platform', 'slate'),
+            ])
+            ->renderHook(
+                PanelsRenderHook::SIDEBAR_NAV_START,
+                fn (): string => view('filament.components.sidebar-one-open-module')->render(),
+            )
+            ->icons([
+                PanelsIconAlias::SIDEBAR_COLLAPSE_BUTTON => Heroicon::OutlinedBars3BottomLeft,
+                PanelsIconAlias::SIDEBAR_EXPAND_BUTTON => Heroicon::OutlinedBars3,
+                PanelsIconAlias::PAGES_DASHBOARD_NAVIGATION_ITEM => 'menu-home',
+            ])
             ->discoverPages(in: app_path('Filament/Platform/Pages'), for: 'App\Filament\Platform\Pages')
             ->pages([Dashboard::class])
             ->discoverWidgets(in: app_path('Filament/Platform/Widgets'), for: 'App\Filament\Platform\Widgets')

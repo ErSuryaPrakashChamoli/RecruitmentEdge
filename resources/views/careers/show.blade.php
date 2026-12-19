@@ -15,7 +15,7 @@
                 <div><dt class="text-ink-muted">Qualification</dt><dd class="font-medium">{{ $requisition->qualification }}</dd></div>
             @endif
             @if ($posting->show_salary && $requisition->salary_max)
-                <div><dt class="text-ink-muted">Salary (annual)</dt><dd class="font-medium">{{ number_format((float) $requisition->salary_min) }} – {{ number_format((float) $requisition->salary_max) }}</dd></div>
+                <div><dt class="text-ink-muted">Salary (annual)</dt><dd class="font-medium">{{ \App\Services\IndianRupees::format((float) $requisition->salary_min, 0) }} – {{ \App\Services\IndianRupees::format((float) $requisition->salary_max, 0) }}</dd></div>
             @endif
             @if ($posting->closes_at)
                 <div><dt class="text-ink-muted">Apply by</dt><dd class="font-medium">{{ $posting->closes_at->format('d M Y') }}</dd></div>

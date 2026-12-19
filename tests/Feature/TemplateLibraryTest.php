@@ -146,7 +146,7 @@ test('an added offer letter is filled in from the offer', function (): void {
 
     expect($letter->is_active)->toBeTrue()
         ->and($letter->is_default)->toBeFalse()
-        ->and(strip_tags(app(OfferLetterRenderer::class)->renderBody($offer)))->toContain('Dear Asha Verma,', '₹1,200,000.00 per annum')->not->toContain('{');
+        ->and(strip_tags(app(OfferLetterRenderer::class)->renderBody($offer)))->toContain('Dear Asha Verma,', '₹12,00,000.00 per annum')->not->toContain('{');
 });
 
 test('"Add all" adds every template of a kind once', function (TemplateLibraryCategory $category): void {

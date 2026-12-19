@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Actions;
 
+use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\Offers\Schemas\HumiqPlacementFields;
 use App\Models\CandidateJoining;
 use App\Models\Offer;
@@ -39,10 +40,10 @@ class HandOverToHumiqAction
                 // The approver chooses from what HumIQ has now.
                 app(HumiqCatalogues::class)->refreshIfOld();
 
-                return $record->offer?->only(array_keys(Offer::HUMIQ)) ?? [];
+                return [...($record->offer?->only(array_keys(Offer::HUMIQ)) ?? []), 'humiq_position' => (array) $record->humiq_position];
             })
             ->schema([
-                Section::make('Salary in HumIQ')
+                Section::make('Employment and salary in HumIQ')
                     ->columns(['default' => 1, 'md' => 2])
                     ->visible(fn (CandidateJoining $record): bool => $record->offer_id !== null && HumiqPlacementFields::available())
                     ->description('Chosen from HumIQ\'s own lists, so HumIQ works out the salary from exactly what you approve here.')
@@ -95,9 +96,10 @@ class HandOverToHumiqAction
         $problems = app(HumiqHandovers::class)->problems($joining->fresh() ?? $joining);
 
         if ($problems === []) {
-            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate, the accepted offer, the joining date and the documents, and creates an upcoming joiner for HR. Your approval is recorded in RMS.').self::pay($joining));
+            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').self::pay($joining));
         }
 
-        return new HtmlString(e('Not ready yet:').'<ul class="mt-2 list-disc ps-5 text-start">'.collect($problems)->map(fn (string $problem): string => '<li>'.e($problem).'</li>')->implode('').'</ul>');
+        return new HtmlString(e('Not ready yet:').'<ul class="mt-2 list-disc ps-5 text-start">'.collect($problems)->map(fn (string $problem): string => '<li>'.e($problem).'</li>')->implode('').'</ul>'
+            .'<p class="mt-3"><a class="underline" href="'.e(CandidateJoiningResource::getUrl('onboarding', ['record' => $joining])).'">Open the onboarding details</a></p>');
     }
 }

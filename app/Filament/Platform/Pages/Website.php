@@ -7,7 +7,6 @@ use App\Filament\Platform\Concerns\InteractsWithPlatform;
 use App\Filament\Website\Concerns\EditsWebsite;
 use BackedEnum;
 use Filament\Pages\Page;
-use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
 /**
@@ -21,9 +20,9 @@ class Website extends Page
     use EditsWebsite;
     use InteractsWithPlatform;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAlt;
+    protected static string|BackedEnum|null $navigationIcon = 'menu-website';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Website';
+    protected static string|UnitEnum|null $navigationGroup = 'Platform';
 
     protected static ?string $navigationLabel = 'Public website';
 
@@ -31,7 +30,7 @@ class Website extends Page
 
     protected static ?string $slug = 'website';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 40;
 
     protected string $view = 'filament.website.editor';
 

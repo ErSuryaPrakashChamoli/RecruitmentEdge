@@ -80,6 +80,8 @@ class PlatformDirectory
         'agreement_proposed', 'agreement_approved', 'agreement_rejected', 'agreement_withdrawn', 'agreement_activated', 'agreement_superseded', 'agreement_expired', 'subscription_agreement_applied',
         // Programme PB-015: support cases about a tenant (in its stream, so its administrators see them).
         'support_case_opened', 'support_case_updated', 'support_case_verified', 'support_case_closed',
+        // The tenant's name, logo and banner on the sign-in page (its own administrators or the platform).
+        'sign_in_branding_changed',
     ];
 
     /**
@@ -819,6 +821,7 @@ class PlatformDirectory
                 'Departments' => DB::table('departments')->where('tenant_id', $id)->count(),
                 'Designations' => DB::table('designations')->where('tenant_id', $id)->count(),
                 'Locations' => DB::table('locations')->where('tenant_id', $id)->count(),
+                'Shifts' => DB::table('shifts')->where('tenant_id', $id)->count(),
                 'Employees' => DB::table('employees')->where('tenant_id', $id)->whereNull('deleted_at')->count(),
             ],
             'Recruitment' => [

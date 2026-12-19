@@ -11,6 +11,7 @@ use App\Models\Designation;
 use App\Models\HumiqCatalogue;
 use App\Models\IntegrationConnection;
 use App\Models\Location;
+use App\Models\Shift;
 use App\Services\Integrations\Connections\HumiqConnection;
 use App\Services\Tenancy\TenantContext;
 use DomainException;
@@ -186,6 +187,7 @@ class HumiqCatalogues
             'location' => $names(Location::query()),
             'department' => $names(Department::query()),
             'designation' => $names(Designation::query()),
+            'shift' => $names(Shift::query()),
             'employment_type' => collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $type): array => [$type->value => $type->label()])->all(),
             default => [],
         };
@@ -200,6 +202,7 @@ class HumiqCatalogues
             'location' => Location::query()->withTrashed()->whereKey($value)->value('name'),
             'department' => Department::query()->withTrashed()->whereKey($value)->value('name'),
             'designation' => Designation::query()->withTrashed()->whereKey($value)->value('name'),
+            'shift' => Shift::query()->withTrashed()->whereKey($value)->value('name'),
             'employment_type' => EmploymentType::tryFrom($value)?->label(),
             default => null,
         };
@@ -214,9 +217,16 @@ class HumiqCatalogues
     {
         $lists = $this->lists();
 
-        return $lists === null ? [] : collect(array_keys(HumiqLists::MATCHED))
+        if ($lists === null) {
+            return [];
+        }
+
+        $shiftCodes = Shift::query()->pluck('code', 'id')->all();
+
+        return collect(array_keys(HumiqLists::MATCHED))
             ->filter(fn (string $list): bool => $lists->entries($list) !== [])
-            ->mapWithKeys(fn (string $list): array => [$list => array_filter($this->rmsValues($list), fn (string $name, int|string $value): bool => $lists->match($list, (string) $value, $name) === null, ARRAY_FILTER_USE_BOTH)])
+            ->mapWithKeys(fn (string $list): array => [$list => array_filter($this->rmsValues($list),
+                fn (string $name, int|string $value): bool => $lists->match($list, (string) $value, $name, code: $list === 'shift' ? $shiftCodes[$value] ?? null : null) === null, ARRAY_FILTER_USE_BOTH)])
             ->filter()->all();
     }
 

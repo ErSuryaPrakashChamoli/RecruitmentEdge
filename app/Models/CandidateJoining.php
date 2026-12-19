@@ -27,6 +27,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'documents_status',
     'dropout_reason_id',
     'remarks',
+    'shift_id',
+    'reporting_manager_id',
+    'humiq_position',
     'created_by',
 ])]
 class CandidateJoining extends Model
@@ -60,6 +63,7 @@ class CandidateJoining extends Model
             'expected_doj' => 'date',
             'actual_doj' => 'date',
             'confirmed_at' => 'datetime',
+            'humiq_position' => 'array',
         ];
     }
 
@@ -106,6 +110,38 @@ class CandidateJoining extends Model
     public function candidateApplication(): BelongsTo
     {
         return $this->belongsTo(CandidateApplication::class);
+    }
+
+    /**
+     * The shift chosen for this hire; null: the requisition's (workingShift()).
+     *
+     * @return BelongsTo<Shift, $this>
+     */
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class)->withTrashed();
+    }
+
+    /**
+     * The manager chosen for this hire; null: the requisition's (managerOnJoining()).
+     *
+     * @return BelongsTo<Employee, $this>
+     */
+    public function reportingManager(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'reporting_manager_id');
+    }
+
+    public function workingShift(): ?Shift
+    {
+        return $this->shift ?? $this->candidateApplication?->requisition?->workShift;
+    }
+
+    public function managerOnJoining(): ?Employee
+    {
+        $requisition = $this->candidateApplication?->requisition;
+
+        return $this->reportingManager ?? $requisition?->reportingManager ?? $requisition?->hiringManager;
     }
 
     /**

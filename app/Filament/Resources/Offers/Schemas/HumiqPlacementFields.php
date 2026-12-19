@@ -7,6 +7,7 @@ use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Models\Offer;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
+use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqLists;
 use App\Services\Integrations\Humiq\HumiqPlacement;
 use Filament\Forms\Components\Select;
@@ -42,9 +43,12 @@ class HumiqPlacementFields
                 ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ! isset(self::placement($get, $record)->codes['company'])),
             ...($matching ? self::matches() : []),
             self::select('humiq_grade_code', 'grade')
-                ->placeholder('Not set'),
+                ->placeholder('Not set')
+                ->required(fn (Get $get, ?Model $record): bool => self::needed('grade', $get, $record)),
             self::select('humiq_level_code', 'level')
-                ->placeholder('Not set'),
+                ->placeholder('Not set')
+                ->required(fn (Get $get, ?Model $record): bool => self::needed('level', $get, $record)),
+            ...($matching ? array_map(fn (string $list, Select $select): Select => $select->required(fn (Get $get, ?Model $record): bool => self::needed($list, $get, $record)), array_keys(HumiqLists::ON_JOINING), self::onJoining()) : []),
             self::select('humiq_structure_code', HumiqLists::STRUCTURE)
                 ->options(fn (Get $get, ?Model $record): array => self::placement($get, $record)->structures ?? [])
                 ->helperText(fn (Get $get, ?Model $record): string => ($placement = self::placement($get, $record))?->structureProblem()
@@ -59,6 +63,43 @@ class HumiqPlacementFields
                 ->state(fn (Get $get, ?Model $record): array => self::placement($get, $record)?->summary() ?? [])
                 ->placeholder('Choose the application first.'),
         ];
+    }
+
+    /**
+     * The same choices on the onboarding details page, where a half-filled record may be saved: nothing is compulsory, and
+     * the salary structure is left to the hand-over.
+     *
+     * @return array<int, Select>
+     */
+    public static function employment(): array
+    {
+        return [
+            self::select('humiq_company_code', 'company')
+                ->visible(fn (): bool => count(self::lists()?->entries('company') ?? []) > 1),
+            self::select('humiq_grade_code', 'grade'),
+            self::select('humiq_level_code', 'level'),
+            ...self::onJoining(),
+            ...array_map(fn (Select $match): Select => $match->required(false), self::matches()),
+        ];
+    }
+
+    /**
+     * Whether a hand-over waits for this detail (HumiqPlacement::missing()), so the window asks for it before it is approved.
+     */
+    private static function needed(string $list, Get $get, ?Model $record): bool
+    {
+        return $record instanceof CandidateJoining && in_array($list, app(HumiqHandovers::class)->required(), true)
+            && (self::lists()?->entries($list, self::placement($get, $record)->codes['company'] ?? null) ?? []) !== [];
+    }
+
+    /**
+     * What HumIQ keeps of an employee and RMS has no field for: category, team, cost centre …
+     *
+     * @return array<int, Select>
+     */
+    private static function onJoining(): array
+    {
+        return array_map(fn (string $list): Select => self::select("humiq_position.{$list}", $list), array_keys(HumiqLists::ON_JOINING));
     }
 
     /**
@@ -99,7 +140,7 @@ class HumiqPlacementFields
             }
         }
 
-        foreach (['grade' => 'humiq_grade_code', 'level' => 'humiq_level_code'] as $list => $field) {
+        foreach (['grade' => 'humiq_grade_code', 'level' => 'humiq_level_code', ...array_map(fn (string $list): string => "humiq_position.{$list}", array_combine(array_keys(HumiqLists::ON_JOINING), array_keys(HumiqLists::ON_JOINING)))] as $list => $field) {
             if (isset($placement->gone[$list])) {
                 $set($field, null);
             }
@@ -159,7 +200,13 @@ class HumiqPlacementFields
 
         $draft = (clone $offer)->fill(collect(Offer::HUMIQ)->map(fn (string $list, string $column): ?string => filled($get($column)) ? (string) $get($column) : null)->all());
 
-        return HumiqPlacement::of($draft, $lists, $joining?->expected_doj?->toDateString());
+        // The joining as it stands on the form: its shift (onboarding details page only) and HumIQ's own values.
+        $draftJoining = $joining !== null ? (clone $joining)->unsetRelation('shift')->fill([
+            'humiq_position' => array_filter((array) $get('humiq_position'), filled(...)),
+            ...(filled($get('shift_id')) ? ['shift_id' => $get('shift_id')] : []),
+        ]) : null;
+
+        return HumiqPlacement::of($draft, $lists, $joining?->expected_doj?->toDateString(), $draftJoining);
     }
 
     private static function offerOnForm(Get $get, ?Offer $record): ?Offer

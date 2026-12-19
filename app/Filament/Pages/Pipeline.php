@@ -66,7 +66,7 @@ class Pipeline extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedViewColumns;
 
-    protected static string|UnitEnum|null $navigationGroup = '2 · Candidates & Screening';
+    protected static string|UnitEnum|null $navigationGroup = 'Candidates & Screening';
 
     protected static ?string $navigationLabel = 'Pipeline Board';
 

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Offers\Schemas;
 
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\Candidates\Schemas\CandidateInfolist;
+use App\Filament\Support\RupeeInput;
 use App\Models\CandidateApplication;
 use App\Models\Offer;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
@@ -26,11 +27,9 @@ class OfferCompensationFields
     public static function make(): array
     {
         return [
-            TextInput::make('offered_ctc')
+            RupeeInput::make('offered_ctc')
                 ->label('CTC per year')
-                ->prefix('₹')
-                ->placeholder('e.g. 600000')
-                ->numeric()
+                ->placeholder('e.g. 6,00,000')
                 ->minValue(1)
                 ->maxValue(OfferCompensation::MAXIMUM)
                 ->required()
@@ -42,11 +41,9 @@ class OfferCompensationFields
                 ->hint(fn (Get $get, ?Model $record): ?string => self::budgetWarning(self::application($get, $record), $get('offered_ctc')))
                 ->hintColor('warning')
                 ->belowContent(fn (Get $get, ?Model $record): ?string => self::comparison(self::application($get, $record))),
-            TextInput::make('monthly_ctc')
+            RupeeInput::make('monthly_ctc')
                 ->label('CTC per month')
-                ->prefix('₹')
-                ->placeholder('e.g. 50000')
-                ->numeric()
+                ->placeholder('e.g. 50,000')
                 ->minValue(0)
                 ->dehydrated(false)
                 ->live(onBlur: true)
@@ -56,27 +53,21 @@ class OfferCompensationFields
                     self::showFixedPay($get, $set);
                 })
                 ->helperText('Type either one. The other is worked out.'),
-            TextInput::make('variable_salary')
+            RupeeInput::make('variable_salary')
                 ->label('Variable pay per year')
-                ->prefix('₹')
-                ->numeric()
                 ->minValue(0)
                 ->lte('offered_ctc')
                 ->validationMessages(['lte' => OfferCompensation::VARIABLE_ABOVE_CTC])
                 ->live(onBlur: true)
                 ->afterStateUpdated(fn (Get $get, Set $set) => self::showFixedPay($get, $set))
                 ->helperText('The part of the CTC paid on performance. Leave empty if there is none.'),
-            TextInput::make('fixed_salary')
+            RupeeInput::make('fixed_salary')
                 ->label('Fixed pay per year')
-                ->prefix('₹')
-                ->numeric()
                 ->disabled()
                 ->dehydrated(false)
                 ->helperText('Worked out: the CTC less the variable pay.'),
-            TextInput::make('joining_bonus')
+            RupeeInput::make('joining_bonus')
                 ->label('Joining bonus')
-                ->prefix('₹')
-                ->numeric()
                 ->minValue(0)
                 ->maxValue(OfferCompensation::MAXIMUM)
                 ->helperText('Paid once, outside the CTC.'),

@@ -205,6 +205,26 @@ class Candidate extends Model
     }
 
     /**
+     * The information sheets they filled in, latest first.
+     *
+     * @return HasMany<CandidateInformationSheet, $this>
+     */
+    public function informationSheets(): HasMany
+    {
+        return $this->hasMany(CandidateInformationSheet::class)->whereNotNull('submitted_at')->latest('submitted_at')->latest('id');
+    }
+
+    /**
+     * What the HR system needs to onboard them (preboarding).
+     *
+     * @return HasOne<CandidateOnboardingDetail, $this>
+     */
+    public function onboardingDetail(): HasOne
+    {
+        return $this->hasOne(CandidateOnboardingDetail::class);
+    }
+
+    /**
      * The candidate's portal login, when invited (Phase 4).
      *
      * @return HasOne<CandidatePortalAccount, $this>

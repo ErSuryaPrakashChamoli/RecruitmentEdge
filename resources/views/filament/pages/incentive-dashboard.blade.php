@@ -53,20 +53,20 @@
                                 </div>
                                 <div>
                                     <p class="text-[11px] uppercase tracking-wide text-gray-400 dark:text-gray-500">Base Incentive</p>
-                                    <p class="text-sm font-medium text-gray-900 dark:text-gray-100">₹{{ number_format((float) $calculation->amount, 2) }}</p>
+                                    <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ \App\Services\IndianRupees::format((float) $calculation->amount) }}</p>
                                 </div>
                                 <div>
                                     <p class="text-[11px] uppercase tracking-wide text-gray-400 dark:text-gray-500">Final Incentive</p>
-                                    <p class="text-sm font-semibold text-emerald-600 dark:text-emerald-400">₹{{ number_format($row['final'], 2) }}</p>
+                                    <p class="text-sm font-semibold text-emerald-600 dark:text-emerald-400">{{ \App\Services\IndianRupees::format($row['final']) }}</p>
                                 </div>
                             </div>
 
                             @if ($progress)
                                 <div class="mt-4">
                                     <div class="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
-                                        <span>Slab: {{ $progress['currentLabel'] }} &middot; ₹{{ number_format((float) $progress['current']->amount, 2) }}</span>
+                                        <span>Slab: {{ $progress['currentLabel'] }} &middot; {{ \App\Services\IndianRupees::format((float) $progress['current']->amount) }}</span>
                                         @if ($progress['next'])
-                                            <span>Next band at {{ $progress['nextLabel'] }} &middot; ₹{{ number_format($progress['nextAmount'], 2) }}</span>
+                                            <span>Next band at {{ $progress['nextLabel'] }} &middot; {{ \App\Services\IndianRupees::format($progress['nextAmount']) }}</span>
                                         @endif
                                     </div>
                                     @if ($progress['topBandReached'])
@@ -78,9 +78,9 @@
                                             <span class="block h-full rounded-full bg-primary-500" style="width: {{ $progress['progressPct'] }}%"></span>
                                         </span>
                                         <p class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
-                                            {{ $progress['remainingLabel'] }} more to reach the next band (₹{{ number_format($progress['nextAmount'], 2) }})
+                                            {{ $progress['remainingLabel'] }} more to reach the next band ({{ \App\Services\IndianRupees::format($progress['nextAmount']) }})
                                             @if ($progress['potentialAdditional'] !== null)
-                                                — potential additional ₹{{ number_format($progress['potentialAdditional'], 2) }}
+                                                — potential additional {{ \App\Services\IndianRupees::format($progress['potentialAdditional']) }}
                                             @endif
                                         </p>
                                     @endif
@@ -90,9 +90,9 @@
                             <details class="mt-3 group">
                                 <summary class="cursor-pointer text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">Breakdown</summary>
                                 <div class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-gray-50 p-3 text-xs dark:bg-white/5 sm:grid-cols-3">
-                                    <div><span class="text-gray-400 dark:text-gray-500">Calculated:</span> ₹{{ number_format((float) $calculation->amount, 2) }}</div>
-                                    <div><span class="text-gray-400 dark:text-gray-500">Adjustments:</span> ₹{{ number_format($row['adjustmentsTotal'], 2) }}</div>
-                                    <div><span class="text-gray-400 dark:text-gray-500">Final:</span> ₹{{ number_format($row['final'], 2) }}</div>
+                                    <div><span class="text-gray-400 dark:text-gray-500">Calculated:</span> {{ \App\Services\IndianRupees::format((float) $calculation->amount) }}</div>
+                                    <div><span class="text-gray-400 dark:text-gray-500">Adjustments:</span> {{ \App\Services\IndianRupees::format($row['adjustmentsTotal']) }}</div>
+                                    <div><span class="text-gray-400 dark:text-gray-500">Final:</span> {{ \App\Services\IndianRupees::format($row['final']) }}</div>
                                     <div><span class="text-gray-400 dark:text-gray-500">Retention due:</span> {{ $calculation->retention_due_at?->format('d M Y') ?? '—' }}</div>
                                     <div class="col-span-2 sm:col-span-1">
                                         <a href="{{ $this->calculationUrl($calculation) }}" class="text-primary-600 hover:underline dark:text-primary-400">View full statement →</a>
@@ -143,7 +143,7 @@
                                             </div>
                                         </td>
                                         <td class="py-2 pr-4 tabular-nums text-gray-600 dark:text-gray-400">{{ $row['achievement'] !== null ? number_format($row['achievement'], 1).'%' : '—' }}</td>
-                                        <td class="py-2 pr-4 tabular-nums font-medium text-gray-900 dark:text-gray-100">₹{{ number_format($row['amount'], 2) }}</td>
+                                        <td class="py-2 pr-4 tabular-nums font-medium text-gray-900 dark:text-gray-100">{{ \App\Services\IndianRupees::format($row['amount']) }}</td>
                                         <td class="py-2 pr-4 text-gray-600 dark:text-gray-400">{{ $row['status'] }}</td>
                                         <td class="py-2 pr-4 text-xs">
                                             @forelse ($row['calculations'] as $teamCalculation)

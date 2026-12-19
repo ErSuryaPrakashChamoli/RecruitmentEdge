@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages\Auth;
 
+use App\Filament\Pages\Auth\Concerns\UsesSignInLayout;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\Website\WebsiteService;
@@ -21,6 +22,8 @@ use Illuminate\Validation\ValidationException;
  */
 class StaffLogin extends Login
 {
+    use UsesSignInLayout;
+
     public const int MAX_FAILURES = 10;
 
     public const int LOCKOUT_SECONDS = 900;

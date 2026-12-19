@@ -6,8 +6,10 @@ use App\Enums\EmploymentType;
 use App\Enums\Priority;
 use App\Filament\Support\ActiveMasterDataOptions;
 use App\Filament\Support\ProfileOptionSelect;
+use App\Filament\Support\RupeeInput;
 use App\Models\Employee;
 use App\Models\RecruitmentPipelineTemplate;
+use App\Models\Shift;
 use App\Services\Metrics\MetricPeriod;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -16,6 +18,8 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class RecruitmentRequisitionForm
 {
@@ -68,9 +72,14 @@ class RecruitmentRequisitionForm
                         ProfileOptionSelect::qualification()
                             ->label('Minimum qualification')
                             ->required(),
-                        TextInput::make('shift')
-                            ->placeholder('e.g. General, Night, Rotational')
-                            ->maxLength(255),
+                        Select::make('shift_id')
+                            ->label('Shift')
+                            // Sorted here: Filament leaves a list with labels of its own in the database's order.
+                            ->relationship('workShift', 'name', fn (Builder $query, ?Model $record): Builder => ActiveMasterDataOptions::scope('shift_id')($query, $record)->orderBy('name'))
+                            ->getOptionLabelFromRecordUsing(fn (Shift $record): string => $record->optionLabel())
+                            ->searchable()
+                            ->preload()
+                            ->noOptionsMessage('No shifts yet. Add them under Organisation → Shifts.'),
                         TextInput::make('experience_min')
                             ->label('Min experience (years)')
                             ->numeric()
@@ -81,14 +90,14 @@ class RecruitmentRequisitionForm
                             ->numeric()
                             ->required()
                             ->gte('experience_min'),
-                        TextInput::make('salary_min')
-                            ->label('Budget from (₹ per year)')
-                            ->numeric()
+                        RupeeInput::make('salary_min')
+                            ->label('Budget from (per year)')
+                            ->placeholder('e.g. 2,00,000')
                             ->minValue(0)
                             ->required(),
-                        TextInput::make('salary_max')
-                            ->label('Budget up to (₹ per year)')
-                            ->numeric()
+                        RupeeInput::make('salary_max')
+                            ->label('Budget up to (per year)')
+                            ->placeholder('e.g. 3,00,000')
                             ->required()
                             ->gte('salary_min'),
                         TagsInput::make('skills')

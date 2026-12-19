@@ -3,7 +3,7 @@
     $requisition = $application?->requisition;
     $designation = $offer->designation ?? $requisition?->designation;
     $location = $offer->location ?? $requisition?->location;
-    $money = fn ($amount) => $amount !== null ? '&#8377;'.number_format((float) $amount, 2) : '&mdash;';
+    $money = fn ($amount) => $amount !== null ? \App\Services\IndianRupees::format((float) $amount) : '&mdash;';
 @endphp
 <!DOCTYPE html>
 <html>

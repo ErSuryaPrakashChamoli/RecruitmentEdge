@@ -48,7 +48,7 @@ class GetRequisitionTool implements AiTool
     public function handle(array $arguments, User $user): ToolResult
     {
         $requisition = RecruitmentRequisition::query()
-            ->with(['department', 'designation', 'location', 'recruiters', 'manager', 'vpHr'])
+            ->with(['department', 'designation', 'location', 'workShift', 'recruiters', 'manager', 'vpHr'])
             ->find($arguments['requisition_id'] ?? null);
 
         if ($requisition === null) {

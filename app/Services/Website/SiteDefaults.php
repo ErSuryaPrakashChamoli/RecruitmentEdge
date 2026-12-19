@@ -19,7 +19,8 @@ namespace App\Services\Website;
  *                canonical, noindex, hide_from_sitemap, blocks[] {type, data}}
  *  footer        blurb, columns[] {heading, links[] {label, url}}, legal, legal_links[] {label, url}, social[]
  *                {network, url}
- *  sign_in       notice_enabled, notice_tone, notice_text, help_label, help_url (the staff sign-in page)
+ *  sign_in       brand_name, brand_logo, eyebrow, headline, highlight, text, banner, notice_enabled, notice_tone,
+ *                notice_text, help_label, help_url (the staff sign-in page)
  *  seo           title, description, allow_indexing, share_image, x_handle, org_name, lang, verify_*
  *  marketing     ga4_id, gtm_id, google_ads_id, meta_pixel_id, linkedin_partner_id, clarity_id, consent
  *                (ask|notice|off), consent_text, consent_accept, consent_reject, consent_link_label, consent_link_url
@@ -169,7 +170,15 @@ final class SiteDefaults
             ],
             'pages' => self::pages(),
             'footer' => self::footer(),
+            // The left side of the staff sign-in page: the same opening as the home page's hero.
             'sign_in' => [
+                'brand_name' => 'HumIQ',
+                'brand_logo' => '',
+                'eyebrow' => 'Recruitment · Hiring · Joining',
+                'headline' => 'Hire with clarity,',
+                'highlight' => 'from requisition to day one.',
+                'text' => 'RecruitmentEdge runs your whole hiring lifecycle in one place, then hands every new joiner to HumIQ HCM as an employee.',
+                'banner' => '',
                 'notice_enabled' => false,
                 'notice_tone' => 'info',
                 'notice_text' => '',
@@ -351,7 +360,7 @@ final class SiteDefaults
                 'text' => 'RecruitmentEdge runs your whole hiring lifecycle in one place — approved requisitions, job posts and referrals, pipelines and interviews, offers and joining — then hands every new joiner to HumIQ HCM as an employee.',
                 'primary_label' => 'Book a demo', 'primary_url' => '/contact',
                 'secondary_label' => 'Explore the product', 'secondary_url' => '/product',
-                'visual' => 'pipeline', 'tone' => 'ink',
+                'visual' => 'orbit', 'tone' => 'ink',
                 'chips' => [['text' => 'One record from application to employee'], ['text' => 'Multi-factor sign-in and a full audit trail'], ['text' => 'Job boards, calendars and video built in']],
             ]),
             self::block('journey', [

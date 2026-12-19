@@ -36,9 +36,4 @@ class CreateInterviewAvailabilitySlot extends CreateRecord
     {
         return "{$this->createdCount} slot(s) published";
     }
-
-    protected function getRedirectUrl(): string
-    {
-        return static::getResource()::getUrl('index');
-    }
 }

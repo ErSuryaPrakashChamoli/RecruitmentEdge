@@ -20,6 +20,7 @@ use App\Filament\Resources\CommunicationTemplates\CommunicationTemplateResource;
 use App\Filament\Resources\Departments\DepartmentResource;
 use App\Filament\Resources\Designations\DesignationResource;
 use App\Filament\Resources\EmployeeReferrals\EmployeeReferralResource;
+use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Resources\Interviewers\InterviewerResource;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\JobPostings\JobPostingResource;
@@ -37,6 +38,7 @@ use App\Filament\Resources\RecruitmentPipelineTemplates\RecruitmentPipelineTempl
 use App\Filament\Resources\RecruitmentRejectionReasons\RecruitmentRejectionReasonResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
+use App\Filament\Resources\Shifts\ShiftResource;
 use App\Filament\Resources\TalentPools\TalentPoolResource;
 use App\Filament\Resources\Users\UserResource;
 use Filament\Facades\Filament;
@@ -61,7 +63,7 @@ class PageGuide
     {
         return [
             ['label' => 'Requisition', 'page' => RecruitmentRequisitionResource::class, 'also' => [JobPostingResource::class]],
-            ['label' => 'Candidates', 'page' => CandidateResource::class, 'also' => [EmployeeReferralResource::class, TalentPoolResource::class]],
+            ['label' => 'Candidates', 'page' => CandidateResource::class, 'also' => [InformationSheetResource::class, EmployeeReferralResource::class, TalentPoolResource::class]],
             ['label' => 'Screening', 'page' => CandidateApplicationResource::class, 'also' => [Pipeline::class]],
             ['label' => 'Interview', 'page' => InterviewResource::class, 'also' => [InterviewWorkspace::class]],
             ['label' => 'Offer', 'page' => OfferResource::class, 'also' => []],
@@ -142,9 +144,9 @@ class PageGuide
     {
         return [
             'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class],
-            'More ways to find people' => [JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
+            'More ways to find people' => [InformationSheetResource::class, JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
             'Targets and incentives' => [RecruitmentDailyTargetResource::class, RecruitmentIncentiveRuleResource::class, RecruiterIncentiveCalculationResource::class, RecruiterIncentivePaymentResource::class],
-            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, InterviewerResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, UserResource::class],
+            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, UserResource::class],
         ];
     }
 
@@ -154,7 +156,7 @@ class PageGuide
     public static function all(): array
     {
         return [
-            // 1 · Requisition & sourcing
+            // Requisition & sourcing
             RecruitmentRequisitionResource::class => [
                 'purpose' => 'Every hire starts here: say which position you need, get it approved and open it.',
                 'steps' => [
@@ -194,13 +196,24 @@ class PageGuide
                 'next' => RecruitmentRequisitionResource::class,
             ],
 
-            // 2 · Candidates & screening
+            // Candidates & screening
             CandidateResource::class => [
                 'purpose' => 'Every person you may hire. Add each one once, then apply them to a position.',
                 'steps' => [
                     'Click "New candidate". Fields with a red star are needed to shortlist someone.',
                     'If the person is already here, you are warned and can use the existing record.',
                     'Open the person and click "Apply to a position". Their page then holds every next step: stage, interview, offer and joining.',
+                ],
+                'next' => CandidateApplicationResource::class,
+            ],
+            InformationSheetResource::class => [
+                'purpose' => 'Let candidates fill in their own details on their phone. What they send comes straight to you.',
+                'steps' => [
+                    'Click "Send form to a candidate" to email or text them the link, or share "My form link" with anyone.',
+                    'The candidate fills in the form, takes a photo and signs. You get a notification.',
+                    'They are added to your candidates. If you chose a position, they are already applied to it.',
+                    '"Check needed" means the mobile number or email already belongs to a candidate: say whether it is the same person.',
+                    'Open the candidate and take them forward to interview.',
                 ],
                 'next' => CandidateApplicationResource::class,
             ],
@@ -224,7 +237,7 @@ class PageGuide
                 'next' => InterviewResource::class,
             ],
 
-            // 3 · Interviews
+            // Interviews
             InterviewResource::class => [
                 'purpose' => 'Schedule interviews, record what happened and select the right person.',
                 'steps' => [
@@ -245,7 +258,7 @@ class PageGuide
                 'next' => InterviewResource::class,
             ],
 
-            // 4 · Offer, joining & handover
+            // Offer, joining & handover
             OfferResource::class => [
                 'purpose' => 'Make the offer to a selected candidate and follow it until it is accepted.',
                 'steps' => [
@@ -380,6 +393,7 @@ class PageGuide
             DepartmentResource::class => ['purpose' => 'Your departments, used on requisitions and employees.', 'steps' => ['Add each department once.', 'Archive one that is no longer used; history keeps its name.']],
             DesignationResource::class => ['purpose' => 'Job titles, used on requisitions, offers and employees.', 'steps' => ['Add each title once.', 'Archive one that is no longer used; history keeps its name.']],
             LocationResource::class => ['purpose' => 'Your offices, used on requisitions and offers.', 'steps' => ['Add each office with its city.', 'Archive one that is no longer used; history keeps its name.']],
+            ShiftResource::class => ['purpose' => 'Working hours people are hired for, chosen on a requisition.', 'steps' => ['Add each shift with the same code and timings it has in HumIQ.', 'Archive one that is no longer used; history keeps its name.']],
             UserResource::class => ['purpose' => 'Who can sign in and what they may do.', 'steps' => ['Invite a person by email and give them a role.', 'Change the role when their work changes.', 'Suspend access when someone leaves.']],
             HumiqIntegration::class => ['purpose' => 'Connects RecruitmentEdge to HumIQ, so people who join are handed over to HR.', 'steps' => ['Enter the connection details from HumIQ and test them.', 'Hand over a joined candidate from the Joining & Handover record.'], 'next' => CandidateJoiningResource::class],
         ];

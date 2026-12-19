@@ -11,7 +11,7 @@
                 <stop offset="1" stop-color="#0a4a66" />
             </linearGradient>
         </defs>
-        <rect width="32" height="32" rx="8.5" fill="url(#re-mark)" />
+        <rect width="32" height="32" rx="8.5" fill="url(#re-mark) #0c6d7a" />
         <path d="M10 24V8.5h7a4.75 4.75 0 0 1 0 9.5h-7" fill="none" stroke="#fff" stroke-width="2.9" stroke-linejoin="round" stroke-linecap="round" />
         <path d="m16.4 18 5.3 6" fill="none" stroke="#40d9c1" stroke-width="2.9" stroke-linecap="round" />
     </svg>

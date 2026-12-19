@@ -6,6 +6,7 @@ use App\Enums\SalaryBasis;
 use App\Filament\Resources\Candidates\Pages\CreateCandidate;
 use App\Filament\Support\ActiveMasterDataOptions;
 use App\Filament\Support\ProfileOptionSelect;
+use App\Filament\Support\RupeeInput;
 use App\Models\Candidate;
 use App\Models\Employee;
 use App\Services\ExperienceDuration;
@@ -291,13 +292,11 @@ class CandidateForm
     public static function salaryFields(string $attribute, string $label): FusedGroup
     {
         return FusedGroup::make([
-            TextInput::make($attribute)
+            RupeeInput::make($attribute)
                 ->hiddenLabel()
                 ->validationAttribute(strtolower($label))
-                ->numeric()
                 ->minValue(0)
-                ->prefix('₹')
-                ->placeholder('e.g. 45000')
+                ->placeholder('e.g. 45,000')
                 ->required(),
             Select::make("{$attribute}_basis")
                 ->hiddenLabel()

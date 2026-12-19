@@ -7,9 +7,12 @@ use App\Filament\Auth\StaffAppAuthentication;
 use App\Filament\Pages\Auth\ChooseTenant;
 use App\Filament\Pages\Auth\StaffLogin;
 use App\Filament\Pages\Auth\StaffRequestPasswordReset;
+use App\Filament\Pages\Auth\StaffResetPassword;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\Profile;
+use App\Filament\Support\MenuModule;
 use App\Filament\Support\PageGuide;
+use App\Filament\Support\RecentPages;
 use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsureStaffMfa;
@@ -25,11 +28,12 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
-use Filament\Navigation\NavigationGroup;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
+use Filament\View\PanelsIconAlias;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -57,7 +61,7 @@ class AdminPanelProvider extends PanelProvider
             ->font('Instrument Sans')
             ->defaultThemeMode(ThemeMode::Light)
             ->sidebarCollapsibleOnDesktop()
-            ->sidebarWidth('16.5rem')
+            ->sidebarWidth('16rem')
             // Lists use the whole width of the screen.
             ->maxContentWidth(Width::Full)
             // SaaS-1: Filament's native tenancy — every panel page lives under /admin/{tenant slug}.
@@ -66,6 +70,8 @@ class AdminPanelProvider extends PanelProvider
             // into the TenantContext that models, roles, jobs and caches enforce on their own.
             ->tenant(Tenant::class, slugAttribute: 'slug', ownershipRelationship: 'tenant')
             ->tenantMiddleware([SetTenantContextFromPanel::class], isPersistent: true)
+            // The organisation is shown in the top bar (components.organisation), not in a box over the menu.
+            ->tenantMenu(false)
             // SaaS-2: the switcher lists only tenants the person may enter (User::getTenants); the
             // chooser also sets the default. Tenant-less, but signed in (and MFA-checked).
             ->tenantMenuItems([
@@ -86,7 +92,7 @@ class AdminPanelProvider extends PanelProvider
             ->strictAuthorization(fn (): bool => app()->environment(['local', 'testing']))
             ->login(StaffLogin::class)
             // SaaS-2: the request page answers the same for every address (no enumeration).
-            ->passwordReset(StaffRequestPasswordReset::class)
+            ->passwordReset(StaffRequestPasswordReset::class, StaffResetPassword::class)
             ->emailChangeVerification()
             // Phase 8.4: authenticator-app MFA with recovery codes, required per person (roles and
             // permissions in config/identity.php) by EnsureStaffMfa.
@@ -118,9 +124,25 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::PAGE_HEADER_HEADING_AFTER,
                 fn (array $scopes): string => view('filament.components.page-guide', ['guide' => PageGuide::forScopes($scopes)])->render(),
             )
+            // One module is open at a time: the one of the page you are on, or the one you open.
+            ->renderHook(
+                PanelsRenderHook::SIDEBAR_NAV_START,
+                fn (): string => view('filament.components.sidebar-one-open-module')->render(),
+            )
+            // Whose data this is, beside the person's own menu. A phone's top bar has no room for it, so there
+            // it opens the menu drawer. Tenant-less pages have no organisation to name.
+            ->renderHook(
+                PanelsRenderHook::USER_MENU_BEFORE,
+                fn (): string => Filament::getTenant() === null ? '' : view('filament.components.organisation')->render(),
+            )
+            ->renderHook(
+                PanelsRenderHook::SIDEBAR_NAV_START,
+                fn (): string => Filament::getTenant() === null ? '' : view('filament.components.organisation')->render(),
+            )
+            // The pages and records opened last, at the end of the menu. They belong to an organisation.
             ->renderHook(
                 PanelsRenderHook::SIDEBAR_NAV_END,
-                fn (): string => view('filament.components.sidebar-open-active-group')->render(),
+                fn (): string => Filament::getTenant() === null ? '' : view('filament.components.recent', ['pages' => RecentPages::visit(request()->route())])->render(),
             )
             // SaaS-3: a trial tenant sees when its trial ends.
             ->renderHook(
@@ -142,24 +164,34 @@ class AdminPanelProvider extends PanelProvider
             ])
             // The menu follows the hiring journey: a position is requested and sourced, candidates are
             // screened and interviewed, an offer is made, the hire joins and is handed over to HumIQ
-            // (which closes the position). Daily work, insight and setup come after the journey; the
-            // rarely used groups start collapsed.
+            // (which closes the position). Daily work, insight and setup come after the journey. The
+            // numbered steps are in the top bar only, so the names here carry no number. The Action Center
+            // and the notifications are in the top bar too: the flash beside the search box and the bell.
             ->navigationGroups([
-                'Overview',
-                '1 · Requisition & Sourcing',
-                '2 · Candidates & Screening',
-                '3 · Interviews',
-                '4 · Offer, Joining & Handover',
-                'Recruiter Desk',
-                'Candidate Experience',
-                'Targets & Incentives',
-                'Reports & Intelligence',
-                NavigationGroup::make('Automation')->collapsed(),
-                NavigationGroup::make('AI Assistant')->collapsed(),
-                NavigationGroup::make('Templates & Setup')->collapsed(),
-                NavigationGroup::make('Organisation')->collapsed(),
-                NavigationGroup::make('Administration')->collapsed(),
+                MenuModule::pages('Overview', 'iris'),
+                MenuModule::make('Requisition & Sourcing', 'menu-requisition', 'teal', 'Hiring'),
+                MenuModule::make('Candidates & Screening', 'menu-people', 'blue', 'Hiring'),
+                MenuModule::make('Interviews', 'menu-interviews', 'plum', 'Hiring'),
+                MenuModule::make('Offer, Joining & Handover', 'menu-offer', 'lime', 'Hiring'),
+                MenuModule::make('Recruiter Desk', 'menu-work', 'gold', 'Team & Results'),
+                MenuModule::make('Candidate Experience', 'menu-communication', 'coral', 'Team & Results'),
+                MenuModule::make('Targets & Incentives', 'menu-targets', 'teal', 'Team & Results'),
+                MenuModule::make('Reports & Intelligence', 'menu-insights', 'plum', 'Team & Results'),
+                MenuModule::pages('Tools & Setup', 'iris'),
+                MenuModule::make('Automation', 'menu-workflows', 'lime', 'Tools & Setup'),
+                MenuModule::make('AI Assistant', 'menu-assistant', 'teal', 'Tools & Setup'),
+                MenuModule::make('Templates & Setup', 'menu-templates', 'gold', 'Tools & Setup'),
+                MenuModule::make('Organisation', 'menu-organisation', 'green', 'Tools & Setup'),
+                MenuModule::make('Administration', 'menu-admin', 'slate', 'Tools & Setup'),
             ])
+            ->icons([
+                PanelsIconAlias::SIDEBAR_COLLAPSE_BUTTON => Heroicon::OutlinedBars3BottomLeft,
+                PanelsIconAlias::SIDEBAR_EXPAND_BUTTON => Heroicon::OutlinedBars3,
+                PanelsIconAlias::PAGES_DASHBOARD_NAVIGATION_ITEM => 'menu-home',
+            ])
+            // Saving a create or edit form goes back to the list, on every resource.
+            ->resourceCreatePageRedirect('index')
+            ->resourceEditPageRedirect('index')
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([

@@ -744,9 +744,16 @@ a.ps-card:hover .ps-tile, .ps-mega-link:hover .ps-tile { transform: scale(1.06) 
 .ps-orbit-ring:nth-child(2) { animation-direction: reverse; }
 .ps-orbit-ring span { position: absolute; left: calc(50% - 23px); top: calc(50% - 23px); display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: var(--ps-card-2); color: var(--hue); box-shadow: inset 0 0 0 1px var(--ps-line-2), var(--ps-shadow); transform: rotate(var(--a)) translateY(-50cqw) rotate(calc(-1 * var(--a))); }
 .ps-orbit-ring svg { width: 22px; height: 22px; }
+/* Each icon turns back as its ring turns, so it always stands upright. */
+.ps-orbit-ring span { animation: ps-upright var(--t) linear infinite; }
+.ps-orbit-ring:nth-child(2) span { animation-direction: reverse; }
 .ps-orbit-core { position: absolute; inset: 41%; display: grid; place-items: center; border-radius: 30%; background: linear-gradient(150deg, #0fa79c, #00345c); box-shadow: 0 0 60px rgb(64 217 193 / .5); }
 .ps-orbit-core svg { width: 62%; }
 @keyframes ps-spin { to { transform: rotate(360deg); } }
+@keyframes ps-upright {
+    from { transform: rotate(var(--a)) translateY(-50cqw) rotate(calc(-1 * var(--a))); }
+    to { transform: rotate(var(--a)) translateY(-50cqw) rotate(calc(-1 * var(--a) - 360deg)); }
+}
 @media (max-width: 640px) {
     .ps-float.is-bl, .ps-float.is-br { bottom: -14px; }
     .ps-float.is-bl { left: 0; }

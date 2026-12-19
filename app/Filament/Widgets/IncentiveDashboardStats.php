@@ -7,6 +7,7 @@ use App\Filament\Widgets\Concerns\AuthorizesWidget;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\IndianRupees;
 use Filament\Facades\Filament;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -92,10 +93,10 @@ class IncentiveDashboardStats extends StatsOverviewWidget
             ->sum(fn (RecruiterIncentiveCalculation $c) => $effective[$c->id]);
 
         return [
-            Stat::make("{$prefix} Earned (This Month)", '₹'.number_format($totalEarned, 2))
+            Stat::make("{$prefix} Earned (This Month)", IndianRupees::format($totalEarned))
                 ->description($description),
             ...array_map(
-                fn (IncentiveCalculationStatus $status): Stat => Stat::make("{$prefix} {$status->label()}", '₹'.number_format($sumFor($status), 2))
+                fn (IncentiveCalculationStatus $status): Stat => Stat::make("{$prefix} {$status->label()}", IndianRupees::format($sumFor($status)))
                     ->color($status->color()),
                 self::SCORECARD_STATUSES,
             ),

@@ -2,6 +2,7 @@
 
 namespace App\Services\Integrations\Humiq;
 
+use App\Models\CandidateJoining;
 use App\Models\Offer;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Tenancy\TenantContext;
@@ -14,7 +15,8 @@ use Illuminate\Support\Carbon;
  * RMS sends, so what is shown is what goes.
  *
  * The company is the one chosen on the offer, else the only one, else the one named like the organisation. The salary
- * structure is the one chosen on the offer, else the only one that applies.
+ * structure is the one chosen on the offer, else the only one that applies. The shift is the joining's, else the
+ * requisition's; the employee category, team, cost centre and the like are chosen on the joining.
  */
 final readonly class HumiqPlacement
 {
@@ -38,7 +40,7 @@ final readonly class HumiqPlacement
     /**
      * @param  string|null  $joiningDate  the joining's date where there is one, else the offer's
      */
-    public static function of(Offer $offer, HumiqLists $lists, ?string $joiningDate = null): self
+    public static function of(Offer $offer, HumiqLists $lists, ?string $joiningDate = null, ?CandidateJoining $joining = null): self
     {
         $requisition = $offer->candidateApplication?->requisition;
         $tenant = TenantContext::current()->requireTenant();
@@ -58,12 +60,14 @@ final readonly class HumiqPlacement
             'location' => $offer->location ?? $requisition?->location,
             'department' => $requisition?->department,
             'designation' => $offer->designation ?? $requisition?->designation,
+            'shift' => $joining?->shift ?? $requisition?->workShift,
         ];
+        $shiftCode = $values['shift']?->code;
         $values = [...array_map(fn ($record): ?array => $record !== null ? ['value' => (string) $record->getKey(), 'name' => (string) $record->name] : null, $values),
             'employment_type' => $type !== null ? ['value' => $type->value, 'name' => $type->label()] : null];
 
         foreach (array_filter($values) as $list => $value) {
-            $code = $lists->match($list, $value['value'], $value['name'], $company);
+            $code = $lists->match($list, $value['value'], $value['name'], $company, $list === 'shift' ? $shiftCode : null);
 
             if ($code !== null) {
                 $codes[$list] = $code;
@@ -72,7 +76,9 @@ final readonly class HumiqPlacement
             }
         }
 
-        foreach (['grade' => $offer->humiq_grade_code, 'level' => $offer->humiq_level_code] as $list => $chosen) {
+        $chosenOnJoining = array_intersect_key((array) $joining?->humiq_position, HumiqLists::ON_JOINING);
+
+        foreach (['grade' => $offer->humiq_grade_code, 'level' => $offer->humiq_level_code, ...$chosenOnJoining] as $list => $chosen) {
             if ($lists->entry($list, $chosen, $company) !== null) {
                 $codes[$list] = (string) $chosen;
             } elseif (filled($chosen)) {
@@ -94,11 +100,24 @@ final readonly class HumiqPlacement
     }
 
     /**
-     * What keeps HumIQ from working this person's salary out exactly as RMS means it; empty when nothing does.
+     * What keeps HumIQ from placing this person and working their salary out exactly as RMS means it; empty when
+     * nothing does.
      *
+     * @param  list<string>  $required  employment details (lists) a hand-over needs
      * @return list<string>
      */
-    public function problems(): array
+    public function problems(array $required = []): array
+    {
+        return array_values(array_filter([...$this->placeProblems($required), $this->structureProblem()]));
+    }
+
+    /**
+     * The same without the salary structure, which the approver of the hand-over settles.
+     *
+     * @param  list<string>  $required
+     * @return list<string>
+     */
+    public function placeProblems(array $required = []): array
     {
         $problems = [];
 
@@ -111,10 +130,29 @@ final readonly class HumiqPlacement
         }
 
         foreach ($this->gone as $list => $code) {
-            $problems[] = "HumIQ has no {$list} {$code} for this company any more: choose again.";
+            $problems[] = 'HumIQ has no '.strtolower(HumiqLists::LABELS[$list])." {$code} for this company any more: choose again.";
         }
 
-        return array_values(array_filter([...$problems, $this->structureProblem()]));
+        foreach ($this->missing($required) as $label) {
+            $problems[] = 'Choose the '.strtolower($label).'.';
+        }
+
+        return $problems;
+    }
+
+    /**
+     * The required employment details nobody has chosen yet, of those HumIQ has something to choose from. A value HumIQ
+     * does not know is a problem of its own (unmatched), as is one it no longer offers (gone).
+     *
+     * @param  list<string>  $required
+     * @return list<string> labels
+     */
+    public function missing(array $required): array
+    {
+        return collect(HumiqLists::LABELS)->except(['company', 'shift', HumiqLists::STRUCTURE])->only($required)
+            ->reject(fn (string $label, string $list): bool => isset($this->codes[$list]) || isset($this->unmatched[$list]) || isset($this->gone[$list])
+                || $this->lists->entries($list, $this->codes['company'] ?? null) === [])
+            ->values()->all();
     }
 
     public function structureProblem(): ?string
@@ -152,7 +190,7 @@ final readonly class HumiqPlacement
      */
     public function positionCodes(): array
     {
-        return collect(['company', 'location', 'department', 'designation', 'grade', 'level', 'employment_type'])
+        return collect(['company', 'location', 'department', 'designation', 'grade', 'level', 'employment_type', 'shift', ...array_keys(HumiqLists::ON_JOINING)])
             ->mapWithKeys(fn (string $list): array => [$list => $this->codes[$list] ?? null])->all();
     }
 

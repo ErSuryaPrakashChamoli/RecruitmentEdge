@@ -6,7 +6,6 @@ use App\Filament\Support\PageGuide;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
-use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
 /**
@@ -18,9 +17,9 @@ class HiringGuide extends Page
 {
     protected string $view = 'filament.pages.hiring-guide';
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMap;
+    protected static string|BackedEnum|null $navigationIcon = 'menu-guide';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Overview';
+    protected static string|UnitEnum|null $navigationGroup = 'Tools & Setup';
 
     protected static ?int $navigationSort = 15;
 

@@ -2,10 +2,13 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Tenant;
+use App\Services\Identity\SignInBrandingService;
 use App\Services\Tenancy\TenantStorage;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
@@ -33,6 +36,9 @@ class StorageAudit extends Command
     public const array REFERENCES = [
         ['table' => 'candidates', 'column' => 'resume_path', 'disk' => 'local'],
         ['table' => 'candidate_documents', 'column' => 'file_path', 'disk' => 'local'],
+        ['table' => 'candidate_information_sheets', 'column' => 'photo_path', 'disk' => 'local'],
+        ['table' => 'candidate_information_sheets', 'column' => 'signature_path', 'disk' => 'local'],
+        ['table' => 'candidate_information_sheets', 'column' => 'resume_path', 'disk' => 'local'],
         ['table' => 'ai_documents', 'column' => 'file_path', 'disk' => 'local', 'disk_column' => 'disk'],
         ['table' => 'offer_letters', 'column' => 'file_path', 'disk' => 'local'],
         ['table' => 'offer_letter_conversions', 'column' => 'document_path', 'disk' => 'local'],
@@ -141,6 +147,15 @@ class StorageAudit extends Command
                 ->each(function (string $path) use (&$referenced): void {
                     $referenced[$path] = true;
                 });
+        }
+
+        // A tenant's sign-in logo and banner are named inside tenants.branding.
+        if ($disk === SignInBrandingService::DISK) {
+            Tenant::query()->whereNotNull('branding')->get(['id', 'branding'])->each(function (Tenant $tenant) use (&$referenced): void {
+                foreach (array_filter(Arr::only(app(SignInBrandingService::class)->stored($tenant), ['logo', 'banner'])) as $path) {
+                    $referenced[$path] = true;
+                }
+            });
         }
 
         // SaaS-1: an export's files sit under its tenant (tenants/{tenant}/filament_exports/{id}/);

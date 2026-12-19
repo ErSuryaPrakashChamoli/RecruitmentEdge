@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Platform commercial UI: the latest platform actions on the overview (read-only); the full audit
- * stays on Compliance → Platform audit.
+ * stays on Platform → Platform audit.
  */
 class RecentPlatformAudit extends TableWidget
 {

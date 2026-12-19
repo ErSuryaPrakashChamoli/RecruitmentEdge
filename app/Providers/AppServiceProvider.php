@@ -34,6 +34,7 @@ use App\Services\Entitlements\EntitlementService;
 use App\Services\Export\ExportGovernance;
 use App\Services\HierarchyMemo;
 use App\Services\Identity\StaffAccessService;
+use App\Services\IndianRupees;
 use App\Services\Integrations\Calendar\CalendarManager;
 use App\Services\Integrations\IntegrationRegistry;
 use App\Services\Integrations\Video\ZoomMeetingProvider;
@@ -50,6 +51,7 @@ use Filament\Auth\Notifications\VerifyEmailChange;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
+use Filament\Schemas\Schema;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Table;
 use Illuminate\Auth\Events\Login;
@@ -290,6 +292,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('portal-auth', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
         RateLimiter::for('portal-links', fn (Request $request) => Limit::perMinute(3)->by($request->ip().'|'.strtolower((string) $request->input('email'))));
         RateLimiter::for('career-apply', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
+        // The information form: generous, as candidates waiting in one office share its connection's address.
+        RateLimiter::for('information-form', fn (Request $request) => Limit::perMinute(120)->by('information-form:'.$request->ip()));
+        RateLimiter::for('information-form-submit', fn (Request $request) => [Limit::perMinute(20)->by('information-form-submit:'.$request->ip()), Limit::perHour(120)->by('information-form-hour:'.$request->ip())]);
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
         RateLimiter::for('portal-actions', fn (Request $request) => Limit::perMinute(60)->by($request->user('candidate')?->getAuthIdentifier() ?? $request->ip()));
         // Phase 8.9 (P89-SEC-010): per signed-in staff user — the private-file links and the calendar
@@ -311,10 +316,12 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Nobody plans an interview or a follow-up to the second.
+     * Project-wide field defaults. Nobody plans an interview or a follow-up to the second.
      */
     private function configureFields(): void
     {
+        // Amounts in forms and record pages carry Indian comma places (the tables' half is in configureTables()).
+        Schema::configureUsing(fn (Schema $schema): Schema => $schema->defaultNumberLocale(IndianRupees::LOCALE));
         DateTimePicker::configureUsing(fn (DateTimePicker $picker): DateTimePicker => $picker->seconds(false));
     }
 
@@ -330,6 +337,7 @@ class AppServiceProvider extends ServiceProvider
     {
         Table::configureUsing(fn (Table $table): Table => $table
             ->recordActionsPosition(RecordActionsPosition::BeforeColumns)
+            ->defaultNumberLocale(IndianRupees::LOCALE)
             // Words, not only icons: nobody has to guess what the funnel or the columns symbol does.
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
             ->columnManagerTriggerAction(fn (Action $action): Action => $action->button()->label('Columns')->color('gray'))

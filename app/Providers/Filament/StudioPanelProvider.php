@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Enums\AppTheme;
 use App\Filament\Auth\StaffAppAuthentication;
 use App\Filament\Pages\Auth\StaffRequestPasswordReset;
+use App\Filament\Pages\Auth\StaffResetPassword;
 use App\Filament\Studio\Auth\StudioLogin;
 use App\Filament\Studio\Auth\StudioProfile;
 use App\Filament\Studio\Pages\WebsiteStudio;
@@ -58,7 +59,7 @@ class StudioPanelProvider extends PanelProvider
             ->font('Instrument Sans')
             ->defaultThemeMode(ThemeMode::Light)
             ->login(StudioLogin::class)
-            ->passwordReset(StaffRequestPasswordReset::class)
+            ->passwordReset(StaffRequestPasswordReset::class, StaffResetPassword::class)
             ->authPasswordBroker(WebsiteTeamService::BROKER)
             ->profile(StudioProfile::class, isSimple: false)
             ->multiFactorAuthentication([StaffAppAuthentication::make()->recoverable()->regenerableRecoveryCodes()], isRequired: true)

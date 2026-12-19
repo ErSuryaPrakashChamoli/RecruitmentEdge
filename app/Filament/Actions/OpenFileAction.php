@@ -23,12 +23,15 @@ class OpenFileAction
             ->color('gray')
             ->visible(fn (Model $record): bool => filled($record->getAttribute($column)))
             ->action(function (Model $record, Component $livewire) use ($column): void {
-                $url = Storage::disk(PrivateFileController::DISK)->temporaryUrl(
-                    (string) $record->getAttribute($column),
-                    now()->addMinutes(PrivateFileController::URL_TTL_MINUTES),
-                );
-
-                $livewire->js('window.open('.Js::from($url).", '_blank', 'noopener')");
+                $livewire->js('window.open('.Js::from(self::url((string) $record->getAttribute($column))).", '_blank', 'noopener')");
             });
+    }
+
+    /**
+     * A link to a private file for the signed-in person, good for a few minutes: also what a page shows a picture with.
+     */
+    public static function url(string $path): string
+    {
+        return Storage::disk(PrivateFileController::DISK)->temporaryUrl($path, now()->addMinutes(PrivateFileController::URL_TTL_MINUTES));
     }
 }

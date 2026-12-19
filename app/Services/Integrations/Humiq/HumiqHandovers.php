@@ -18,11 +18,14 @@ use App\Models\HumiqHandover;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Offer;
+use App\Models\Shift;
 use App\Models\User;
+use App\Services\CandidateOnboardingService;
 use App\Services\HierarchyService;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
+use App\Services\OnboardingSections;
 use App\Services\SequenceCodeGenerator;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -50,7 +53,10 @@ use Throwable;
  * - once HumIQ has given its lists (contract 1.2): the company, place, department, designation and
  *   employment type stand for HumIQ records, and one salary structure applies (HumiqPlacement) — so
  *   HumIQ works the salary out from the CTC with exactly what RMS approved. The approver may settle
- *   these in the hand-over itself ($choices).
+ *   these in the hand-over itself ($choices);
+ * - everything HR needs to onboard the person is there (contract 1.3): the candidate's details and
+ *   documents (OnboardingSections) and the employment details (grade, employee category, shift,
+ *   reporting manager …), as the connection's settings and HumIQ itself ask (required()).
  * Without the lists the company is not checked in RMS: RMS sends its organisation's legal name, and
  * a refusal comes back as handover.rejected.
  *
@@ -66,18 +72,24 @@ class HumiqHandovers
 
     public const string DOCUMENTS_VERIFIED = 'verified';
 
+    public const string MANAGER = 'reporting_manager';
+
+    /** What a hand-over waits for unless the connection's settings say otherwise. */
+    private const array DETAILS = ['personal', 'address', 'family', 'emergency_contact', 'education', 'previous_employment', 'statutory', OnboardingSections::DOCUMENTS, self::MANAGER, 'shift', 'grade', 'employee_category'];
+
     public function __construct(
         private readonly HumiqOutbox $outbox,
         private readonly HierarchyService $hierarchy,
         private readonly SequenceCodeGenerator $codes,
         private readonly HumiqCatalogues $catalogues,
         private readonly OfferService $offers,
+        private readonly CandidateOnboardingService $onboarding,
     ) {}
 
     /**
      * The connection's hand-over checks (Administration → HumIQ HRMS → Edit settings), with defaults.
      *
-     * @return array{requires_confirmed_joining: bool, documents: string}
+     * @return array{requires_confirmed_joining: bool, documents: string, details: list<string>}
      */
     public static function checks(?IntegrationConnection $connection): array
     {
@@ -87,7 +99,36 @@ class HumiqHandovers
         return [
             'requires_confirmed_joining' => (bool) ($config['handover_requires_confirmed_joining'] ?? true),
             'documents' => array_key_exists((string) $documents, self::documentOptions()) ? (string) $documents : self::DOCUMENTS_SUBMITTED,
+            'details' => is_array($config['handover_details'] ?? null)
+                ? array_values(array_intersect(array_keys(self::detailOptions()), $config['handover_details']))
+                : self::DETAILS,
         ];
+    }
+
+    /**
+     * The details a hand-over can be made to wait for: the candidate's, then those of their employment.
+     *
+     * @return array<string, string>
+     */
+    public static function detailOptions(): array
+    {
+        return [...OnboardingSections::LABELS, self::MANAGER => 'Reporting manager', 'shift' => 'Shift', 'grade' => 'Grade', 'level' => 'Level', ...HumiqLists::ON_JOINING];
+    }
+
+    /**
+     * What a hand-over waits for: what the connection's settings ask, and what HumIQ itself does. Documents are left out
+     * when the settings need none.
+     *
+     * @return list<string>
+     */
+    public function required(?IntegrationConnection $connection = null): array
+    {
+        $checks = self::checks($connection ?? HumiqConnectionService::current());
+        $lists = $this->catalogues->lists();
+
+        return collect([...$checks['details'], ...($lists?->requiredSections() ?? []), ...($lists?->requiredPosition() ?? [])])->unique()
+            ->reject(fn (string $detail): bool => $detail === OnboardingSections::DOCUMENTS && $checks['documents'] === self::DOCUMENTS_NONE)
+            ->values()->all();
     }
 
     /**
@@ -124,7 +165,7 @@ class HumiqHandovers
         $lists = $this->catalogues->lists();
         $offer = $joining->offer_id !== null ? Offer::query()->find($joining->offer_id) : null;
 
-        return $lists !== null && $offer !== null ? HumiqPlacement::of($offer, $lists, $joining->expected_doj?->toDateString()) : null;
+        return $lists !== null && $offer !== null ? HumiqPlacement::of($offer, $lists, $joining->expected_doj?->toDateString(), $joining) : null;
     }
 
     /**
@@ -170,6 +211,8 @@ class HumiqHandovers
             $problems[] = 'The expected joining date has passed: set a date to come.';
         }
 
+        $problems = [...$problems, ...$this->missingDetails($joining, $connection)];
+
         $settled = HumiqEmployeeLink::query()->where('integration_connection_id', $connection->id)
             ->where('candidate_application_id', $joining->candidate_application_id)->first()?->joining_status;
 
@@ -194,6 +237,77 @@ class HumiqHandovers
         }
 
         return $problems;
+    }
+
+    /**
+     * What HR needs to onboard this person and nobody has filled in yet, one line each; what is chosen from HumIQ's
+     * lists apart (HumiqPlacement::missing()).
+     *
+     * @return list<string>
+     */
+    public function missingDetails(CandidateJoining $joining, ?IntegrationConnection $connection = null): array
+    {
+        $required = $this->required($connection);
+        $candidate = $joining->candidateApplication?->candidate()->withTrashed()->first();
+        $lines = $candidate !== null ? OnboardingSections::lines($this->onboarding->missing($candidate, $required)) : [];
+
+        if (in_array(self::MANAGER, $required, true) && $joining->managerOnJoining() === null) {
+            $lines[] = 'Choose the reporting manager.';
+        }
+
+        // An organisation that keeps no shifts has none to choose.
+        if (in_array('shift', $required, true) && $joining->workingShift() === null && Shift::query()->where('is_active', true)->exists()) {
+            $lines[] = 'Choose the shift.';
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Keeps the employment details of this hire before it is handed over, or changes them after: HumIQ then hears of
+     * them as a revision of the offer.
+     *
+     * @param  array<string, mixed>  $details  any of Offer::HUMIQ, `matches`, `humiq_position`, `shift_id`, `reporting_manager_id`
+     *
+     * @throws DomainException when the actor may not, or the joining is over
+     */
+    public function saveEmployment(CandidateJoining $joining, User $actor, array $details): void
+    {
+        if (! $actor->can('update', $joining)) {
+            throw new DomainException('You cannot change this joining.');
+        }
+
+        try {
+            DB::transaction(function () use ($joining, $details): void {
+                RowLock::key(CandidateApplication::class, (int) $joining->candidate_application_id);
+                RowLock::fresh($joining);
+
+                if (! in_array($joining->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true)) {
+                    throw new DomainException("The joining is {$joining->status->label()}: its employment details no longer change here.");
+                }
+
+                $before = $this->employmentNow($joining);
+                $this->settle($joining, $details);
+                $offer = $joining->offer_id !== null ? Offer::query()->find($joining->offer_id) : null;
+                $handedOver = HumiqHandover::query()->where('candidate_application_id', $joining->candidate_application_id)->exists();
+
+                if ($offer !== null && $handedOver && $this->employmentNow($joining) !== $before) {
+                    $this->outbox->offerRevised($offer);
+                }
+            });
+        } catch (Throwable $e) {
+            $this->catalogues->forget();
+
+            throw $e;
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function employmentNow(CandidateJoining $joining): array
+    {
+        return ['shift' => $joining->shift_id, 'manager' => $joining->reporting_manager_id, 'codes' => $this->placement($joining)?->positionCodes()];
     }
 
     /**
@@ -231,7 +345,7 @@ class HumiqHandovers
         $this->settle($joining, $choices);
 
         $placement = $this->placement($joining);
-        $problems = [...$this->problems($joining, $connection), ...($placement?->problems() ?? [])];
+        $problems = [...$this->problems($joining, $connection), ...($placement?->problems($this->required($connection)) ?? [])];
 
         if ($problems !== []) {
             throw new DomainException('Not ready for HumIQ: '.implode(' ', $problems));
@@ -297,15 +411,32 @@ class HumiqHandovers
     }
 
     /**
-     * Keeps what the approver chose in the hand-over window: the codes on the offer, the matches for every later hire.
+     * Keeps what was chosen for this hire: the codes on the offer and the joining, the matches for every later hire.
      *
      * @param  array<string, mixed>  $choices
      */
     private function settle(CandidateJoining $joining, array $choices): void
     {
         $offer = $joining->offer_id !== null ? Offer::query()->find($joining->offer_id) : null;
+        $lists = $this->catalogues->lists();
+        $joining->fill(array_intersect_key($choices, ['shift_id' => true, 'reporting_manager_id' => true]));
 
-        if ($choices === [] || $offer === null || $this->catalogues->lists() === null) {
+        if (is_array($choices['humiq_position'] ?? null) && $lists !== null) {
+            $chosen = array_filter(array_intersect_key($choices['humiq_position'], HumiqLists::ON_JOINING), filled(...));
+
+            foreach ($chosen as $list => $code) {
+                if ($lists->entry($list, (string) $code) === null) {
+                    throw new DomainException('HumIQ does not offer the '.strtolower(HumiqLists::LABELS[$list])." {$code}: choose one from its lists.");
+                }
+            }
+
+            $joining->humiq_position = $chosen !== [] ? array_map(strval(...), $chosen) : null;
+        }
+
+        $joining->save();
+        $joining->unsetRelations();
+
+        if ($choices === [] || $offer === null || $lists === null) {
             return;
         }
 
@@ -331,7 +462,8 @@ class HumiqHandovers
     }
 
     /**
-     * When RMS's own preboarding was complete: the latest of the candidate's joining confirmation and
+     * When RMS's own preboarding was complete: the latest of the candidate's joining confirmation, their
+     * submitted joining details and
      * the verification of the joining's documents, as RMS recorded them. Null when RMS has neither.
      */
     public static function preboardingCompletedAt(CandidateJoining $joining): ?Carbon
@@ -339,7 +471,8 @@ class HumiqHandovers
         $verified = CandidateDocument::query()->where('candidate_joining_id', $joining->id)
             ->where('status', DocumentStatus::Verified->value)->max('verified_at');
 
-        $latest = collect([$joining->confirmed_at, $verified !== null ? Carbon::parse($verified) : null])->filter()->max();
+        $submitted = $joining->candidateApplication?->candidate()->withTrashed()->first()?->onboardingDetail?->submitted_at;
+        $latest = collect([$joining->confirmed_at, $verified !== null ? Carbon::parse($verified) : null, $submitted])->filter()->max();
 
         return $latest !== null ? Carbon::parse($latest)->startOfSecond() : null;
     }

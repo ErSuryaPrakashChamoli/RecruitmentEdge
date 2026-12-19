@@ -6,6 +6,7 @@ use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTable;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
+use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
@@ -86,6 +87,8 @@ class CandidateActions
                 [OffersTable::downloadOfferLetterAction(), 'Download offer letter', 'pdf print', 'offers.manage'],
             ]),
             ...self::entries('joining', [
+                [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar family address education experience shift manager employment joining', 'joining.confirm'],
+                [RequestPreboardingAction::make(), 'Send preboarding link', 'ask candidate joining form details documents kyc email', 'joining.confirm'],
                 [CandidateJoiningsTable::confirmAction()->requiresConfirmation(), 'Confirm joining', 'joining date doj confirmed', 'joining.confirm'],
                 [CandidateJoiningsTable::markJoinedAction(), 'Mark candidate as joined', 'onboard joined doj', 'joining.confirm'],
                 [CandidateJoiningsTable::markDocumentsCompletedAction(), 'Mark documents completed', 'verified papers joining', 'joining.confirm'],

@@ -6,13 +6,13 @@ use App\Enums\IncentiveBeneficiary;
 use App\Enums\IncentiveCalculationStatus;
 use App\Filament\Exports\RecruiterIncentiveCalculationExporter;
 use App\Filament\Resources\RecruiterIncentiveCalculations\Actions\IncentiveLifecycleActions;
+use App\Filament\Support\RupeeInput;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Services\IncentiveApprovalService;
 use Filament\Actions\Action;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -88,9 +88,8 @@ class RecruiterIncentiveCalculationsTable
             ->icon('heroicon-o-pencil-square')
             ->visible(fn (RecruiterIncentiveCalculation $record): bool => (bool) auth()->user()?->can('adjust', $record))
             ->schema([
-                TextInput::make('amount_delta')
+                RupeeInput::make('amount_delta')
                     ->label('Amount Change (+/-)')
-                    ->numeric()
                     ->required(),
                 Textarea::make('reason')
                     ->required(),

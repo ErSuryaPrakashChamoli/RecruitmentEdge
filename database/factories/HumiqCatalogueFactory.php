@@ -37,6 +37,13 @@ class HumiqCatalogueFactory extends Factory
             'grade' => [self::entry('G1', 'Grade 1'), self::entry('G2', 'Grade 2')],
             'level' => [self::entry('L1', 'Level 1')],
             'employment_type' => [self::entry('PERM', 'Permanent')],
+            'shift' => [self::entry('GEN', 'General')],
+            'employee_category' => [self::entry('STAFF', 'Staff'), self::entry('WORKER', 'Worker')],
+            'business_unit' => [self::entry('BU1', 'Business unit 1')],
+            'division' => [],
+            'team' => [self::entry('PLAT', 'Platform')],
+            'cost_centre' => [self::entry('CC100', 'Cost centre 100')],
+            'work_mode' => [self::entry('OFFICE', 'Office')],
             'salary_structure' => [self::structure('STANDARD', 'Standard')],
         ];
     }

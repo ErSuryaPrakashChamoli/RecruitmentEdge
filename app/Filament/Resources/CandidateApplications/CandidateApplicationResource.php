@@ -33,7 +33,7 @@ class CandidateApplicationResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
 
-    protected static string|UnitEnum|null $navigationGroup = '2 · Candidates & Screening';
+    protected static string|UnitEnum|null $navigationGroup = 'Candidates & Screening';
 
     protected static ?int $navigationSort = 20;
 

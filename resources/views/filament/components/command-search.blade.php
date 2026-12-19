@@ -1,9 +1,34 @@
-{{-- The search box in the top bar, and the browser side of the command search it opens (App\Livewire\CommandPalette). --}}
-<button type="button" class="re-command-trigger" x-data x-on:click="$dispatch('command-search-open')" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K /">
-    <x-filament::icon icon="heroicon-m-magnifying-glass" class="size-4 shrink-0" />
-    <span class="re-command-trigger-text">Search candidate or action</span>
-    <kbd x-text="/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'">Ctrl K</kbd>
-</button>
+{{--
+    The search box in the top bar with the flash that opens the Action Center, and the browser side of the command search
+    the box opens (App\Livewire\CommandPalette).
+--}}
+@php
+    $actionCenter = \App\Filament\Resources\RecruiterActions\RecruiterActionResource::class;
+    $openActions = $actionCenter::canAccess() ? $actionCenter::openCount() : 0;
+@endphp
+
+<div class="re-command-bar">
+    <button type="button" class="re-command-trigger" x-data x-on:click="$dispatch('command-search-open')" aria-label="Search candidate or action" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K /">
+        <x-filament::icon icon="heroicon-m-magnifying-glass" class="size-4 shrink-0" />
+        <span class="re-command-trigger-text">Search<span class="re-command-trigger-hint"> candidate or action</span></span>
+        <kbd x-text="/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'">Ctrl K</kbd>
+    </button>
+
+    @if ($actionCenter::canAccess())
+        <a
+            href="{{ $actionCenter::getUrl() }}"
+            class="re-command-flash"
+            title="Action Center"
+            aria-label="{{ $openActions ? "Action Center, {$openActions} open" : 'Action Center' }}"
+            @if (request()->url() === $actionCenter::getUrl()) aria-current="page" @endif
+        >
+            <x-filament::icon icon="heroicon-m-bolt" class="size-4 shrink-0" />
+            @if ($openActions)
+                <span class="re-command-flash-count">{{ $openActions > 99 ? '99+' : $openActions }}</span>
+            @endif
+        </a>
+    @endif
+</div>
 
 <script>
     window.reCommandSearch ??= () => ({

@@ -90,7 +90,7 @@ class CreateTenant extends Page implements HasForms
                             TextInput::make('slug')->label('Tenant slug')->required()->maxLength(63)
                                 ->helperText('Lower-case letters, digits and hyphens. It becomes part of the tenant\'s addresses (/admin/{slug}, /careers/{slug}) and cannot be changed later.'),
                             Section::make('Region')
-                                ->description('Leave a field empty to use the provisioning default. The tenant detail shows the stored values afterwards.')
+                                ->description('Leave a field empty to use the provisioning default. The tenant\'s page shows the stored values afterwards.')
                                 ->columnSpanFull()
                                 ->columns(4)
                                 ->schema([
@@ -153,8 +153,7 @@ class CreateTenant extends Page implements HasForms
         $alreadyProvisioned = Tenant::query()->where('slug', $slug)->whereNotNull('provisioned_at')->exists();
 
         try {
-            /** @var Tenant $tenant */
-            $tenant = self::perform(fn (User $operator): Tenant => app(TenantCommercialService::class)->provision([
+            self::perform(fn (User $operator): Tenant => app(TenantCommercialService::class)->provision([
                 'slug' => $slug,
                 'name' => (string) $data['name'],
                 'legal_name' => $data['legal_name'] ?? null,
@@ -174,7 +173,7 @@ class CreateTenant extends Page implements HasForms
             return;
         }
 
-        $this->redirect(TenantDetail::getUrl(['tenant' => $tenant->getKey()]));
+        $this->redirect(Tenants::getUrl());
     }
 
     /**

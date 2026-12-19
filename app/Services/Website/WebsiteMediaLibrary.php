@@ -17,10 +17,9 @@ use Throwable;
 
 /**
  * The public website's image library (Website → Media). Editors upload JPEG, PNG, WebP or GIF pictures: the server
- * checks the bytes (never the file name or the browser's claim), refuses SVG and anything active, and stores the file
- * on the public disk under website/ with a random, never-reused name, so it can be cached for a year. Pages, settings
- * and posts refer to a picture by its key; a picture still in use cannot be deleted. Photos lose their camera metadata
- * (location, device) when Imagick is available to rewrite them.
+ * checks the bytes (PictureFile) and stores the file on the public disk under website/ with a random, never-reused
+ * name, so it can be cached for a year. Pages, settings and posts refer to a picture by its key; a picture still in use
+ * cannot be deleted.
  */
 #[Scoped]
 final class WebsiteMediaLibrary
@@ -32,11 +31,9 @@ final class WebsiteMediaLibrary
     /**
      * @var array<string, string> mime => extension
      */
-    public const array MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+    public const array MIMES = PictureFile::MIMES;
 
-    public const int MAX_KB = 5120;
-
-    public const int MAX_SIDE = 8000;
+    public const int MAX_KB = PictureFile::MAX_KB;
 
     public const string KEY_PATTERN = '[a-z0-9]{24}\.(?:jpg|png|webp|gif)';
 
@@ -53,34 +50,9 @@ final class WebsiteMediaLibrary
     public function store(string $realPath, string $originalName, ?string $title, ?string $alt, User $actor): WebsiteMedia
     {
         WebsiteAccess::authorize($actor, ...self::uploaders());
-        $bytes = is_file($realPath) ? (int) filesize($realPath) : 0;
-
-        if ($bytes <= 0) {
-            throw new DomainException('The file is empty.');
-        }
-
-        if ($bytes > self::MAX_KB * 1024) {
-            throw new DomainException('Pictures can be up to '.(self::MAX_KB / 1024).' MB. Make it smaller (about 2000 pixels wide is plenty) and upload it again.');
-        }
-
-        $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->file($realPath);
-
-        if (! array_key_exists($mime, self::MIMES)) {
-            throw new DomainException('Upload a JPEG, PNG, WebP or GIF picture. SVG and other files are not accepted.');
-        }
-
-        $size = @getimagesize($realPath);
-
-        if ($size === false || $size[0] < 1 || $size[1] < 1) {
-            throw new DomainException('That file is not a picture the server can read.');
-        }
-
-        if ($size[0] > self::MAX_SIDE || $size[1] > self::MAX_SIDE) {
-            throw new DomainException('That picture is too large ('.$size[0].' × '.$size[1].' pixels). Keep each side under '.self::MAX_SIDE.' pixels.');
-        }
-
-        $contents = $this->withoutMetadata($realPath, $mime) ?? (string) file_get_contents($realPath);
-        $key = Str::lower(Str::random(24)).'.'.self::MIMES[$mime];
+        $picture = PictureFile::check($realPath);
+        $contents = $picture->contents();
+        $key = Str::lower(Str::random(24)).'.'.$picture->extension();
         $path = self::DIRECTORY.'/'.$key;
         Storage::disk(self::DISK)->put($path, $contents, ['visibility' => 'public']);
 
@@ -89,15 +61,15 @@ final class WebsiteMediaLibrary
             'title' => filled($title) ? mb_substr(trim((string) $title), 0, 160) : self::titleFrom($originalName),
             'alt' => filled($alt) ? mb_substr(trim((string) $alt), 0, 250) : null,
             'original_name' => mb_substr(basename($originalName), 0, 190),
-            'mime' => $mime,
+            'mime' => $picture->mime,
             'bytes' => strlen($contents),
-            'width' => (int) $size[0],
-            'height' => (int) $size[1],
+            'width' => $picture->width,
+            'height' => $picture->height,
             'path' => $path,
             'uploaded_by' => $actor->id,
         ]);
         $this->memo = null;
-        WebsiteAudit::record($actor, $media, 'website_media_uploaded', null, ['title' => $media->title, 'mime' => $mime, 'width' => $size[0], 'height' => $size[1]]);
+        WebsiteAudit::record($actor, $media, 'website_media_uploaded', null, ['title' => $media->title, 'mime' => $picture->mime, 'width' => $picture->width, 'height' => $picture->height]);
 
         return $media;
     }
@@ -148,7 +120,7 @@ final class WebsiteMediaLibrary
                 }
             }
 
-            foreach (['site' => 'Site and brand', 'seo' => 'Search engines', 'header' => 'Header and menus', 'footer' => 'Footer'] as $section => $label) {
+            foreach (['site' => 'Site and brand', 'seo' => 'Search engines', 'header' => 'Header and menus', 'footer' => 'Footer', 'sign_in' => 'Sign-in page'] as $section => $label) {
                 if (str_contains((string) json_encode($content[$section] ?? null), $key)) {
                     $found[] = $label.' in '.$where;
                 }
@@ -231,28 +203,5 @@ final class WebsiteMediaLibrary
     public static function uploaders(): array
     {
         return [WebsitePermission::Content, WebsitePermission::Blog, WebsitePermission::Seo, WebsitePermission::Settings];
-    }
-
-    /**
-     * The picture rewritten without camera metadata (EXIF, GPS), when Imagick is available; GIFs are kept as they are.
-     */
-    private function withoutMetadata(string $path, string $mime): ?string
-    {
-        if ($mime === 'image/gif' || ! class_exists(\Imagick::class)) {
-            return null;
-        }
-
-        try {
-            $image = new \Imagick($path);
-            $image->stripImage();
-            $blob = $image->getImagesBlob();
-            $image->clear();
-
-            return $blob !== '' ? $blob : null;
-        } catch (Throwable $e) {
-            report($e);
-
-            return null;
-        }
     }
 }

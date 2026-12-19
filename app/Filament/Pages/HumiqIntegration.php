@@ -20,6 +20,7 @@ use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -180,6 +181,7 @@ class HumiqIntegration extends Page implements HasTable
                     'not_joined_reason_id' => $connection->config['not_joined_reason_id'] ?? null,
                     'handover_requires_confirmed_joining' => HumiqHandovers::checks($connection)['requires_confirmed_joining'],
                     'handover_documents' => HumiqHandovers::checks($connection)['documents'],
+                    'handover_details' => HumiqHandovers::checks($connection)['details'],
                 ])
                 ->schema([
                     TextInput::make('base_url')->label('HumIQ URL')->required()->url()->maxLength(500)->placeholder('https://hr.example.com'),
@@ -198,6 +200,9 @@ class HumiqIntegration extends Page implements HasTable
                     Select::make('handover_documents')->label('A hand-over needs the joining documents')
                         ->options(HumiqHandovers::documentOptions())->default(HumiqHandovers::DOCUMENTS_SUBMITTED)->required()
                         ->helperText('HumIQ HR verifies every document again before the person joins.'),
+                    CheckboxList::make('handover_details')->label('A hand-over needs these details filled in')
+                        ->options(HumiqHandovers::detailOptions())->default(HumiqHandovers::checks(null)['details'])->columns(2)->bulkToggleable()
+                        ->helperText('Filled by the candidate through the preboarding link, or by the recruiter. What HumIQ itself requires is always needed too.'),
                     Toggle::make('enabled')->label('Switch on now')->visible(fn (): bool => $this->connection() === null),
                 ])
                 ->action(function (array $data): void {

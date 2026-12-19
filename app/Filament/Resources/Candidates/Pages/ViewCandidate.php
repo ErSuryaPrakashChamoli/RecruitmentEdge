@@ -13,6 +13,8 @@ use App\Filament\Resources\Candidates\Actions\ApplyToPositionAction;
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Candidates\Schemas\CandidateForm;
 use App\Filament\Resources\Candidates\Schemas\CandidateInfolist;
+use App\Filament\Resources\InformationSheets\Actions\InformationSheetActions;
+use App\Filament\Resources\InformationSheets\Concerns\SharesInformationForm;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Filament\Support\RecentCandidates;
 use App\Models\Candidate;
@@ -39,6 +41,8 @@ use Illuminate\Support\Collection;
  */
 class ViewCandidate extends ViewRecord
 {
+    use SharesInformationForm;
+
     protected static string $resource = CandidateResource::class;
 
     private const int APPLICATIONS_SHOWN = 4;
@@ -53,6 +57,7 @@ class ViewCandidate extends ViewRecord
             $this->addNoteAction(),
             EditAction::make()->color('gray'),
             ActionGroup::make([
+                InformationSheetActions::send($this->getRecord()),
                 $this->invitePortalAction(),
                 EditPreferencesAction::make(fn () => $this->getRecord()),
                 $this->revokePortalAction(),

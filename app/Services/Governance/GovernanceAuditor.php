@@ -27,6 +27,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentSetting;
 use App\Models\RecruitmentSettingChange;
+use App\Models\Shift;
 use App\Services\MasterDataLifecycleService;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Tenancy\TenantContext;
@@ -86,7 +87,7 @@ class GovernanceAuditor
 
         $openStatuses = array_map(fn ($status) => $status->value, MasterDataLifecycleService::OPEN_REQUISITION_STATUSES);
 
-        foreach (['department_id' => Department::class, 'designation_id' => Designation::class, 'location_id' => Location::class] as $column => $class) {
+        foreach (['department_id' => Department::class, 'designation_id' => Designation::class, 'location_id' => Location::class, 'shift_id' => Shift::class] as $column => $class) {
             $table = (new $class)->getTable();
             $archived = RecruitmentRequisition::query()->whereIn('status', $openStatuses)
                 ->whereIn($column, fn ($q) => $q->select('id')->from($table)->whereNotNull('deleted_at'))->count();

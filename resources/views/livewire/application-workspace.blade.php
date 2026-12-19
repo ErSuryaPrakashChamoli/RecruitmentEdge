@@ -111,7 +111,7 @@
                         {{ $offer->offer_code }}
                         @can('compensation.view')
                             @if ($offer->offered_ctc)
-                                · {{ \Illuminate\Support\Number::currency((float) $offer->offered_ctc, 'INR', 'en_IN', 0) }} a year
+                                · {{ \App\Services\IndianRupees::format((float) $offer->offered_ctc, 0) }} a year
                             @endif
                         @endcan
                         @if ($offer->expected_joining_date)

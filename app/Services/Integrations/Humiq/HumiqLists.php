@@ -19,10 +19,19 @@ final readonly class HumiqLists
     public const string STRUCTURE = 'salary_structure';
 
     /** Lists whose values RMS has itself, so they are matched; the rest are chosen per offer. */
-    public const array MATCHED = ['location' => 'Location', 'department' => 'Department', 'designation' => 'Designation', 'employment_type' => 'Employment type'];
+    public const array MATCHED = ['location' => 'Location', 'department' => 'Department', 'designation' => 'Designation', 'employment_type' => 'Employment type', 'shift' => 'Shift'];
+
+    /** Lists RMS has no field for, chosen per hire on its joining (contract 1.3). */
+    public const array ON_JOINING = ['employee_category' => 'Employee category', 'business_unit' => 'Business unit', 'division' => 'Division', 'team' => 'Team', 'cost_centre' => 'Cost centre', 'work_mode' => 'Work mode'];
 
     /** Every list, by the contract's name. */
-    public const array LABELS = ['company' => 'Company', ...self::MATCHED, 'grade' => 'Grade', 'level' => 'Level', self::STRUCTURE => 'Salary structure'];
+    public const array LABELS = ['company' => 'Company', ...self::MATCHED, 'grade' => 'Grade', 'level' => 'Level', ...self::ON_JOINING, self::STRUCTURE => 'Salary structure'];
+
+    /** Lists a HumIQ before contract 1.3 does not give; RMS then neither asks for nor checks them. */
+    private const array SINCE_1_3 = ['shift', 'employee_category', 'business_unit', 'division', 'team', 'cost_centre', 'work_mode'];
+
+    /** HumIQ's own choices and requirements for the joiner's details (contract 1.3), kept beside the lists. */
+    private const string ONBOARDING = 'onboarding';
 
     /**
      * @param  array<string, list<array<string, mixed>>>  $lists
@@ -42,6 +51,10 @@ final readonly class HumiqLists
 
         foreach (array_keys(self::LABELS) as $list) {
             if (! is_array($answer[$list] ?? null)) {
+                if (in_array($list, self::SINCE_1_3, true)) {
+                    continue;
+                }
+
                 return null;
             }
 
@@ -65,7 +78,37 @@ final readonly class HumiqLists
             }
         }
 
-        return $lists;
+        return is_array($answer[self::ONBOARDING] ?? null) ? [...$lists, self::ONBOARDING => self::onboarding($answer[self::ONBOARDING])] : $lists;
+    }
+
+    /**
+     * HumIQ's choices for one detail of the joiner (gender, state, family relation …), empty when it gives none.
+     *
+     * @return array<string, string> value => label
+     */
+    public function onboardingOptions(string $list): array
+    {
+        return (array) ($this->lists[self::ONBOARDING]['options'][$list] ?? []);
+    }
+
+    /**
+     * The sections of the joiner's details HumIQ asks for before they join.
+     *
+     * @return list<string>
+     */
+    public function requiredSections(): array
+    {
+        return array_values((array) ($this->lists[self::ONBOARDING]['required'] ?? []));
+    }
+
+    /**
+     * The employment details HumIQ asks for when somebody is hired, by list.
+     *
+     * @return list<string>
+     */
+    public function requiredPosition(): array
+    {
+        return array_values((array) ($this->lists[self::ONBOARDING]['required_position'] ?? []));
     }
 
     /**
@@ -119,14 +162,19 @@ final readonly class HumiqLists
     }
 
     /**
-     * The HumIQ record $name stands for, or null when nobody has matched it and no single record has that name.
+     * The HumIQ record $name stands for, or null when nobody has matched it and no single record has that name. A value
+     * RMS keeps under HumIQ's own code ($code: shifts) is that record.
      */
-    public function match(string $list, string $value, ?string $name, ?string $company = null): ?string
+    public function match(string $list, string $value, ?string $name, ?string $company = null, ?string $code = null): ?string
     {
         $linked = $this->links[$list][$value] ?? null;
 
         if ($this->entry($list, $linked, $company) !== null) {
             return $linked;
+        }
+
+        if ($this->entry($list, $code, $company) !== null) {
+            return $code;
         }
 
         $wanted = self::same($name);
@@ -292,6 +340,26 @@ final readonly class HumiqLists
         }
 
         return $kept;
+    }
+
+    /**
+     * @param  array<string, mixed>  $given
+     * @return array{required: list<string>, required_position: list<string>, options: array<string, array<string, string>>}
+     */
+    private static function onboarding(array $given): array
+    {
+        $options = [];
+
+        foreach (is_array($given['options'] ?? null) ? $given['options'] : [] as $list => $values) {
+            foreach (is_array($values) ? $values : [] as $value => $label) {
+                if (($label = self::text($label, 255)) !== null) {
+                    // A plain list ("A+", "B.Tech") is its own label.
+                    $options[(string) $list][array_is_list($values) ? $label : (string) $value] = $label;
+                }
+            }
+        }
+
+        return ['required' => self::texts($given['required'] ?? []), 'required_position' => self::texts($given['required_position'] ?? []), 'options' => $options];
     }
 
     /**

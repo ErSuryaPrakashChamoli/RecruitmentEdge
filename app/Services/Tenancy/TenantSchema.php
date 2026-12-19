@@ -38,7 +38,9 @@ final class TenantSchema
         'candidate_communications',
         'candidate_documents',
         'candidate_duplicate_matches',
+        'candidate_information_sheets',
         'candidate_joinings',
+        'candidate_onboarding_details',
         'candidate_portal_accounts',
         'candidate_sources',
         'candidate_stage_histories',
@@ -117,6 +119,7 @@ final class TenantSchema
         'role_dna_profiles',
         'role_dna_versions',
         'saved_table_views',
+        'shifts',
         // SaaS-2: support access a tenant grants a platform operator (time-bound, revocable).
         'support_access_grants',
         'talent_pool_memberships',
@@ -297,10 +300,21 @@ final class TenantSchema
         'candidate_duplicate_matches' => [
             'resolved_by' => 'employees',
         ],
+        'candidate_information_sheets' => [
+            'candidate_application_id' => 'candidate_applications',
+            'matched_candidate_id' => 'candidates',
+            'requisition_id' => 'recruitment_requisitions',
+            'source_id' => 'candidate_sources',
+        ],
         'candidate_joinings' => [
             'created_by' => 'employees',
             'dropout_reason_id' => 'recruitment_rejection_reasons',
             'offer_id' => 'offers',
+            'reporting_manager_id' => 'employees',
+            'shift_id' => 'shifts',
+        ],
+        'candidate_onboarding_details' => [
+            'requested_by' => 'employees',
         ],
         'candidate_portal_accounts' => [
             'invited_by' => 'employees',
@@ -513,6 +527,7 @@ final class TenantSchema
             'pipeline_applied_by' => 'employees',
             'pipeline_template_id' => 'recruitment_pipeline_templates',
             'reporting_manager_id' => 'employees',
+            'shift_id' => 'shifts',
             'vp_hr_id' => 'employees',
         ],
         'recruitment_stages' => [
@@ -644,6 +659,9 @@ final class TenantSchema
         ],
         'candidate_joinings' => [
             'candidate_application_id' => 'candidate_applications',
+        ],
+        'candidate_onboarding_details' => [
+            'candidate_id' => 'candidates',
         ],
         'candidate_portal_accounts' => [
             'candidate_id' => 'candidates',

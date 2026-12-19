@@ -30,7 +30,7 @@ use Livewire\Livewire;
 use Tests\Feature\Api\HumiqWorld;
 
 /*
- * HumIQ hand-over contract 1.2, RMS side: RMS reads the companies, grades, salary structures and other records HumIQ
+ * HumIQ hand-over contract 1.2 (and the lists 1.3 adds), RMS side: RMS reads the companies, grades, salary structures and other records HumIQ
  * lets it choose from, matches its own values to them, and hands a hire over only with HumIQ's own codes and a salary
  * structure that applies — so HumIQ works the salary out from exactly what RMS approved. Without the lists (an older
  * HumIQ) everything works as before.
@@ -173,14 +173,16 @@ test('a hand-over carries HumIQ\'s codes, the only salary structure that applies
     $joining = HumiqWorld::readyForHandover();
     lifecycleFixture(fn () => $joining->offer->forceFill(['variable_salary' => 200000, 'fixed_salary' => 1000000, 'joining_bonus' => 50000])->save());
 
-    app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin);
+    app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin, ['humiq_grade_code' => 'G1']);
 
     $data = HumiqWorld::sentEvents()[0]['data'];
 
     expect($data['offer'])->toMatchArray(['ctc' => '1200000.00', 'variable_pay' => '200000.00', 'joining_bonus' => '50000.00', 'currency' => 'INR', 'salary_template' => 'STANDARD'])
-        ->and($data['position'])->toBe([
-            'company' => 'Acme Hiring', 'location' => 'Bengaluru', 'department' => 'Engineering', 'designation' => 'Software Engineer', 'grade' => null, 'level' => null, 'employment_type' => 'Permanent',
-            'codes' => ['company' => 'ACMEH', 'location' => 'BLR', 'department' => 'ENG', 'designation' => 'SWE', 'grade' => null, 'level' => null, 'employment_type' => 'PERM'],
+        ->and($data['position'])->toEqual([
+            'company' => 'Acme Hiring', 'location' => 'Bengaluru', 'department' => 'Engineering', 'designation' => 'Software Engineer', 'grade' => 'Grade 1', 'level' => null, 'employment_type' => 'Permanent',
+            'shift' => 'General', 'employee_category' => 'Staff', 'business_unit' => null, 'division' => null, 'team' => null, 'work_mode' => null, 'cost_centre' => null,
+            'codes' => ['company' => 'ACMEH', 'location' => 'BLR', 'department' => 'ENG', 'designation' => 'SWE', 'grade' => 'G1', 'level' => null, 'employment_type' => 'PERM',
+                'shift' => 'GEN', 'employee_category' => 'STAFF', 'business_unit' => null, 'division' => null, 'team' => null, 'work_mode' => null, 'cost_centre' => null],
         ])
         ->and($joining->offer->fresh())->humiq_company_code->toBe('ACMEH')->humiq_structure_code->toBe('STANDARD')
         ->and(AuditLog::query()->where('action', 'humiq_handover_approved')->sole()->changes['humiq_codes'])->toMatchArray(['location' => 'BLR', 'salary_structure' => 'STANDARD']);
@@ -289,7 +291,7 @@ test('matches are settled for the company chosen with them, not the one the offe
     $joining = HumiqWorld::readyForHandover();
     app(OfferService::class)->updateTerms($joining->offer, ['humiq_company_code' => 'A']);
 
-    app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin, ['humiq_company_code' => 'B', 'matches' => ['location' => 'HO-B']]);
+    app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin, ['humiq_company_code' => 'B', 'humiq_grade_code' => 'G1', 'matches' => ['location' => 'HO-B']]);
 
     expect(collect(HumiqWorld::sentEvents())->last()['data']['position']['codes'])->toMatchArray(['company' => 'B', 'location' => 'HO-B']);
 });

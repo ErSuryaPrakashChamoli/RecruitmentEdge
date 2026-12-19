@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\CandidateJoinings\Pages;
 
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
+use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Models\CandidateJoining;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
@@ -22,6 +24,8 @@ class ViewCandidateJoining extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            CandidateJoiningsTable::onboardingDetailsAction(),
+            RequestPreboardingAction::make(),
             HandOverToHumiqAction::make(),
             EditAction::make(),
         ];

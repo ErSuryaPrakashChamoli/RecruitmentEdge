@@ -7,6 +7,8 @@ use App\Enums\DocumentStatus;
 use App\Enums\EmployeeStatus;
 use App\Enums\JoiningStatus;
 use App\Filament\Exports\CandidateJoiningExporter;
+use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\RecruitmentRejectionReason;
@@ -112,6 +114,8 @@ class CandidateJoiningsTable
                     }),
             ])
             ->recordActions([
+                self::onboardingDetailsAction(),
+                RequestPreboardingAction::make(),
                 self::confirmAction(),
                 self::markJoinedAction(),
                 self::markNoShowAction(),
@@ -132,6 +136,19 @@ class CandidateJoiningsTable
             ->emptyStateHeading('No joinings tracked')
             ->emptyStateDescription('Joining records are created automatically once an offer is accepted.')
             ->emptyStateIcon('heroicon-o-user-plus');
+    }
+
+    /**
+     * Everything HR needs before the hand-over, on one page.
+     */
+    public static function onboardingDetailsAction(): Action
+    {
+        return Action::make('onboardingDetails')
+            ->label('Onboarding details')
+            ->icon('heroicon-o-clipboard-document-list')
+            ->color('gray')
+            ->visible(fn (CandidateJoining $record): bool => (bool) auth()->user()?->can('update', $record))
+            ->url(fn (CandidateJoining $record): string => CandidateJoiningResource::getUrl('onboarding', ['record' => $record]));
     }
 
     public static function confirmAction(): Action

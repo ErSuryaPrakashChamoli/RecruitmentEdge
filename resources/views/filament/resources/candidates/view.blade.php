@@ -7,7 +7,11 @@
 
     <div class="re-person">
         <div class="re-person-head">
-            <x-recruitment.avatar-initials :name="$record->full_name" size="md" />
+            @if (($photo = $record->informationSheets->first()?->photo_path) !== null)
+                <img src="{{ \App\Filament\Actions\OpenFileAction::url($photo) }}" alt="Photo of {{ $record->full_name }}" class="re-person-photo">
+            @else
+                <x-recruitment.avatar-initials :name="$record->full_name" size="md" />
+            @endif
             <p class="re-person-meta">{{ $record->candidate_code }} &middot; Source: {{ $record->source?->name ?? '—' }}</p>
             <div class="re-person-contact">
                 @if ($record->mobile)

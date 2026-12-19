@@ -27,7 +27,7 @@ class InterviewResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedVideoCamera;
 
-    protected static string|UnitEnum|null $navigationGroup = '3 · Interviews';
+    protected static string|UnitEnum|null $navigationGroup = 'Interviews';
 
     protected static ?int $navigationSort = 20;
 

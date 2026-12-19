@@ -616,6 +616,21 @@ final class WebsiteForms
     public static function signInSteps(): array
     {
         return [
+            Step::make('Name and logo')->schema([
+                self::hint('The left side of the sign-in page, for every organisation. Each client\'s own name, logo and banner are set from the client: Tenants → the client → Sign-in page.'),
+                TextInput::make('brand_name')->label('Product name')->maxLength(40)->placeholder('HumIQ')
+                    ->helperText('Blank with a logo: the logo stands alone (it already shows the name).'),
+                self::image('brand_logo', 'Product logo')->helperText('It sits on navy: use a light or white logo, PNG or WebP with a transparent background. Blank: the HumIQ mark.'),
+            ]),
+            Step::make('Words and banner')->schema([
+                Grid::make(['default' => 1, 'md' => 2])->schema([
+                    TextInput::make('headline')->label('Headline')->maxLength(60),
+                    TextInput::make('highlight')->label('Highlighted words')->maxLength(60)->helperText('Follow the headline, in the accent colour.'),
+                ]),
+                TextInput::make('eyebrow')->label('Small heading')->maxLength(60),
+                Textarea::make('text')->label('Text')->rows(2)->maxLength(240),
+                self::image('banner', 'Banner picture')->helperText('Fills the left side behind the words, about 1400 × 1600 pixels. A client\'s own banner replaces it. Blank: the website\'s hero illustration.'),
+            ]),
             Step::make('Notice')->schema([
                 self::hint('A short notice on the staff sign-in page — planned maintenance, a new feature. Everyone who signs in sees it.'),
                 Toggle::make('notice_enabled')->label('Show a notice')->live(),

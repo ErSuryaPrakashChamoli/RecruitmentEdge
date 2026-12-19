@@ -141,7 +141,7 @@ trait EditsWebsite
             'enquiries' => ['Enquiries', 'heroicon-o-inbox-arrow-down', 'Marketing', 'Leads from the contact forms, with their campaign.', [WebsitePermission::Leads]],
             'site' => ['Site and brand', 'heroicon-o-globe-alt', 'Settings', 'Name, logo, favicon, contact details, on/off.', [WebsitePermission::Settings]],
             'legal' => ['Legal details', 'heroicon-o-scale', 'Settings', 'Company facts the legal pages read.', [WebsitePermission::Settings]],
-            'sign_in' => ['Sign-in page', 'heroicon-o-key', 'Settings', 'A notice and help link on the staff sign-in page.', null],
+            'sign_in' => ['Sign-in page', 'heroicon-o-key', 'Settings', 'Name, logo, banner, notice and help link on the staff sign-in page.', null],
             'team' => ['Team', 'heroicon-o-user-group', 'Settings', 'Who works on the website, and what each person may do.', null],
             'history' => ['History', 'heroicon-o-clock', 'Settings', 'Earlier published versions, ready to restore.', [WebsitePermission::Publish]],
         ];

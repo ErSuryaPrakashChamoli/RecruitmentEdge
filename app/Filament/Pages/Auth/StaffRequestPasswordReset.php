@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages\Auth;
 
+use App\Filament\Pages\Auth\Concerns\UsesSignInLayout;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
@@ -23,6 +24,8 @@ use SensitiveParameter;
  */
 class StaffRequestPasswordReset extends RequestPasswordReset
 {
+    use UsesSignInLayout;
+
     public function request(): void
     {
         try {

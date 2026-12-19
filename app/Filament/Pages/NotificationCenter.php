@@ -41,15 +41,15 @@ class NotificationCenter extends Page implements HasTable
 
     protected static ?string $navigationLabel = 'Notifications';
 
-    protected static ?int $navigationSort = 30;
-
     protected static ?string $title = 'Notification Center';
 
-    public static function getNavigationBadge(): ?string
+    /**
+     * Opened from the bell in the top bar, so it takes no row in the menu. It stays registered, so the command search
+     * still finds it.
+     */
+    public static function getNavigationItems(): array
     {
-        $count = Filament::auth()->user()?->unreadNotifications()->count() ?? 0;
-
-        return $count > 0 ? (string) $count : null;
+        return [];
     }
 
     public function content(Schema $schema): Schema

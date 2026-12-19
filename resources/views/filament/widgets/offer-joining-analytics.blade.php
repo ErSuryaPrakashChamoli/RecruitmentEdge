@@ -13,7 +13,7 @@
             <x-recruitment.metric-card :result="$this->getMetric('offer.acceptance_rate')" label="Offer Acceptance" />
             <x-recruitment.metric-card :result="$this->getMetric('offer.decided_acceptance_rate')" label="Accepted vs Declined" />
             @if ($this->canSeeCompensation())
-                <x-recruitment.kpi-card label="Avg Offered CTC" :value="$offers['average_offered_ctc'] !== null ? '₹'.number_format($offers['average_offered_ctc']) : '—'" :title="'Withheld below '.config('metrics.compensation_min_group').' offers'" />
+                <x-recruitment.kpi-card label="Avg Offered CTC" :value="$offers['average_offered_ctc'] !== null ? \App\Services\IndianRupees::format($offers['average_offered_ctc'], 0) : '—'" :title="'Withheld below '.config('metrics.compensation_min_group').' offers'" />
             @endif
             <x-recruitment.kpi-card label="Avg Days Selection → Offer" :value="$offers['average_days_selection_to_offer'] ?? '—'" />
             <x-recruitment.metric-card :result="$this->getMetric('joining.join_rate')" label="Join Rate" />

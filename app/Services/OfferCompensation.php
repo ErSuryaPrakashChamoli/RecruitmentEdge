@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Offer;
 use DomainException;
-use Illuminate\Support\Number;
 
 /**
  * What the pay figures of an offer mean — the same in RMS and in HumIQ (owner, 2026-12-18):
@@ -111,7 +110,7 @@ final class OfferCompensation
 
     public static function money(float $amount): string
     {
-        return (string) Number::currency($amount, 'INR', 'en_IN', 0);
+        return IndianRupees::format($amount, 0);
     }
 
     private static function amount(mixed $value): ?float

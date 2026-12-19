@@ -13,6 +13,7 @@ use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\CandidateDocument;
 use App\Models\CandidateJoining;
+use App\Models\CandidateOnboardingDetail;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
@@ -21,6 +22,7 @@ use App\Models\IntegrationConnection;
 use App\Models\Location;
 use App\Models\Offer;
 use App\Models\RecruitmentRequisition;
+use App\Models\Shift;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqHandovers;
@@ -229,8 +231,25 @@ final class HumiqWorld
             'candidate_id' => $candidate->id, 'candidate_joining_id' => $joining->id, 'document_type' => DocumentType::IdProof,
             'file_path' => 'humiq-fixture/id-proof.pdf', 'status' => DocumentStatus::Verified, 'verified_at' => Carbon::parse('2026-12-13 16:00:00'),
         ]);
+        self::fillOnboarding($joining);
 
         return $joining->fresh();
+    }
+
+    /**
+     * Everything HR needs to onboard the person (contract 1.3): the candidate's details, a shift, and proof of address,
+     * studies and the last job. The files of those proofs are not on the disk, so a hand-over carries only the ID proof.
+     */
+    public static function fillOnboarding(CandidateJoining $joining): void
+    {
+        $candidateId = $joining->candidateApplication->candidate_id;
+        CandidateOnboardingDetail::factory()->create(['candidate_id' => $candidateId]);
+        $joining->update(['shift_id' => Shift::factory()->create(['name' => 'General', 'code' => 'GEN'])->id, 'humiq_position' => ['employee_category' => 'STAFF']]);
+
+        foreach ([DocumentType::AddressProof, DocumentType::EducationCertificate, DocumentType::ExperienceLetter] as $type) {
+            CandidateDocument::factory()->create(['candidate_id' => $candidateId, 'candidate_joining_id' => $joining->id, 'document_type' => $type,
+                'file_path' => "humiq-fixture/not-stored-{$type->value}.pdf", 'status' => DocumentStatus::Submitted]);
+        }
     }
 
     /**

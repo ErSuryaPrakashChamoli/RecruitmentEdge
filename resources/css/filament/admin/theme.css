@@ -31,11 +31,11 @@
  */
 :root {
     --re-rail-from: #002442;
-    --re-rail-to: #001326;
+    --re-rail-to: #002d51;
     --re-rail-text: #c8d6e3;
     --re-rail-muted: #8ea6bb;
     --re-rail-line: rgb(255 255 255 / 9%);
-    --re-rail-hover: rgb(255 255 255 / 7%);
+    --re-rail-hover: rgb(255 255 255 / 6%);
     --re-rail-active: rgb(64 217 193 / 14%);
     --re-accent: #40d9c1;
 
@@ -90,10 +90,6 @@ html.dark {
     scrollbar-color: var(--color-gray-700) transparent;
 }
 
-.fi-sidebar-nav {
-    scrollbar-color: rgb(255 255 255 / 20%) transparent;
-}
-
 /*
  * Navigation rail. Always dark, in light and dark mode. Filament sets `color` on the label and the icon themselves, not
  * on the link around them, so every rule targets those leaves.
@@ -113,13 +109,58 @@ html.dark {
     color: #fff;
 }
 
+/*
+ * The menu looks and moves like HumIQ's (its resources/css/filament/admin/theme.css, "Rail sections"): the same hues,
+ * shapes and timings, with lighter and smaller names and closer rows (owner, 2026-12-19). The names make up for their
+ * weight with a brighter colour. A phone keeps larger rows for the finger. Every row has its icon on a tile in the row's own hue. A module ends in a small plus that turns
+ * into a minus as it opens; its pages hang off a thread in the same hue, their names lined up under the module's. The
+ * row of the current page fills its tile and is washed in its hue. The rows come from App\Filament\Support\MenuModule.
+ */
+.fi-sidebar {
+    --re-hue: #9cc2ea;
+    --re-row-tile: 2rem;
+    --re-row-tile-radius: 0.75rem;
+    --re-row-icon-inset: 0.375rem;
+    --re-row-padding: 0.3125rem;
+    --re-row-gap: 0.75rem;
+    --re-page-padding: 0.375rem;
+    --re-row-text: color-mix(in srgb, #fff 85%, var(--re-rail-text));
+    --re-page-text: color-mix(in srgb, #fff 40%, var(--re-rail-text));
+    --re-caption-text: color-mix(in srgb, #fff 25%, var(--re-rail-muted));
+    --re-row-font: 0.875rem;
+}
+
+.re-module[data-hue="iris"] { --re-hue: #9cc2ea; }
+.re-module[data-hue="blue"] { --re-hue: #8fb5f2; }
+.re-module[data-hue="green"] { --re-hue: #74d3ac; }
+.re-module[data-hue="gold"] { --re-hue: #e6c27e; }
+.re-module[data-hue="plum"] { --re-hue: #eaa6c8; }
+.re-module[data-hue="teal"] { --re-hue: #6fcfd8; }
+.re-module[data-hue="slate"] { --re-hue: #b4bfd9; }
+.re-module[data-hue="coral"] { --re-hue: #f0a483; }
+.re-module[data-hue="lime"] { --re-hue: #c4dc80; }
+
+/* HumIQ's night colours for the menu, with the same theme only; the others keep their own. */
+.dark:is(:not([data-app-theme]), [data-app-theme="navy_teal"]) :is(.fi-sidebar, .fi-topbar-start) {
+    --re-rail-from: #061523;
+    --re-rail-to: #0a1b2b;
+}
+
 .fi-sidebar-nav {
-    gap: 1rem;
-    padding: 0.875rem 1rem 1.5rem;
+    gap: 0.125rem;
+    padding: 0.75rem;
+    scrollbar-width: thin;
+    scrollbar-gutter: auto;
+    scrollbar-color: transparent transparent;
+}
+
+.fi-sidebar-nav:hover {
+    scrollbar-color: rgb(255 255 255 / 18%) transparent;
 }
 
 .fi-sidebar-nav-groups {
-    gap: 0.875rem;
+    gap: 0.125rem;
+    margin-inline: 0;
 }
 
 .fi-sidebar-group,
@@ -127,85 +168,388 @@ html.dark {
     row-gap: 0.125rem;
 }
 
-.fi-sidebar-group-btn {
-    padding: 0.25rem 0.5rem;
-}
-
-.fi-sidebar-group-label {
-    color: var(--re-rail-muted);
+/* Captions. HumIQ writes its own ("Recent") the same way. A caption belongs to the first row of its section that the
+ * person can see, so it is never left alone and never missing. */
+.re-module:is(
+        [data-section="Customers"]:not([data-section="Customers"] ~ *),
+        [data-section="Hiring"]:not([data-section="Hiring"] ~ *),
+        [data-section="Team & Results"]:not([data-section="Team & Results"] ~ *),
+        [data-section="Tools & Setup"]:not([data-section="Tools & Setup"] ~ *),
+        [data-section="Platform"]:not([data-section="Platform"] ~ *)
+    )::before {
+    content: attr(data-section);
+    padding: 0.75rem 0.625rem 0.25rem;
+    color: var(--re-caption-text);
     font-size: 0.6875rem;
     font-weight: 600;
-    letter-spacing: 0.045em;
-    line-height: 1.125rem;
+    letter-spacing: 0.07em;
+    line-height: 1rem;
+    text-transform: uppercase;
 }
 
-.fi-sidebar-group.fi-active > .fi-sidebar-group-btn .fi-sidebar-group-label {
-    color: var(--re-accent);
+.fi-sidebar:not(.fi-sidebar-open) .re-module:is(
+        [data-section="Customers"]:not([data-section="Customers"] ~ *),
+        [data-section="Hiring"]:not([data-section="Hiring"] ~ *),
+        [data-section="Team & Results"]:not([data-section="Team & Results"] ~ *),
+        [data-section="Tools & Setup"]:not([data-section="Tools & Setup"] ~ *),
+        [data-section="Platform"]:not([data-section="Platform"] ~ *)
+    )::before {
+    content: "";
+    margin: 0.375rem;
+    border-top: 1px solid rgb(255 255 255 / 18%);
+    padding: 0;
 }
 
-.fi-sidebar-group-btn .fi-icon,
-.fi-sidebar-group-collapse-btn,
-.fi-sidebar-group-dropdown-trigger-btn .fi-icon {
-    color: var(--re-rail-muted) !important;
+/* Rows: a module's header, or a page that stands alone. */
+.re-module:not(.fi-collapsible) > .fi-sidebar-group-btn {
+    display: none;
 }
 
-.fi-sidebar-item-btn {
-    gap: 0.625rem;
+.fi-sidebar :is(.fi-sidebar-item-btn, .fi-sidebar-group-btn) {
+    gap: var(--re-row-gap);
     border-radius: 0.5rem;
-    padding: 0.4375rem 0.625rem;
+    padding: var(--re-row-padding) 0.5rem;
+    transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.fi-sidebar-item-btn > .fi-sidebar-item-label {
-    color: var(--re-rail-text);
-    font-size: 0.8438rem;
+.fi-sidebar :is(.fi-sidebar-item-btn, .fi-sidebar-group-btn) > :is(.fi-sidebar-item-label, .fi-sidebar-group-label) {
+    overflow: hidden;
+    color: var(--re-row-text);
+    font-size: var(--re-row-font);
     font-weight: 500;
+    letter-spacing: normal;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: color 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.fi-sidebar-item-btn > .fi-icon {
-    width: 1.1875rem;
-    height: 1.1875rem;
-    color: var(--re-rail-muted);
-}
-
-.fi-sidebar-item.fi-sidebar-item-has-url > .fi-sidebar-item-btn:is(:hover, :focus-visible),
-.fi-sidebar-group-dropdown-trigger-btn:is(:hover, :focus-visible) {
+.fi-sidebar :is(.fi-sidebar-item-btn, .fi-sidebar-group-btn):hover,
+.fi-sidebar .fi-sidebar-item-btn:focus-visible,
+.fi-sidebar .fi-sidebar-group-dropdown-trigger-btn:is(:hover, :focus-visible) {
     background-color: var(--re-rail-hover);
 }
 
-.fi-sidebar-item-btn:focus-visible,
-.fi-sidebar-group-dropdown-trigger-btn:focus-visible {
+.fi-sidebar :is(.fi-sidebar-item-btn, .fi-sidebar-group-dropdown-trigger-btn, .fi-sidebar-group-collapse-btn):focus-visible {
     box-shadow: 0 0 0 2px var(--re-accent);
 }
 
-.fi-sidebar-item-btn:hover > .fi-sidebar-item-label,
-.fi-sidebar-item-btn:hover > .fi-icon {
+.fi-sidebar :is(.fi-sidebar-item-btn, .fi-sidebar-group-btn):hover > :is(.fi-sidebar-item-label, .fi-sidebar-group-label),
+.fi-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label,
+.re-module.fi-collapsible:is(.fi-active, :not(.fi-collapsed)) > .fi-sidebar-group-btn > .fi-sidebar-group-label {
     color: #fff;
 }
 
-.fi-sidebar-item.fi-active > .fi-sidebar-item-btn,
-.fi-sidebar-item.fi-active.fi-sidebar-item-has-url > .fi-sidebar-item-btn:hover {
-    background-color: var(--re-rail-active);
-    box-shadow: inset 3px 0 0 var(--re-accent);
-}
-
-.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label,
-.fi-sidebar-item-has-active-child-items > .fi-sidebar-item-btn > .fi-sidebar-item-label {
-    color: #fff;
+/* Where you are, and the module that is open, a little stronger. */
+.fi-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label,
+.re-module.fi-collapsible:is(.fi-active, :not(.fi-collapsed)) > .fi-sidebar-group-btn > .fi-sidebar-group-label {
     font-weight: 600;
 }
 
-.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-icon,
-.fi-sidebar-item-has-active-child-items > .fi-sidebar-item-btn > .fi-icon {
-    color: var(--re-accent);
+.fi-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn,
+.re-module.fi-collapsible.fi-active > .fi-sidebar-group-btn {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--re-hue) 15%, transparent), color-mix(in srgb, var(--re-hue) 3%, transparent));
 }
 
-.fi-sidebar .fi-tenant-menu {
-    margin: 0.75rem 0.75rem 0;
+/* The tile: the icon's own box. */
+.fi-sidebar :is(.fi-sidebar-item-btn, .fi-sidebar-group-btn, .fi-sidebar-group-dropdown-trigger-btn) > .fi-icon {
+    flex: none;
+    box-sizing: border-box;
+    width: var(--re-row-tile);
+    height: var(--re-row-tile);
+    border-radius: var(--re-row-tile-radius);
+    padding: var(--re-row-icon-inset);
+    background: color-mix(in srgb, var(--re-hue) 13%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--re-hue) 22%, transparent);
+    color: var(--re-hue) !important;
+    transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1), scale 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.fi-sidebar :is(.fi-sidebar-item-btn, .fi-sidebar-group-btn, .fi-sidebar-group-dropdown-trigger-btn):hover > .fi-icon {
+    background: color-mix(in srgb, var(--re-hue) 22%, transparent);
+    scale: 1.06;
+}
+
+.fi-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-icon,
+.re-module.fi-collapsible.fi-active > .fi-sidebar-group-btn > .fi-icon,
+.fi-sidebar .re-module.fi-active .fi-sidebar-group-dropdown-trigger-btn > .fi-icon {
+    background: linear-gradient(140deg, var(--re-hue), color-mix(in srgb, var(--re-hue) 58%, var(--re-rail-from)));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 8px 18px -8px color-mix(in srgb, var(--re-hue) 80%, transparent);
+    color: var(--re-rail-from) !important;
+}
+
+/* The plus of a closed module. Open, it fills with the hue and turns into a minus. */
+.fi-sidebar .fi-sidebar-group-collapse-btn {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    margin-inline-start: -0.375rem;
+    border-radius: 9999px;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+    rotate: 180deg;
+    transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1), rotate 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.fi-sidebar .fi-collapsed .fi-sidebar-group-collapse-btn {
+    rotate: 0deg;
+}
+
+.fi-sidebar .fi-sidebar-group-collapse-btn > .fi-icon {
+    display: none;
+}
+
+.fi-sidebar .fi-sidebar-group-collapse-btn::before,
+.fi-sidebar .fi-sidebar-group-collapse-btn::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 1px);
+    left: calc(50% - 0.25rem);
+    width: 0.5rem;
+    height: 2px;
+    border-radius: 1px;
+    background-color: var(--re-rail-muted);
+    transition: rotate 360ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.fi-sidebar .fi-collapsed .fi-sidebar-group-collapse-btn::after {
+    rotate: 90deg;
+}
+
+.fi-sidebar .fi-sidebar-group-btn:hover > .fi-sidebar-group-collapse-btn {
+    background-color: color-mix(in srgb, var(--re-hue) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--re-hue) 60%, transparent);
+}
+
+.fi-sidebar .fi-sidebar-group-btn:hover > .fi-sidebar-group-collapse-btn::before,
+.fi-sidebar .fi-sidebar-group-btn:hover > .fi-sidebar-group-collapse-btn::after {
+    background-color: var(--re-hue);
+}
+
+.fi-sidebar .re-module:not(.fi-collapsed) > .fi-sidebar-group-btn > .fi-sidebar-group-collapse-btn {
+    background-color: var(--re-hue);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--re-hue) 16%, transparent), 0 4px 12px -4px color-mix(in srgb, var(--re-hue) 70%, transparent);
+}
+
+.fi-sidebar .re-module:not(.fi-collapsed) > .fi-sidebar-group-btn > .fi-sidebar-group-collapse-btn::before,
+.fi-sidebar .re-module:not(.fi-collapsed) > .fi-sidebar-group-btn > .fi-sidebar-group-collapse-btn::after {
+    background-color: var(--re-rail-from);
+}
+
+/* The pages of an open module. */
+.re-module.fi-collapsible > .fi-sidebar-group-items {
+    animation: re-module-pages 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes re-module-pages {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+
+.re-module:not(.fi-collapsible) .fi-sidebar-item-grouped-border {
+    display: none;
+}
+
+/* The dots stand under the middle of the tile, the names under the module's name. */
+.re-module.fi-collapsible .fi-sidebar-item-btn {
+    gap: calc(var(--re-row-tile) / 2 + var(--re-row-gap) - 0.75rem);
+    padding: var(--re-page-padding) 0.625rem var(--re-page-padding) calc(var(--re-row-tile) / 2 - 0.25rem);
+}
+
+.re-module.fi-collapsible .fi-sidebar-item-btn > .fi-sidebar-item-label {
+    color: var(--re-page-text);
+    line-height: 1.25rem;
+}
+
+.re-module.fi-collapsible .fi-sidebar-item-btn:is(:hover, :focus-visible) > .fi-sidebar-item-label {
+    color: #fff;
+}
+
+.re-module.fi-collapsible .fi-sidebar-item-grouped-border {
+    flex: none;
+    height: 1.25rem;
+}
+
+.re-module.fi-collapsible .fi-sidebar-item-grouped-border > * {
+    background-color: color-mix(in srgb, var(--re-hue) 24%, var(--re-rail-from));
+}
+
+/* Each page draws the thread up to the page before it, so it has no breaks. */
+.re-module.fi-collapsible .fi-sidebar-item-grouped-border-part-not-first {
+    top: auto;
+    bottom: 50%;
+    height: calc(2 * var(--re-page-padding) + 1.25rem + 0.125rem);
+}
+
+.re-module.fi-collapsible .fi-sidebar-item-grouped-border-part-not-last {
+    display: none;
+}
+
+.re-module.fi-collapsible .fi-sidebar-item-grouped-border-part {
+    z-index: 1;
+}
+
+.re-module.fi-collapsible .fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+    background: color-mix(in srgb, var(--re-hue) 12%, transparent);
+}
+
+.re-module.fi-collapsible .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label {
+    color: var(--re-hue);
+    font-weight: 500;
+}
+
+.re-module.fi-collapsible .fi-sidebar-item.fi-active .fi-sidebar-item-grouped-border-part {
+    width: 9px;
+    height: 9px;
+    background-color: var(--re-hue);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--re-hue) 26%, transparent);
+}
+
+/* Recent, at the foot of the menu: after the last module, or on the menu's lower edge when there is room. */
+.re-recent {
+    margin-top: auto;
+    padding-top: 0.625rem;
+}
+
+.re-recent-caption {
+    border-top: 1px solid var(--re-rail-line);
+    padding: 0.75rem 0.625rem 0.25rem;
+    color: var(--re-caption-text);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    line-height: 1rem;
+    text-transform: uppercase;
+}
+
+.re-recent-item {
+    display: flex;
+    align-items: center;
+    gap: 0.9375rem;
+    border-radius: 0.5rem;
+    padding: var(--re-row-padding) 0.625rem var(--re-row-padding) 0.9375rem;
+    color: var(--re-page-text);
+    font-size: var(--re-row-font);
+    font-weight: 500;
+    line-height: 1.125rem;
+    outline: none;
+}
+
+.re-recent-item::before {
+    content: "";
+    flex: none;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background-color: var(--re-rail-muted);
+}
+
+.re-recent-item:is(:hover, :focus-visible) {
+    background-color: var(--re-rail-hover);
+    color: #fff;
+}
+
+.re-recent-item:focus-visible {
+    box-shadow: 0 0 0 2px var(--re-accent);
+}
+
+.re-recent-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Collapsed menu: the tiles alone; a click on a module lists its pages beside it. */
+@media (min-width: 64rem) {
+    .fi-sidebar:not(.fi-sidebar-open) .fi-sidebar-nav {
+        padding-inline: 0;
+        scrollbar-gutter: auto;
+        scrollbar-width: none;
+    }
+
+    .fi-sidebar:not(.fi-sidebar-open) .fi-sidebar-nav-groups {
+        margin-inline: auto;
+    }
+
+    .fi-sidebar:not(.fi-sidebar-open) .re-recent {
+        display: none;
+    }
+
+    /* At once, or an open module's dots stay without their names while the menu folds. */
+    .fi-sidebar:not(.fi-sidebar-open) .re-module.fi-collapsible > .fi-sidebar-group-items {
+        display: none !important;
+    }
+
+    .fi-sidebar:not(.fi-sidebar-open) :is(.fi-sidebar-item-btn, .fi-sidebar-group-dropdown-trigger-btn) {
+        padding: 0.25rem;
+        background: none;
+        box-shadow: none;
+    }
+}
+
+@media (max-width: 63.99rem) {
+    html:root {
+        --sidebar-width: 17.5rem !important;
+    }
+}
+
+/* Fourteen modules, where HumIQ has eight: closer rows, so that they and Recent fit with little or no scrolling. */
+@media (min-width: 64rem) {
+    .fi-sidebar {
+        --re-row-tile: 1.625rem;
+        --re-row-tile-radius: 0.5625rem;
+        --re-row-icon-inset: 0.3125rem;
+        --re-row-padding: 0.25rem;
+        --re-row-gap: 0.625rem;
+        --re-page-padding: 0.1875rem;
+        --re-row-font: 0.8125rem;
+    }
+
+    .fi-sidebar-nav {
+        padding: 0.625rem 0.5rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fi-sidebar :is(.fi-icon, .fi-sidebar-group-collapse-btn),
+    .fi-sidebar .fi-sidebar-group-collapse-btn::before,
+    .fi-sidebar .fi-sidebar-group-collapse-btn::after {
+        transition: none;
+    }
+
+    .re-module.fi-collapsible > .fi-sidebar-group-items {
+        animation: none;
+    }
+}
+
+/* The organisation in the phone's menu drawer. On a computer it is in the top bar. */
+.fi-sidebar .re-organisation {
+    border-radius: 0.5rem;
+    box-shadow: inset 0 0 0 1px var(--re-rail-line);
+    background-color: rgb(255 255 255 / 5%);
+    margin-bottom: 0.625rem;
+    padding: 0.4375rem 0.5rem;
+}
+
+.fi-sidebar .re-organisation:has(.fi-tenant-menu) {
+    padding: 0;
+}
+
+.fi-sidebar .re-organisation .fi-tenant-menu {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+@media (min-width: 64rem) {
+    .fi-sidebar .re-organisation {
+        display: none;
+    }
 }
 
 .fi-sidebar .fi-tenant-menu-trigger {
-    border: 1px solid var(--re-rail-line);
-    background-color: rgb(255 255 255 / 5%);
     padding: 0.4375rem 0.625rem;
 }
 
@@ -213,7 +557,7 @@ html.dark {
     background-color: rgb(255 255 255 / 10%);
 }
 
-.fi-sidebar .fi-tenant-menu-trigger .fi-tenant-menu-trigger-tenant-name {
+.fi-sidebar .re-organisation :is(.re-organisation-name, .fi-tenant-menu-trigger-tenant-name) {
     color: #fff;
 }
 
@@ -243,25 +587,111 @@ html.dark {
 
     .fi-topbar-start {
         align-self: stretch;
+        margin-inline-end: 0.75rem;
+    }
+
+    /* The navy corner is the top of the menu: as wide as it, and only the mark when the menu is collapsed. */
+    .fi-topbar-start > a {
+        display: flex;
+        align-items: center;
+        align-self: stretch;
         width: var(--sidebar-width);
-        margin-inline-end: 1rem;
-        padding-inline: 0.75rem;
+        padding-inline: 1.125rem;
+        overflow: hidden;
         background-color: var(--re-rail-from);
     }
 
     .fi-topbar-start .fi-logo {
-        margin-inline-start: 0.375rem;
+        margin-inline-start: 0;
         color: #fff;
+    }
+
+    .fi-body-has-sidebar-collapsible-on-desktop:has(.fi-main-sidebar:not(.fi-sidebar-open, [x-cloak])) .fi-topbar-start > a {
+        justify-content: center;
+        width: var(--sidebar-collapsed-width);
+        padding-inline: 0;
+    }
+
+    .fi-body-has-sidebar-collapsible-on-desktop:has(.fi-main-sidebar:not(.fi-sidebar-open, [x-cloak])) .fi-topbar-start .re-logo-mark + span {
+        display: none;
+    }
+
+    .fi-topbar-collapse-sidebar-btn-ctn {
+        order: 1;
+        margin-inline-start: 0.75rem;
     }
 
     .fi-topbar-start .fi-icon-btn {
-        color: var(--re-rail-muted);
+        color: var(--re-ink-muted);
     }
 
     .fi-topbar-start .fi-icon-btn:hover {
-        background-color: var(--re-rail-hover);
-        color: #fff;
+        background-color: var(--re-surface-muted);
+        color: var(--re-ink);
     }
+}
+
+/* The organisation, beside the person's own menu. A long name is cut; the full one shows on hover. */
+.re-organisation {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.fi-topbar .re-organisation {
+    border-inline-start: 1px solid var(--re-line-strong);
+    padding-inline-start: 0.75rem;
+}
+
+@media (max-width: 63.99rem) {
+    .fi-topbar .re-organisation {
+        display: none;
+    }
+}
+
+.re-organisation .fi-tenant-menu {
+    min-width: 0;
+}
+
+.re-organisation .fi-tenant-menu-trigger {
+    gap: 0.5rem;
+}
+
+.fi-topbar .re-organisation .fi-tenant-menu-trigger {
+    padding: 0.1875rem 0.375rem;
+}
+
+.re-organisation .fi-tenant-menu-trigger-text {
+    min-width: 0;
+}
+
+/* Filament hides the name and the arrow with the menu; in the top bar they stay. */
+.fi-topbar .re-organisation .fi-tenant-menu-trigger :is(.fi-tenant-menu-trigger-text, .fi-icon) {
+    display: block !important;
+}
+
+.re-organisation .fi-tenant-menu-trigger .fi-icon {
+    width: 1rem;
+    height: 1rem;
+}
+
+.re-organisation .fi-tenant-avatar {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.4375rem;
+}
+
+.re-organisation :is(.re-organisation-name, .fi-tenant-menu-trigger-tenant-name) {
+    display: block;
+    max-width: 14rem;
+    overflow: hidden;
+    color: var(--re-ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .fi-topbar-end {
@@ -636,7 +1066,402 @@ a.fi-wi-stats-overview-stat:hover {
     color: var(--primary-400);
 }
 
-/* Sign-in, password reset and MFA: the card on the brand's navy. */
+/*
+ * Sign-in (views/filament/layouts/sign-in.blade.php): the product and the website's hero on the left, the organisation
+ * and the form on the right. The hero's own look comes from the website's stylesheet (resources/css/site.css), loaded on
+ * this page only; here is just how it sits in the page. site.css is unlayered and loads later, hence the two classes.
+ */
+html:has(.re-signin) {
+    color-scheme: light;
+    scrollbar-gutter: auto;
+}
+
+html.dark:has(.re-signin) {
+    color-scheme: dark;
+}
+
+.re-signin {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    min-height: 100dvh;
+    background-color: var(--re-surface);
+}
+
+.re-signin .re-signin-stage {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0.875rem 1.25rem;
+}
+
+.re-signin-stage :is(.re-signin-words, .re-signin-visual),
+.re-signin-stage > .re-signin-banner {
+    display: none;
+}
+
+.re-signin-panel {
+    display: grid;
+    justify-items: center;
+    align-items: center;
+    padding: 2rem 1.25rem 3rem;
+    outline: none;
+}
+
+.re-signin-form {
+    display: grid;
+    gap: 1.75rem;
+    width: 100%;
+    max-width: 25rem;
+}
+
+.re-signin-form .fi-simple-header {
+    align-items: flex-start;
+}
+
+.re-signin-form :is(.fi-simple-header-heading, .fi-simple-header-subheading) {
+    text-align: start;
+}
+
+.re-signin-form .fi-simple-header-heading {
+    font-size: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.028em;
+    line-height: 1.15;
+    color: var(--re-ink);
+}
+
+/* Comfortable fields and the website's own round button. */
+.re-signin-form .fi-input-wrp {
+    border-radius: 0.75rem;
+}
+
+.re-signin-form .fi-input {
+    min-height: 2.75rem;
+    font-size: 0.9375rem;
+}
+
+.re-signin-form .fi-btn[type='submit'] {
+    min-height: 2.875rem;
+    border-radius: 9999px;
+    background-image: linear-gradient(180deg, color-mix(in oklab, var(--primary-500) 92%, white), var(--primary-600));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 10px 22px -12px color-mix(in oklab, var(--primary-600) 90%, transparent);
+    font-size: 0.9375rem;
+    transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.re-signin-form .fi-btn[type='submit']:hover {
+    transform: translateY(-1px);
+}
+
+@media (min-width: 64rem) {
+    .re-signin {
+        grid-template-columns: minmax(0, 1.16fr) minmax(27rem, 1fr);
+        grid-template-rows: 1fr;
+    }
+
+    .re-signin .re-signin-stage {
+        justify-content: space-between;
+        gap: clamp(1.5rem, 3.5vh, 2.75rem);
+        padding: clamp(1.75rem, 4vh, 3rem) clamp(2rem, 4vw, 4.5rem);
+    }
+
+    .re-signin-stage .re-signin-words {
+        display: grid;
+        max-width: 38rem;
+    }
+
+    /* The words stand under the circle on one centre line; together they sit in the middle of the side. */
+    .re-signin-stage:not(.has-banner) .re-signin-words {
+        align-self: center;
+        justify-items: center;
+        max-width: 42rem;
+        margin-bottom: auto;
+        text-align: center;
+    }
+
+    .re-signin-stage:not(.has-banner) .re-signin-words .ps-h1 em {
+        display: block;
+        width: fit-content;
+        margin-inline: auto;
+    }
+
+    .re-signin-stage .re-signin-words .ps-h1 {
+        font-size: clamp(2.125rem, 3.3vw, 3.25rem);
+    }
+
+    /* The website hero's turning circle, as large as the height left over the words allows. */
+    .re-signin-stage .re-signin-visual {
+        display: grid;
+        flex: 1 1 0;
+        place-items: center;
+        min-height: 0;
+        max-height: 33rem;
+        margin-top: auto;
+        container-type: size;
+    }
+
+    .re-signin-visual .ps-vis {
+        width: 100%;
+        max-width: none;
+        padding: 0;
+    }
+
+    .re-signin-visual .ps-orbit {
+        width: min(30rem, 100cqw - 3rem, 100cqh - 3rem);
+    }
+
+    .re-signin-visual .ps-orbit-ring span {
+        --re-orbit-icon: clamp(1.75rem, 11cqh, 2.875rem);
+        top: calc(50% - var(--re-orbit-icon) / 2);
+        left: calc(50% - var(--re-orbit-icon) / 2);
+        width: var(--re-orbit-icon);
+        height: var(--re-orbit-icon);
+        border-radius: 33%;
+    }
+
+    .re-signin-visual .ps-orbit-ring svg {
+        width: 48%;
+        height: 48%;
+    }
+
+    .re-signin-stage.has-banner > .re-signin-banner {
+        display: block;
+    }
+
+    .re-signin-panel {
+        padding: 3rem clamp(2rem, 4vw, 4rem);
+    }
+}
+
+/* A very low window has room for the words only. */
+@media (min-width: 64rem) and (max-height: 37.5rem) {
+    .re-signin-stage .re-signin-visual {
+        display: none;
+    }
+
+    .re-signin-stage .re-signin-words {
+        margin-block: auto;
+    }
+}
+
+/* A banner fills the side; the navy over it keeps the name and the words readable on any picture. */
+.re-signin-banner {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.re-signin .re-signin-stage .re-signin-banner {
+    height: 100%;
+}
+
+@media (min-width: 64rem) {
+    .re-signin .re-signin-stage.has-banner::before {
+        background: linear-gradient(180deg, rgb(0 19 38 / 72%) 0%, rgb(0 19 38 / 22%) 34%, rgb(0 19 38 / 50%) 62%, rgb(0 19 38 / 90%) 100%);
+    }
+
+    .re-signin .re-signin-stage.has-banner::after {
+        display: none;
+    }
+}
+
+/* The product's name and logo, on navy. */
+.re-product {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.6875rem;
+    color: #fff;
+}
+
+.re-product-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.6875rem;
+    background: linear-gradient(135deg, #13b0a3, #00676a);
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.re-product-logo {
+    width: auto;
+    max-width: 15rem;
+    height: 2.5rem;
+    object-fit: contain;
+    object-position: left center;
+}
+
+.re-product-name {
+    font-size: 1.625rem;
+    font-weight: 600;
+    letter-spacing: -0.028em;
+    line-height: 1;
+}
+
+.re-product-name b {
+    font-weight: inherit;
+    color: #5fe0cb;
+}
+
+/* The organisation's logo and name, over the form. */
+.re-client {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    min-width: 0;
+}
+
+.re-client-logo {
+    flex: none;
+    width: auto;
+    max-width: 10rem;
+    height: 3.25rem;
+    object-fit: contain;
+    object-position: left center;
+}
+
+/* Logos are drawn for white paper. */
+.dark .re-client-logo {
+    padding: 0.375rem 0.5rem;
+    border-radius: 0.625rem;
+    background-color: #fff;
+}
+
+.re-client-initials {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 3.25rem;
+    height: 3.25rem;
+    border-radius: 0.875rem;
+    background: linear-gradient(150deg, #0a8a84, #00345c);
+    color: #fff;
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+.re-client-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 1.1875rem;
+    font-weight: 600;
+    letter-spacing: -0.016em;
+    line-height: 1.3;
+    color: var(--re-ink);
+    text-wrap: balance;
+}
+
+/* The page in small, where its name, logo and banner are edited. */
+.re-signin-preview {
+    display: grid;
+    grid-template-columns: 1.16fr 1fr;
+    max-width: 44rem;
+    min-height: 17rem;
+    overflow: hidden;
+    border-radius: 0.875rem;
+    background-color: var(--re-surface);
+    box-shadow: 0 0 0 1px var(--re-line), var(--re-shadow);
+    font-size: 0.8125rem;
+}
+
+.re-signin-preview-stage {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem;
+    background: radial-gradient(60% 60% at 82% 18%, rgb(64 217 193 / 28%), transparent 70%), linear-gradient(165deg, #00305a 0%, #002442 42%, #001326 100%);
+}
+
+.re-signin-preview-stage.has-banner::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(180deg, rgb(0 19 38 / 72%), rgb(0 19 38 / 22%) 34%, rgb(0 19 38 / 90%));
+    content: '';
+}
+
+.re-signin-preview-stage p {
+    max-width: 17rem;
+    color: #fff;
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+}
+
+.re-signin-preview-stage em {
+    font-style: normal;
+    color: #5fe0cb;
+}
+
+.re-signin-preview-stage:not(.has-banner) p {
+    margin-inline: auto;
+    text-align: center;
+}
+
+.re-signin-preview-stage:not(.has-banner) em {
+    display: block;
+}
+
+.re-signin-preview .re-product {
+    zoom: 0.7;
+}
+
+.re-signin-preview .re-client {
+    margin-bottom: 0.375rem;
+    zoom: 0.75;
+}
+
+.re-signin-preview-form {
+    display: grid;
+    align-content: center;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 1.25rem;
+    color: var(--re-ink);
+}
+
+.re-signin-preview-form > i {
+    height: 1.625rem;
+    border-radius: 0.4375rem;
+    background-color: var(--re-surface-muted);
+    box-shadow: inset 0 0 0 1px var(--re-line-strong);
+}
+
+.re-signin-preview-form > i.is-button {
+    border-radius: 9999px;
+    background-color: var(--primary-600);
+    box-shadow: none;
+}
+
+.re-signin-preview-notice {
+    padding: 0.375rem 0.5rem;
+    border-radius: 0.4375rem;
+    background-color: color-mix(in oklab, var(--primary-500) 12%, var(--re-surface));
+    font-size: 0.75rem;
+}
+
+.re-signin-preview-form > u {
+    font-size: 0.75rem;
+}
+
+@media (max-width: 39.99rem) {
+    .re-signin-preview {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* MFA set-up, the organisation chooser and other single-card pages: the card on the brand's navy. */
 .fi-simple-layout {
     background:
         radial-gradient(60rem 36rem at 85% -10%, color-mix(in oklab, var(--re-accent) 20%, transparent), transparent 65%),
@@ -697,8 +1522,36 @@ a.fi-wi-stats-overview-stat:hover {
     .re-journey {
         display: flex;
         align-items: center;
-        min-width: 0;
+        flex: none;
         margin-inline-end: auto;
+    }
+}
+
+/* On a laptop the journey, the search box and the organisation share the bar: each gives up what it can spare. */
+@media (min-width: 80rem) and (max-width: 104.99rem) {
+    .re-journey-link {
+        display: none;
+    }
+}
+
+@media (min-width: 80rem) and (max-width: 95.99rem) {
+    .re-command-trigger-hint {
+        display: none;
+    }
+}
+
+@media (min-width: 80rem) and (max-width: 89.99rem) {
+    .re-command-trigger kbd {
+        display: none;
+    }
+
+    .re-journey-step {
+        gap: 0.25rem;
+        padding-inline-end: 0.375rem;
+    }
+
+    .fi-topbar-end {
+        column-gap: 0.5rem;
     }
 }
 
@@ -876,6 +1729,14 @@ a.fi-wi-stats-overview-stat:hover {
     padding: 0.625rem 1rem;
 }
 
+.re-person-photo {
+    width: 3.5rem;
+    height: 4.5rem;
+    border-radius: 0.5rem;
+    object-fit: cover;
+    box-shadow: 0 0 0 1px var(--re-line-strong);
+}
+
 .re-person-meta,
 .re-work-meta {
     color: var(--re-ink-muted);
@@ -934,6 +1795,104 @@ a.fi-wi-stats-overview-stat:hover {
     font-weight: 550;
     line-height: 1.25rem;
     overflow-wrap: anywhere;
+}
+
+/*
+ * The information form a candidate filled in, laid out like the paper sheet it replaces.
+ */
+.re-sheet {
+    display: grid;
+    gap: 1.25rem;
+    color: var(--re-ink);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.re-sheet-head {
+    display: flex;
+    flex-wrap: wrap-reverse;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.re-sheet-facts {
+    display: grid;
+    flex: 1 1 20rem;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.75rem 1.25rem;
+}
+
+.re-sheet-facts dt,
+.re-sheet figcaption {
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+}
+
+.re-sheet-facts dd {
+    font-weight: 550;
+    overflow-wrap: anywhere;
+}
+
+.re-sheet-photo {
+    width: 8rem;
+    aspect-ratio: 3 / 4;
+    border-radius: 0.5rem;
+    object-fit: cover;
+    box-shadow: 0 0 0 1px var(--re-line-strong);
+}
+
+.re-sheet h4 {
+    margin-bottom: 0.375rem;
+    font-weight: 600;
+}
+
+.re-sheet-scroll {
+    overflow-x: auto;
+    border-radius: 0.5rem;
+    box-shadow: inset 0 0 0 1px var(--re-line);
+}
+
+.re-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.re-sheet :is(th, td) {
+    padding: 0.5rem 0.75rem;
+    text-align: start;
+    vertical-align: top;
+}
+
+.re-sheet th {
+    background-color: var(--re-surface-muted);
+    color: var(--re-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.re-sheet tbody tr {
+    border-top: 1px solid var(--re-line);
+}
+
+.re-sheet-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+/* The ink is dark on a clear background, so it keeps its white paper in the dark theme. */
+.re-sheet-signature {
+    height: 5rem;
+    max-width: 100%;
+    border-radius: 0.5rem;
+    background-color: #fff;
+    box-shadow: 0 0 0 1px var(--re-line-strong);
+    object-fit: contain;
 }
 
 .re-work-head {
@@ -1041,19 +2000,31 @@ a.fi-wi-stats-overview-stat:hover {
 /*
  * The command search: a box in the top bar that opens one search for candidates, actions and pages.
  */
-.re-command-trigger {
+.re-command-bar {
     display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
+    align-items: stretch;
     border-radius: 9999px;
     background-color: var(--re-surface-muted);
     box-shadow: inset 0 0 0 1px var(--re-line-strong);
-    padding: 0.375rem 0.5rem 0.375rem 0.75rem;
     color: var(--re-ink-muted);
     font-size: 0.8125rem;
     line-height: 1.25rem;
     white-space: nowrap;
+}
+
+.re-command-trigger {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    padding: 0.375rem 0.5rem 0.375rem 0.75rem;
     cursor: pointer;
+}
+
+.re-command-trigger:not(:last-child) {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
 }
 
 .re-command-trigger:hover,
@@ -1062,6 +2033,43 @@ a.fi-wi-stats-overview-stat:hover {
     box-shadow: inset 0 0 0 1.5px var(--primary-500);
     color: var(--re-ink);
     outline: none;
+}
+
+/* The unread count sits on the bell, clear of the person's picture beside it on a phone. */
+.fi-topbar-database-notifications-btn > .fi-icon-btn-badge-ctn {
+    inset-inline-start: 72%;
+    top: 0.4375rem;
+}
+
+/* The flash at the end of the search box: the Action Center, with how many actions are open. */
+.re-command-flash {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 0 9999px 9999px 0;
+    border-inline-start: 1px solid var(--re-line-strong);
+    padding-inline: 0.5625rem 0.6875rem;
+    color: var(--color-amber-600);
+}
+
+.re-command-flash:hover,
+.re-command-flash:focus-visible,
+.re-command-flash[aria-current] {
+    background-color: color-mix(in oklab, var(--color-amber-500) 14%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--color-amber-500);
+    outline: none;
+}
+
+.re-command-flash-count {
+    color: var(--color-amber-700);
+    font-size: 0.75rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.dark .re-command-flash,
+.dark .re-command-flash-count {
+    color: var(--color-amber-400);
 }
 
 .re-key,
@@ -1078,7 +2086,7 @@ a.fi-wi-stats-overview-stat:hover {
 }
 
 @media (min-width: 96rem) {
-    .re-command-trigger {
+    .re-command-bar {
         min-width: 18rem;
     }
 
@@ -1087,7 +2095,7 @@ a.fi-wi-stats-overview-stat:hover {
     }
 }
 
-/* On a phone only the magnifier fits beside the bell and the person's menu. */
+/* On a phone only the magnifier and the flash fit beside the bell and the person's menu. */
 @media (max-width: 47.99rem) {
     .re-command-trigger {
         padding: 0.5rem;
