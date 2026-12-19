@@ -2,12 +2,14 @@
 
 /**
  * Security guard (Phase 8.6 discovery): Filament treats a missing policy method as "allowed", so a
- * resource that offers a delete / force-delete / restore action (single or bulk) must have a policy
- * that defines the matching method — an explicit rule, never an accidental grant.
+ * resource that offers a create / delete / force-delete / restore action (single or bulk) must have a
+ * policy that defines the matching method — an explicit rule, never an accidental grant. In strict
+ * mode (APP_ENV local) a missing method is a 500 on the page (Payout History, 2026-12-18).
  */
-test('every destructive Filament action is backed by an explicit policy method', function (): void {
+test('every create and destructive Filament action is backed by an explicit policy method', function (): void {
     $root = dirname(__DIR__, 2);
     $required = [
+        'CreateAction' => 'create',
         'DeleteAction' => 'delete', 'ForceDeleteAction' => 'forceDelete', 'RestoreAction' => 'restore',
         'DeleteBulkAction' => 'deleteAny', 'ForceDeleteBulkAction' => 'forceDeleteAny', 'RestoreBulkAction' => 'restoreAny',
     ];

@@ -26,9 +26,13 @@ class RecruitmentDailyActivityResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPhone;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Recruiter Desk';
+
+    protected static ?int $navigationSort = 30;
 
     protected static ?string $navigationLabel = 'Daily Activities';
+
+    protected static ?string $modelLabel = 'daily activity';
 
     public static function form(Schema $schema): Schema
     {

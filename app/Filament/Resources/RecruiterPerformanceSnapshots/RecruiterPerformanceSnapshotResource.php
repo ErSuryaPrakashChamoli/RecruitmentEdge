@@ -27,9 +27,13 @@ class RecruiterPerformanceSnapshotResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Performance';
+    protected static string|UnitEnum|null $navigationGroup = 'Targets & Incentives';
+
+    protected static ?int $navigationSort = 20;
 
     protected static ?string $navigationLabel = 'Recruiter Performance';
+
+    protected static ?string $modelLabel = 'performance record';
 
     public static function form(Schema $schema): Schema
     {

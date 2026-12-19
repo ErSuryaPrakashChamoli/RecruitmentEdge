@@ -215,6 +215,7 @@ class DemoTenantSeeder extends Seeder
                     'current_city' => 'Bengaluru',
                     'qualification' => 'Any Graduate',
                     'total_experience' => 4,
+                    'relevant_experience' => 3,
                     'skills' => ['Sourcing', 'Communication'],
                     'source_id' => $source,
                 ]);
@@ -229,8 +230,11 @@ class DemoTenantSeeder extends Seeder
                     'status' => ApplicationStatus::Active,
                 ]);
 
-                if ($person['stage'] !== CandidateStage::Sourced) {
-                    app(StageTransitionService::class)->advance($application, $person['stage'], $recruiter, 'Demo story');
+                // One stage at a time, as a recruiter would.
+                while ($application->current_stage !== $person['stage']) {
+                    $next = app(StageTransitionService::class)->nextCanonicalStage($application);
+                    app(StageTransitionService::class)->advance($application, $next, $recruiter, 'Demo story');
+                    $application->refresh();
                 }
             }
         }

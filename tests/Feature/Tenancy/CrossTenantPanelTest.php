@@ -86,12 +86,27 @@ test('every resource lists only its own tenant\'s records, even for a view-all u
     }
 });
 
-test('search finds the tenant\'s own records and nothing of the other tenant', function (): void {
-    // The command palette is the panel's only search (Filament's global search field is off).
-    $results = fn (string $term): array => Livewire::test(CommandPalette::class)->set('search', $term)->get('results');
+test('global search finds the tenant\'s own records and nothing of the other tenant', function (): void {
+    // The command search (Ctrl K) is the panel's global search: what it lists, and whom each action offers to act on.
+    $titles = fn (string $term): array => collect(Livewire::test(CommandPalette::class)->set('search', $term)->get('results'))->pluck('title')->all();
 
-    expect(collect($results('ALPHA Candidate'))->pluck('title')->implode(' | '))->toContain('ALPHA Candidate')
-        ->and($results('BRAVO'))->toBe([]);
+    expect(implode(' | ', $titles('ALPHA Candidate')))->toContain('ALPHA Candidate')
+        ->and($titles('BRAVO'))->toBe([]);
+
+    $offered = function (string $command, string $term): array {
+        $search = Livewire::test(CommandPalette::class)->call('pick', $command)->set('search', $term);
+        expect($search->get('picking'))->toBe($command);
+
+        return collect($search->instance()->groups())->flatMap(fn (array $group): array => $group['items'])->pluck('title')->all();
+    };
+    $picks = collect(Livewire::test(CommandPalette::class)->get('catalog'))->filter(fn (array $command): bool => filled($command['pick'] ?? null))->keys();
+
+    expect($picks)->toContain('candidate:scheduleInterview')
+        ->and(implode(' | ', $offered('candidate:scheduleInterview', 'ALPHA')))->toContain('ALPHA Candidate');
+
+    foreach ($picks as $command) {
+        expect($offered($command, 'BRAVO'))->toBe([], "{$command} offers another tenant's record");
+    }
 });
 
 test('a table shows its own records, and its actions cannot reach another tenant\'s record by key', function (): void {

@@ -27,12 +27,14 @@ use Filament\Actions\ExportAction;
 use Filament\Actions\ForceDeleteBulkAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -95,11 +97,6 @@ class CandidateApplicationsTable
                     ->searchable(),
                 TrashedFilter::make(),
             ])
-            ->headerActions([
-                ExportAction::make()
-                    ->exporter(CandidateApplicationExporter::class)
-                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
-            ])
             ->recordActions([
                 ViewAction::make(),
                 self::raiseOfferAction()
@@ -115,6 +112,9 @@ class CandidateApplicationsTable
                 EditAction::make(),
             ])
             ->toolbarActions([
+                ExportAction::make()
+                    ->exporter(CandidateApplicationExporter::class)
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
                     ForceDeleteBulkAction::make(),
@@ -143,31 +143,53 @@ class CandidateApplicationsTable
     }
 
     /**
-     * Applications on a configured pipeline pick from that pipeline's allowed next stages
-     * (StageTransitionService::moveToStage() enforces the rules; users with pipeline.override may
-     * override them with a reason). Legacy applications keep the canonical stage list.
+     * "Move to next stage" — a wizard step, never a free choice (owner, 2026-12-18): the modal shows
+     * the whole journey and offers only the next stage (or the next stages the current stage
+     * explicitly lists); once saved, the stage after it unlocks. StageTransitionService enforces the
+     * same rule for every caller. Users with pipeline.override may still override, with a reason,
+     * audited.
      */
     public static function advanceStageAction(): Action
     {
         return Action::make('advanceStage')
-            ->label('Advance Stage')
+            ->label('Move to next stage')
             ->icon('heroicon-o-arrow-right-circle')
+            ->modalHeading(fn (CandidateApplication $record): string => 'Move '.($record->candidate?->full_name ?? 'candidate').' to the next stage')
+            ->modalSubmitActionLabel('Save and move')
+            ->modalWidth('2xl')
             ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
                 && (bool) auth()->user()?->can('transitionStage', $record))
-            ->schema(fn (CandidateApplication $record): array => $record->pipeline_stage_id !== null
-                ? self::pipelineStageFields($record)
-                : [
-                    Select::make('stage')
-                        ->label('New Stage')
-                        ->options(collect(CandidateStage::cases())
-                            ->filter(fn (CandidateStage $s) => $s->order() >= $record->current_stage->order())
-                            ->mapWithKeys(fn (CandidateStage $s) => [$s->value => $s->label()])
-                            ->all())
-                        ->default($record->current_stage->value)
-                        ->required(),
-                    Textarea::make('remarks'),
-                ])
+            ->schema(fn (CandidateApplication $record): array => self::stageMoveFields($record))
             ->action(fn (CandidateApplication $record, array $data) => self::performStageMove($record, $data));
+    }
+
+    /**
+     * The stepper and the next-step choice, for configured pipelines and the canonical stage list.
+     *
+     * @return array<int, Component>
+     */
+    public static function stageMoveFields(CandidateApplication $record): array
+    {
+        $journey = View::make('filament.components.stage-stepper')
+            ->viewData(['steps' => self::stageJourney($record)]);
+
+        if ($record->pipeline_stage_id !== null) {
+            return [$journey, ...self::pipelineStageFields($record)];
+        }
+
+        $next = app(StageTransitionService::class)->nextCanonicalStage($record);
+
+        return [
+            $journey,
+            Radio::make('stage')
+                ->label('Next stage')
+                ->options($next !== null ? [$next->value => $next->label()] : [])
+                ->default($next?->value)
+                ->required(),
+            Textarea::make('remarks')
+                ->placeholder('What happened at this step? (optional)')
+                ->rows(2),
+        ];
     }
 
     /**
@@ -177,23 +199,71 @@ class CandidateApplicationsTable
     {
         $transitions = app(StageTransitionService::class);
         $canOverride = (bool) auth()->user()?->can('pipeline.override');
+        $next = $transitions->allowedNextStages($record);
 
         return [
-            Toggle::make('override')
-                ->label('Override pipeline rules')
-                ->helperText('Move to any later stage, bypassing transition rules. A reason is required and the override is audited.')
-                ->visible($canOverride)
-                ->live(),
-            Select::make('pipeline_stage_id')
-                ->label('New Stage')
-                ->options(fn (Get $get): array => ($get('override') ? $transitions->overridableStages($record) : $transitions->allowedNextStages($record))
+            Radio::make('pipeline_stage_id')
+                ->label(fn (Get $get): string => $get('override') ? 'Move to (override)' : 'Next stage')
+                ->options(fn (Get $get): array => ($get('override') ? $transitions->overridableStages($record) : $next)
                     ->mapWithKeys(fn (RequisitionPipelineStage $stage) => [$stage->id => $stage->name])
                     ->all())
-                ->helperText(fn (): string => 'Currently: '.($record->pipelineStage?->name ?? $record->current_stage->label()))
+                ->default($next->count() === 1 ? $next->first()->id : null)
                 ->required(),
+            Toggle::make('override')
+                ->label('Override: skip to a later stage')
+                ->helperText('Only for corrections. A reason is required and the override is audited.')
+                ->visible($canOverride)
+                ->live(),
             Textarea::make('remarks')
+                ->placeholder(fn (Get $get): string => $get('override') ? 'Why must this candidate skip stages?' : 'What happened at this step? (optional)')
+                ->rows(2)
                 ->required(fn (Get $get): bool => (bool) $get('override')),
         ];
+    }
+
+    /**
+     * Every stage of the application's journey with its state, for the stepper.
+     *
+     * @return list<array{label: string, state: string}>
+     */
+    public static function stageJourney(CandidateApplication $record): array
+    {
+        $transitions = app(StageTransitionService::class);
+
+        if ($record->pipeline_stage_id !== null) {
+            $nextIds = $transitions->allowedNextStages($record)->pluck('id')->all();
+            $currentOrder = $record->pipelineStage?->sort_order;
+
+            return RequisitionPipelineStage::query()
+                ->where('requisition_id', $record->requisition_id)
+                ->current()
+                ->get()
+                ->map(fn (RequisitionPipelineStage $stage): array => [
+                    'label' => $stage->name,
+                    'state' => match (true) {
+                        $stage->id === $record->pipeline_stage_id => 'current',
+                        in_array($stage->id, $nextIds, true) => 'next',
+                        $currentOrder !== null && $stage->sort_order < $currentOrder => 'done',
+                        default => 'upcoming',
+                    },
+                ])
+                ->values()
+                ->all();
+        }
+
+        $next = $transitions->nextCanonicalStage($record);
+
+        return collect(CandidateStage::cases())
+            ->map(fn (CandidateStage $stage): array => [
+                'label' => $stage->label(),
+                'state' => match (true) {
+                    $stage === $record->current_stage => 'current',
+                    $stage === $next => 'next',
+                    $stage->order() < $record->current_stage->order() => 'done',
+                    default => 'upcoming',
+                },
+            ])
+            ->all();
     }
 
     /**

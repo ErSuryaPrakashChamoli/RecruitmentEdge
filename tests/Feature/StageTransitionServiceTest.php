@@ -26,6 +26,28 @@ test('transitioning forward updates the stage and writes a history row', functio
         ->and($history->new_stage)->toBe(CandidateStage::Connected);
 });
 
+test('advancing without a configured pipeline accepts only the next stage', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Sourced]);
+
+    expect(fn () => $this->service->advance($application, CandidateStage::Connected))
+        ->toThrow(DomainException::class, 'The next stage after Sourced is Contact Attempted.');
+    expect($application->fresh()->current_stage)->toBe(CandidateStage::Sourced);
+
+    $this->service->advance($application, CandidateStage::ContactAttempted);
+    $this->service->advance($application->fresh(), CandidateStage::Connected);
+
+    expect($application->fresh()->current_stage)->toBe(CandidateStage::Connected)
+        ->and($application->stageHistory()->count())->toBe(2);
+});
+
+test('there is nothing to advance to after the last stage', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::OnboardingCompleted]);
+
+    expect($this->service->nextCanonicalStage($application))->toBeNull();
+
+    $this->service->advance($application, CandidateStage::OnboardingCompleted);
+})->throws(DomainException::class, 'already at Onboarding Completed');
+
 test('transitioning backward is rejected', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Interested]);
 

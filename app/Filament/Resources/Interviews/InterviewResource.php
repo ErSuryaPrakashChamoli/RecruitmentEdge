@@ -27,7 +27,11 @@ class InterviewResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedVideoCamera;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Interviews';
+
+    protected static ?int $navigationSort = 20;
+
+    protected static ?string $navigationLabel = 'Interviews';
 
     public static function form(Schema $schema): Schema
     {

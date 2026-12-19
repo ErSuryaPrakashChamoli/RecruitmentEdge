@@ -15,7 +15,7 @@ use Filament\Support\Exceptions\Halt;
 /**
  * Phase 8.4: employment changes are explicit, confirmed actions that go through
  * EmployeeLifecycleService — making someone inactive suspends their login, reactivating lifts that
- * suspension. A separation is recorded under Administration → Separations.
+ * suspension. A separation is recorded under Organisation → Separations.
  */
 class EmploymentActions
 {

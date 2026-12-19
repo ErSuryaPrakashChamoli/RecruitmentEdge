@@ -13,7 +13,6 @@ use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Schema;
-use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
@@ -33,9 +32,11 @@ class PlatformAudit extends Page implements HasTable
     use InteractsWithPlatform;
     use InteractsWithTable;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentMagnifyingGlass;
+    protected static string|BackedEnum|null $navigationIcon = 'menu-audit';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Compliance';
+    protected static string|UnitEnum|null $navigationGroup = 'Platform';
+
+    protected static ?int $navigationSort = 10;
 
     protected static ?string $title = 'Platform audit';
 

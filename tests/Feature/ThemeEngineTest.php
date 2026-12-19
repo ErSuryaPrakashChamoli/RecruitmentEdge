@@ -14,14 +14,14 @@ beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
 });
 
-test('a user with no theme preference gets Executive Navy by default', function (): void {
+test('a user with no theme preference gets Navy & Teal, the HumIQ look, by default', function (): void {
     $user = User::factory()->create(['employee_id' => Employee::factory()->create()->id, 'theme' => null]);
     $user->assignRole('recruiter');
 
     actingAs($user)
         ->get('/admin/acme')
         ->assertSuccessful()
-        ->assertSee("setAttribute('data-app-theme', 'navy')", false);
+        ->assertSee("setAttribute('data-app-theme', 'navy_teal')", false);
 });
 
 test('a user\'s persisted theme is applied server-side on every page load, before any JS runs', function (): void {
@@ -60,7 +60,7 @@ test('an invalid theme value submitted to the profile page falls back to the def
     expect($user->fresh()->theme)->toBe(AppTheme::default()->value);
 });
 
-test('the theme gallery lists all 8 themes with real descriptions and best-for text, and marks the active one', function (): void {
+test('the theme gallery lists every theme with real descriptions and best-for text, and marks the active one', function (): void {
     $user = User::factory()->create(['employee_id' => Employee::factory()->create()->id, 'theme' => 'emerald']);
     $user->assignRole('recruiter');
 

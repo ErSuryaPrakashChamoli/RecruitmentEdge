@@ -35,7 +35,6 @@ class EditRecruitmentPipelineTemplate extends EditRecord
             ->map(fn (RecruitmentPipelineTemplateStage $row) => [
                 'recruitment_stage_id' => $row->recruitment_stage_id,
                 'sla_hours' => $row->sla_hours,
-                'is_skippable' => $row->is_skippable === null ? null : ($row->is_skippable ? '1' : '0'),
             ])
             ->all();
 

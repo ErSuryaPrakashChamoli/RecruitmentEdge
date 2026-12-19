@@ -29,7 +29,8 @@ test('the configuration page loads defaults and saves typed values, invalidating
         ->set('data.time_to_hire_start_point', 'requisition_opened')
         ->set('data.change_reason', 'Quarterly review')
         ->call('save')
-        ->assertHasNoFormErrors();
+        ->assertHasNoFormErrors()
+        ->assertRedirect(RecruitmentSettingResource::getUrl('index'));
 
     expect(RecruitmentSetting::get('candidate_stall_days'))->toBe(10)
         ->and(RecruitmentSetting::get('time_to_hire_start_point'))->toBe('requisition_opened')

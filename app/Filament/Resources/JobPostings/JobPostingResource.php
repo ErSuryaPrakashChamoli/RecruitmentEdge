@@ -31,7 +31,9 @@ class JobPostingResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMegaphone;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Distribution';
+    protected static string|UnitEnum|null $navigationGroup = 'Requisition & Sourcing';
+
+    protected static ?int $navigationSort = 20;
 
     protected static ?string $navigationLabel = 'Job Publishing';
 

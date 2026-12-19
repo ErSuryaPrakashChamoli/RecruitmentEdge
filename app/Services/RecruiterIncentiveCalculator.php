@@ -446,7 +446,7 @@ class RecruiterIncentiveCalculator
                 $this->approvals->adjust(
                     $sibling,
                     $newAmount - $pricedAt,
-                    self::RETROACTIVE_ADJUSTMENT_REASON.' to '.$slab->bandLabel($rule).' (₹'.number_format($newAmount, 2).')',
+                    self::RETROACTIVE_ADJUSTMENT_REASON.' to '.$slab->bandLabel($rule).' ('.IndianRupees::format($newAmount).')',
                 );
             }
         }

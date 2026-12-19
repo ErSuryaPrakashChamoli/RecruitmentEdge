@@ -179,7 +179,7 @@ class TalentSignalCalculator
 
         if ($budget !== null) {
             $applicable++;
-            $expected = $candidate->expected_salary !== null ? (float) $candidate->expected_salary : null;
+            $expected = $candidate->expectedYearlySalary();
             $present += $expected !== null ? 1 : 0;
             $max = $budget['data']['max'] ?? null;
             $components['compensation'] = [

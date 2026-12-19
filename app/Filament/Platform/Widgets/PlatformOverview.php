@@ -36,16 +36,18 @@ class PlatformOverview extends StatsOverviewWidget
         $closed = (int) $byStatus->sum() - $usable;
         $support = app(PlatformDirectory::class)->supportCounts();
         $cases = app(PlatformDirectory::class)->supportCaseCounts();
+        $failedPurges = TenantDeletionRequest::query()->where('status', DeletionRequestStatus::Failed->value)->count();
+        $criticalEvents = PlatformEvent::query()->where('severity', PlatformEventSeverity::Critical->value)->whereNull('acknowledged_at')->count();
 
         return [
             Stat::make('Tenants in use', $usable)->description("{$closed} closed, suspended or provisioning"),
             Stat::make('Open deletions', TenantDeletionRequest::query()->where('is_open', true)->count())
-                ->description(TenantDeletionRequest::query()->where('status', DeletionRequestStatus::Failed->value)->count().' failed purges')
-                ->color('danger'),
+                ->description("{$failedPurges} failed purges")
+                ->color($failedPurges > 0 ? 'danger' : 'gray'),
             Stat::make('Support access', $support['active'])->description("{$support['requested']} awaiting the tenant"),
-            Stat::make('Critical events', PlatformEvent::query()->where('severity', PlatformEventSeverity::Critical->value)->whereNull('acknowledged_at')->count())
+            Stat::make('Critical events', $criticalEvents)
                 ->description('Not acknowledged')
-                ->color('danger'),
+                ->color($criticalEvents > 0 ? 'danger' : 'gray'),
             Stat::make('Failed jobs', DB::table('failed_jobs')->count())->description('All tenants and the platform'),
             Stat::make('Compliance exports', ComplianceExport::query()->where('status', ComplianceExportStatus::Ready->value)->count())->description('Ready, until they expire'),
             // Programme PB-015.

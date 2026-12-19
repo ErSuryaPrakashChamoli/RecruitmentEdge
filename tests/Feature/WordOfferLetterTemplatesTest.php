@@ -175,7 +175,7 @@ test('a Word template is filled from the offer and sent to the candidate as a PD
     expect($renderer->sourceFor($offer))->toBe('word')
         ->and($renderer->pdf($offer))->toBe('%PDF-converted')
         ->and($converter->documentXml)->toContain('Asha Verma')
-        ->toContain('1,200,000.00')
+        ->toContain('12,00,000.00')
         ->not->toContain('${');
 });
 

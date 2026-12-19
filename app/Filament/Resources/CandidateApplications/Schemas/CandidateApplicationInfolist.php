@@ -19,9 +19,9 @@ class CandidateApplicationInfolist
 {
     public static function configure(Schema $schema): Schema
     {
-        return $schema->components([
+        return $schema->columns(1)->components([
             Section::make('Overview')
-                ->columns(3)
+                ->columns(4)
                 ->schema([
                     TextEntry::make('candidate.full_name')
                         ->label('Candidate'),

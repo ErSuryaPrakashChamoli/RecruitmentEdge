@@ -4,12 +4,15 @@ use App\Http\Controllers\Portal\ApplicationController;
 use App\Http\Controllers\Portal\AuthController;
 use App\Http\Controllers\Portal\DashboardController;
 use App\Http\Controllers\Portal\DocumentController;
+use App\Http\Controllers\Portal\InformationSheetController;
 use App\Http\Controllers\Portal\PasswordController;
+use App\Http\Controllers\Portal\PreboardingController;
 use App\Http\Controllers\Portal\ProfileController;
 use App\Http\Controllers\Portal\SchedulingController;
 use App\Http\Controllers\Portal\StepUpController;
 use App\Http\Middleware\EnsureCandidatePortalAccountIsActive;
 use App\Http\Middleware\EnsureCandidateSessionIsCurrent;
+use App\Http\Middleware\ResolveInformationSheetForm;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -34,6 +37,15 @@ Route::middleware('guest:candidate')->group(function (): void {
 Route::middleware(['signed', 'throttle:portal-auth'])->group(function (): void {
     Route::get('password/set/{account:public_id}', [PasswordController::class, 'edit'])->name('password.edit');
     Route::post('password/set/{account:public_id}', [PasswordController::class, 'update'])->name('password.update');
+});
+
+// The information sheet a candidate fills in from their recruiter's link, before there is a candidate or an account:
+// the recruiter's code says whose it is, the key (?k=) which person it was sent to (InformationSheetLinks). The key is a
+// query parameter because the access log never records those.
+Route::middleware(ResolveInformationSheetForm::class)->prefix('form/{code}')->where(['code' => '[a-z0-9]{8}'])->name('form.')->group(function (): void {
+    Route::get('/', [InformationSheetController::class, 'show'])->middleware('throttle:information-form')->name('show');
+    Route::post('/', [InformationSheetController::class, 'submit'])->middleware('throttle:information-form-submit')->name('submit');
+    Route::get('done', [InformationSheetController::class, 'done'])->middleware('throttle:information-form')->name('done');
 });
 
 // Self-scheduling: a valid signature OR the owning signed-in candidate (checked in the controller).
@@ -62,6 +74,12 @@ Route::middleware([EnsureCandidateSessionIsCurrent::class, 'auth:candidate', Ens
 
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('profile', [ProfileController::class, 'update'])->name('profile.update');
+
+    // Contract 1.3: what HR needs before the person joins. Only for a candidate who was asked (CandidateOnboardingService).
+    Route::get('preboarding', [PreboardingController::class, 'show'])->name('preboarding.show');
+    Route::post('preboarding', [PreboardingController::class, 'submit'])->name('preboarding.submit');
+    Route::get('preboarding/{section}', [PreboardingController::class, 'edit'])->name('preboarding.edit');
+    Route::put('preboarding/{section}', [PreboardingController::class, 'update'])->name('preboarding.update');
 
     Route::get('documents', [DocumentController::class, 'index'])->name('documents.index');
     Route::post('documents', [DocumentController::class, 'store'])->name('documents.store');

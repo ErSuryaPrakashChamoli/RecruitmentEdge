@@ -13,12 +13,14 @@ use App\Enums\TenantStatus;
 use App\Filament\Platform\Concerns\EditsEntitlements;
 use App\Filament\Platform\Concerns\InteractsWithPlatform;
 use App\Filament\Platform\Widgets\TenantMembers;
+use App\Filament\Support\SignInBrandingForm;
 use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\BillingSubscription;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Billing\Money;
+use App\Services\Identity\SignInBrandingService;
 use App\Services\Platform\ComplianceExportService;
 use App\Services\Platform\PlatformDirectory;
 use App\Services\Platform\SupportAccessService;
@@ -26,6 +28,7 @@ use App\Services\Platform\TenantAdministrationService;
 use App\Services\Platform\TenantCommercialService;
 use App\Services\Platform\TenantDeletionService;
 use App\Services\Platform\TenantOwnershipService;
+use App\Services\Website\WebsiteService;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -49,6 +52,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Illuminate\Contracts\Support\Htmlable;
@@ -422,6 +426,16 @@ class TenantDetail extends Page
                     TextEntry::make('profile_locale')->label('Locale')->state(fn (): ?string => $this->tenant->locale)->placeholder('—'),
                     TextEntry::make('profile_mfa')->label('MFA required for every member')->state(fn (): string => $this->tenant->mfa_required ? 'Yes' : 'No'),
                 ]),
+            Section::make('Sign-in page')
+                ->description('What this tenant\'s people see before they sign in. Changed with Sign-in page, or by the tenant\'s own administrators.')
+                ->schema([
+                    View::make('filament.components.sign-in-preview')->viewData(fn (): array => [
+                        'stage' => app(WebsiteService::class)->signInStage(),
+                        'client' => app(SignInBrandingService::class)->look($this->tenant),
+                    ]),
+                    TextEntry::make('sign_in_address')->label('Its own sign-in address')->copyable()
+                        ->state(fn (): string => app(SignInBrandingService::class)->address($this->tenant)),
+                ]),
             Section::make('Setup')
                 ->description('Counts only — never the records themselves.')
                 ->columns(2)
@@ -570,6 +584,17 @@ class TenantDetail extends Page
             ])->label('Lifecycle')->icon('heroicon-o-arrow-path')->button()->color('gray'),
             ActionGroup::make($this->commercialActions())->label('Commercial')->icon('heroicon-o-rectangle-stack')->button()->color('gray'),
             ActionGroup::make($this->billingActions())->label('Billing')->icon('heroicon-o-banknotes')->button()->color('gray'),
+            Action::make('signInPage')
+                ->label('Sign-in page')
+                ->icon('heroicon-o-photo')
+                ->color('gray')
+                ->visible(fn (): bool => $this->permits(PlatformCapability::TenantsManage))
+                ->modalDescription('The name, logo and banner this tenant\'s people see on the sign-in page. It shows at once.')
+                ->modalSubmitActionLabel('Save')
+                ->modalWidth(Width::TwoExtraLarge)
+                ->fillForm(fn (): array => app(SignInBrandingService::class)->stored($this->tenant))
+                ->schema(SignInBrandingForm::schema(fn (): Tenant => $this->tenant))
+                ->action(fn (array $data) => self::perform(fn (User $operator) => app(TenantAdministrationService::class)->brandSignIn($this->tenant, $data, $operator), 'Sign-in page updated')),
             Action::make('transferOwnership')
                 ->label('Transfer ownership')
                 ->icon('heroicon-o-key')

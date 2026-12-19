@@ -66,7 +66,7 @@ class InterviewService
 
         // Phase 8.6 (D8.6-009): a new interview goes to someone on the active interviewer list.
         if (! Interviewer::isActiveInterviewer((int) $data['interviewer_id'])) {
-            throw new DomainException('The interviewer must be on the active interviewer list (Administration → Interviewers).');
+            throw new DomainException('The interviewer must be on the active interviewer list (Templates & Setup → Interviewers).');
         }
 
         $interview = DB::transaction(function () use ($application, $data, $mode, $actor): Interview {

@@ -11,6 +11,7 @@ use App\Services\Identity\MfaService;
 use App\Services\Identity\StaffAccessService;
 use App\Services\Platform\PlatformAuthorization;
 use App\Services\Tenancy\TenantContext;
+use App\Services\Website\WebsiteAccess;
 use Closure;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthentication;
@@ -234,11 +235,20 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
      *
      * SaaS-5: the platform panel is for platform operators only (an active platform role); a
      * tenant role grants nothing there, and a platform role grants nothing in a tenant.
+     *
+     * The Website studio is for the website team (a website role, no tenant membership, no platform
+     * role) and platform operators who work on the website; it holds nothing but the website editor.
+     * A website team member reaches no other panel: the admin panel needs a tenant, the platform
+     * panel a platform role.
      */
     public function canAccessPanel(Panel $panel): bool
     {
         if ($panel->getId() === 'platform') {
             return app(PlatformAuthorization::class)->isOperator($this);
+        }
+
+        if ($panel->getId() === 'studio') {
+            return WebsiteAccess::canEnter($this);
         }
 
         return app(StaffAccessService::class)->identityPermits($this) && $this->accessibleTenants()->isNotEmpty();
@@ -490,6 +500,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'last_login_at' => 'datetime',
             'mfa_enabled_at' => 'datetime',
             'disabled_at' => 'datetime',
+            'website_permissions' => 'array',
+            'website_joined_at' => 'datetime',
+            'website_suspended_at' => 'datetime',
         ];
     }
 }

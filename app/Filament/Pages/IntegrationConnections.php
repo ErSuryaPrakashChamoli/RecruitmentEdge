@@ -50,6 +50,8 @@ class IntegrationConnections extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 130;
+
     protected static ?string $navigationLabel = 'Webhooks';
 
     protected static ?string $title = 'Webhooks';

@@ -42,7 +42,7 @@ test('arithmetic stays in one currency, never goes negative, never overflows', f
 });
 
 test('display keeps the exact amount and its currency', function (): void {
-    expect(Money::of(123456789, 'INR')->format())->toBe('INR 1,234,567.89')
+    expect(Money::of(123456789, 'INR')->format())->toBe('INR 12,34,567.89')
         ->and(Money::of(5, 'USD')->decimal())->toBe('0.05')
         ->and(Money::zero('INR')->format())->toBe('INR 0.00');
 });

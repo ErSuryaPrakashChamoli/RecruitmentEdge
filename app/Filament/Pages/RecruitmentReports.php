@@ -50,7 +50,9 @@ class RecruitmentReports extends Page implements HasForms
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Reports';
+    protected static string|UnitEnum|null $navigationGroup = 'Reports & Intelligence';
+
+    protected static ?int $navigationSort = 10;
 
     protected static ?string $navigationLabel = 'Recruitment Reports';
 

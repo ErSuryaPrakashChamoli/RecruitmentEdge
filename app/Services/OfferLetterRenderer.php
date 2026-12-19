@@ -108,7 +108,7 @@ class OfferLetterRenderer
         $application = $offer->candidateApplication;
         $requisition = $application?->requisition;
         $date = fn (mixed $value): string => $value?->format('d M Y') ?? '—';
-        $money = fn (mixed $amount): string => $amount !== null ? '₹'.number_format((float) $amount, 2) : '—';
+        $money = fn (mixed $amount): string => $amount !== null ? IndianRupees::format((float) $amount) : '—';
 
         return [
             'candidate_name' => $application?->candidate?->full_name ?? '—',

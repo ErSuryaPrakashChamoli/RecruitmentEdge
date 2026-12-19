@@ -24,7 +24,9 @@ class CandidateSourceResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAlt;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
+
+    protected static ?int $navigationSort = 60;
 
     protected static ?string $recordTitleAttribute = 'name';
 

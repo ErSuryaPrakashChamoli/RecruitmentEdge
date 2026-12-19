@@ -107,7 +107,7 @@ class RecruitmentActionCenterService
                 'key' => 'positions_at_risk',
                 'label' => 'Positions at risk',
                 'severity' => $positionsAtRisk->contains('risk', 'critical') ? 'critical' : 'warning',
-                'message' => "{$positionsAtRisk->count()} position(s) are below required pipeline or overdue on ageing.",
+                'message' => trans_choice('{1} 1 position needs attention: too few candidates or open too long.|[2,*] :count positions need attention: too few candidates or open too long.', $positionsAtRisk->count()),
             ]);
         }
 

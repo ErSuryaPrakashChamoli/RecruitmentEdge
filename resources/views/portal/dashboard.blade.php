@@ -4,6 +4,12 @@
         <p class="text-sm text-ink-muted">Here is where your applications stand.</p>
     </div>
 
+    @if ($preboardingOpen)
+        <x-portal.card title="Your joining details" description="We need a few details and documents before you join.">
+            <a href="{{ route('portal.preboarding.show') }}" class="inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-brand-ink hover:opacity-90">Fill in your details</a>
+        </x-portal.card>
+    @endif
+
     @if ($invitations->isNotEmpty())
         <x-portal.card title="Choose your interview time" description="Your recruiter has invited you to pick an interview slot.">
             <ul class="flex flex-col gap-3">

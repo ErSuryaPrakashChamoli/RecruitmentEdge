@@ -21,6 +21,7 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,7 +45,9 @@ class InterviewWorkspace extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalendarDays;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Interviews';
+
+    protected static ?int $navigationSort = 10;
 
     protected static ?string $navigationLabel = 'Interview Calendar';
 
@@ -211,7 +214,7 @@ class InterviewWorkspace extends Page
             ->icon('heroicon-o-calendar-days')
             ->schema([
                 InterviewForm::applicationSelect(),
-                ...InterviewForm::schedulingFields(),
+                Grid::make(2)->schema(InterviewForm::schedulingFields()),
             ])
             ->action(function (array $data): void {
                 $application = InterviewForm::scopeApplicationsToViewer(CandidateApplication::query())

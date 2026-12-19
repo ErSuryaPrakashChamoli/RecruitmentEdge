@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Platform commercial UI: the latest operational events on the overview; the full list (filters,
- * acknowledgement) stays on Operations → Events.
+ * acknowledgement) stays on Platform → Events.
  */
 class RecentPlatformEvents extends TableWidget
 {

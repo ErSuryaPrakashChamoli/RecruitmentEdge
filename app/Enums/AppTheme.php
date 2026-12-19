@@ -5,7 +5,7 @@ namespace App\Enums;
 use Filament\Support\Colors\Color;
 
 /**
- * The single source of truth for Recruitment Edge's 8 brand themes — every theme-facing surface
+ * The single source of truth for Recruitment Edge's brand themes — every theme-facing surface
  * (Profile's quick picker, the Theme Gallery, the `users.theme` column, the anti-flash script)
  * reads this list rather than hard-coding theme keys/labels independently. The actual color values
  * are CSS custom-property overrides in resources/css/filament/admin/theme.css
@@ -15,6 +15,11 @@ use Filament\Support\Colors\Color;
  */
 enum AppTheme: string
 {
+    /**
+     * HumIQ's own palette (owner, 2026-12-18): deep navy structure (#00345C) with teal identity
+     * (#05716E) and a mint accent, so RecruitmentEdge and HumIQ read as one product family.
+     */
+    case NavyTeal = 'navy_teal';
     case ExecutiveNavy = 'navy';
     case ModernIndigo = 'indigo';
     case TealSlate = 'teal';
@@ -24,9 +29,30 @@ enum AppTheme: string
     case PurpleRoyale = 'purple';
     case MinimalBeige = 'beige';
 
+    /**
+     * Navy & Teal's primary ramp, step for step HumIQ's (hcms theme.css, "Filament's own ramp"): teal at
+     * the lightness steps that keep white button text AA (5.8:1 on 600). Registered as the panel's
+     * primary colour, so the default theme needs no CSS override to be right on first paint.
+     *
+     * @var array<int, string>
+     */
+    public const NAVY_TEAL_PRIMARY = [
+        50 => 'oklch(0.975 0.012 192)',
+        100 => 'oklch(0.955 0.024 192)',
+        200 => 'oklch(0.905 0.05 192)',
+        300 => 'oklch(0.825 0.085 192)',
+        400 => 'oklch(0.733 0.11 192)',
+        500 => 'oklch(0.53 0.091 192)',
+        600 => 'oklch(0.4958 0.084 192)',
+        700 => 'oklch(0.4306 0.074 192)',
+        800 => 'oklch(0.37 0.063 192)',
+        900 => 'oklch(0.31 0.052 192)',
+        950 => 'oklch(0.22 0.037 192)',
+    ];
+
     public static function default(): self
     {
-        return self::ExecutiveNavy;
+        return self::NavyTeal;
     }
 
     /**
@@ -41,20 +67,22 @@ enum AppTheme: string
     public function number(): int
     {
         return match ($this) {
-            self::ExecutiveNavy => 1,
-            self::ModernIndigo => 2,
-            self::TealSlate => 3,
-            self::GraphiteElectricBlue => 4,
-            self::SunsetCoral => 5,
-            self::EmeraldGreen => 6,
-            self::PurpleRoyale => 7,
-            self::MinimalBeige => 8,
+            self::NavyTeal => 1,
+            self::ExecutiveNavy => 2,
+            self::ModernIndigo => 3,
+            self::TealSlate => 4,
+            self::GraphiteElectricBlue => 5,
+            self::SunsetCoral => 6,
+            self::EmeraldGreen => 7,
+            self::PurpleRoyale => 8,
+            self::MinimalBeige => 9,
         };
     }
 
     public function label(): string
     {
         return match ($this) {
+            self::NavyTeal => 'Navy & Teal',
             self::ExecutiveNavy => 'Executive Navy',
             self::ModernIndigo => 'Modern Indigo',
             self::TealSlate => 'Teal & Slate',
@@ -69,6 +97,7 @@ enum AppTheme: string
     public function description(): string
     {
         return match ($this) {
+            self::NavyTeal => 'The HumIQ family look — deep navy structure with calm teal actions. Clear, modern and easy on the eyes all day.',
             self::ExecutiveNavy => 'Premium, corporate, and trustworthy — a banking-grade enterprise SaaS feel.',
             self::ModernIndigo => 'Modern, technology-driven, and intelligent — a contemporary AI/SaaS feel.',
             self::TealSlate => 'Calm, people-centric, and professional — a premium HR-platform feel.',
@@ -83,6 +112,7 @@ enum AppTheme: string
     public function bestFor(): string
     {
         return match ($this) {
+            self::NavyTeal => 'Everyone — the default, matching HumIQ HRMS',
             self::ExecutiveNavy => 'CHRO, VP HR, Management, executive dashboards',
             self::ModernIndigo => 'Analytics, AI, Performance, data-heavy screens',
             self::TealSlate => 'Recruiters, Candidate 360, Interviews, Joining',
@@ -103,6 +133,7 @@ enum AppTheme: string
     public function swatchClass(): string
     {
         return match ($this) {
+            self::NavyTeal => 'bg-[#05716E]',
             self::ExecutiveNavy => 'bg-[#1B3B6F]',
             self::ModernIndigo => 'bg-indigo-600',
             self::TealSlate => 'bg-teal-600',
@@ -124,6 +155,7 @@ enum AppTheme: string
     public function seedHex(): string
     {
         return match ($this) {
+            self::NavyTeal => '#05716E',
             self::ExecutiveNavy => '#1B3B6F',
             self::ModernIndigo => '#4F46E5',
             self::TealSlate => '#0D9488',
@@ -142,6 +174,10 @@ enum AppTheme: string
      */
     public function previewShades(): array
     {
+        if ($this === self::NavyTeal) {
+            return self::NAVY_TEAL_PRIMARY;
+        }
+
         return Color::generatePalette($this->seedHex());
     }
 

@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Location;
 use App\Models\RecruitmentRequisition;
+use App\Models\Shift;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -36,7 +37,7 @@ class RecruitmentRequisitionFactory extends Factory
             'experience_max' => fake()->randomFloat(1, 3, 10),
             'qualification' => fake()->randomElement(['Any Graduate', "Bachelor's Degree", "Master's Degree"]),
             'skills' => fake()->randomElements(['PHP', 'Laravel', 'Sales', 'Communication', 'Excel', 'SQL'], 3),
-            'shift' => fake()->randomElement(['Day', 'Night', 'Rotational']),
+            'shift_id' => Shift::factory(),
             'priority' => fake()->randomElement(Priority::cases()),
             'target_joining_date' => fake()->dateTimeBetween('now', '+2 months'),
             'opening_date' => now(),

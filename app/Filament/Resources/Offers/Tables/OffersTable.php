@@ -6,6 +6,7 @@ use App\Enums\OfferLetterTemplateFormat;
 use App\Enums\OfferStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\OfferExporter;
+use App\Filament\Resources\Offers\Schemas\OfferCompensationFields;
 use App\Models\AuditLog;
 use App\Models\Designation;
 use App\Models\Location;
@@ -26,8 +27,8 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Exceptions\Halt;
@@ -65,6 +66,7 @@ class OffersTable
                     ]))
                     ->searchable(),
                 TextColumn::make('offered_ctc')
+                    ->label('CTC per year')
                     ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view'))
                     ->money('INR')
                     ->sortable(),
@@ -88,11 +90,6 @@ class OffersTable
                 SelectFilter::make('status')
                     ->options(collect(OfferStatus::cases())->mapWithKeys(fn (OfferStatus $s) => [$s->value => $s->label()])),
             ])
-            ->headerActions([
-                ExportAction::make()
-                    ->exporter(OfferExporter::class)
-                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
-            ])
             ->recordActions([
                 self::releaseAction(),
                 self::changeStatusAction(),
@@ -102,6 +99,9 @@ class OffersTable
                 EditAction::make(),
             ])
             ->toolbarActions([
+                ExportAction::make()
+                    ->exporter(OfferExporter::class)
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
                 ]),
@@ -130,7 +130,7 @@ class OffersTable
             ->action(fn (Offer $record, array $data) => self::performStatusChange($record, OfferStatus::Released, $data));
     }
 
-    private static function changeStatusAction(): Action
+    public static function changeStatusAction(): Action
     {
         return Action::make('changeStatus')
             ->label('Change Status')
@@ -238,15 +238,14 @@ class OffersTable
             ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released && (bool) auth()->user()?->can('update', $record))
             ->fillForm(fn (Offer $record): array => collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => $record->getRawOriginal($term)])->all())
             ->schema([
-                Select::make('designation_id')->label('Designation')->options(fn () => Designation::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
-                Select::make('location_id')->label('Location')->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
-                TextInput::make('offered_ctc')->numeric(),
-                TextInput::make('fixed_salary')->numeric(),
-                TextInput::make('variable_salary')->numeric(),
-                TextInput::make('joining_bonus')->numeric(),
-                DatePicker::make('offer_expiry'),
-                DatePicker::make('expected_joining_date'),
-                Textarea::make('reason')->label('Reason for the revision')->required()->rows(2)->maxLength(255),
+                Grid::make(['default' => 1, 'md' => 2])->schema([
+                    Select::make('designation_id')->label('Designation')->options(fn () => Designation::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
+                    Select::make('location_id')->label('Location')->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
+                    ...OfferCompensationFields::make(),
+                    DatePicker::make('offer_expiry')->label('Offer valid until'),
+                    DatePicker::make('expected_joining_date'),
+                    Textarea::make('reason')->label('Reason for the revision')->required()->rows(2)->maxLength(255)->columnSpanFull(),
+                ]),
             ])
             ->modalDescription('The released terms stay in force and on record until this revision is released by someone with release permission.')
             ->action(function (Offer $record, array $data): void {

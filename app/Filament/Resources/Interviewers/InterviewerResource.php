@@ -29,7 +29,9 @@ class InterviewerResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserGroup;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
+
+    protected static ?int $navigationSort = 70;
 
     public static function getEloquentQuery(): Builder
     {

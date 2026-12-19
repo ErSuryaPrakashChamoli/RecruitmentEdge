@@ -2,9 +2,11 @@
 
 namespace Database\Seeders;
 
+use App\Enums\ShiftType;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Location;
+use App\Models\Shift;
 use Illuminate\Database\Seeder;
 
 /**
@@ -20,6 +22,17 @@ class OrganizationSeeder extends Seeder
             ['code' => 'HO'],
             ['name' => 'Head Office', 'city' => 'Bengaluru', 'state' => 'Karnataka', 'country' => 'India', 'is_active' => true],
         );
+
+        // The codes and timings HumIQ's own demo data uses.
+        $shifts = [
+            'GEN' => ['name' => 'General', 'start_time' => '09:00:00', 'end_time' => '18:00:00', 'break_minutes' => 60],
+            'NIGHT' => ['name' => 'Night', 'start_time' => '22:00:00', 'end_time' => '07:00:00', 'break_minutes' => 60],
+            'FLEX' => ['name' => 'Flexible', 'type' => ShiftType::Flexible],
+        ];
+
+        foreach ($shifts as $code => $shift) {
+            Shift::withTrashed()->firstOrCreate(['code' => $code], ['type' => ShiftType::Fixed, 'full_day_minutes' => 480, 'is_active' => true, ...$shift]);
+        }
 
         $department = Department::withTrashed()->firstOrCreate(
             ['code' => 'TA'],

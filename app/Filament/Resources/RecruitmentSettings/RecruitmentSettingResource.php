@@ -29,7 +29,9 @@ class RecruitmentSettingResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+    protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
+
+    protected static ?int $navigationSort = 80;
 
     protected static ?string $navigationLabel = 'Recruitment Settings';
 

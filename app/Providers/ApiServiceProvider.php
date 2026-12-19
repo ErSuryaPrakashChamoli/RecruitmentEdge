@@ -16,6 +16,7 @@ use App\Services\Integrations\Connections\OutboundWebhookConnection;
 use App\Services\Integrations\Handlers\ApplicationsSubmitHandler;
 use App\Services\Integrations\Http\DnsHostResolver;
 use App\Services\Integrations\Http\HostResolver;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqLifecycleHandler;
 use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Integrations\IntegrationRegistry;
@@ -42,6 +43,8 @@ class ApiServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(HostResolver::class, DnsHostResolver::class);
+        // HumIQ's lists are read from the database once per request.
+        $this->app->scoped(HumiqCatalogues::class);
 
         $this->app->extend(IntegrationRegistry::class, function (IntegrationRegistry $registry): IntegrationRegistry {
             $registry->registerConnectionType(OutboundWebhookConnection::KEY, OutboundWebhookConnection::class);

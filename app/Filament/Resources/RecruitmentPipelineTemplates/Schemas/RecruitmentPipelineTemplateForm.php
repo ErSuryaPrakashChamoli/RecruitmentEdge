@@ -55,10 +55,6 @@ class RecruitmentPipelineTemplateForm
                                     ->minValue(1)
                                     ->maxValue(8760)
                                     ->placeholder('Inherit'),
-                                Select::make('is_skippable')
-                                    ->label('Skippable')
-                                    ->options(['1' => 'Yes', '0' => 'No'])
-                                    ->placeholder('Inherit'),
                             ]),
                     ]),
             ]);

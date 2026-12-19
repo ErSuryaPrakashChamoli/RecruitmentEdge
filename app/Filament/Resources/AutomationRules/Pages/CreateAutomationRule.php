@@ -20,9 +20,4 @@ class CreateAutomationRule extends CreateRecord
     {
         return AutomationRuleActions::guarded('The rule could not be saved', fn () => app(AutomationRuleService::class)->create(AutomationRuleFormData::fromForm($data), auth()->user()));
     }
-
-    protected function getRedirectUrl(): string
-    {
-        return $this->getResource()::getUrl('view', ['record' => $this->getRecord()]);
-    }
 }

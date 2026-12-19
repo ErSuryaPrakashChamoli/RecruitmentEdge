@@ -30,7 +30,9 @@ class EmployeeReferralResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserGroup;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Requisition & Sourcing';
+
+    protected static ?int $navigationSort = 40;
 
     protected static ?string $navigationLabel = 'Employee Referrals';
 

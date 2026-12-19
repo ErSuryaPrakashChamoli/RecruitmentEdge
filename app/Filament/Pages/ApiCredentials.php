@@ -44,6 +44,8 @@ class ApiCredentials extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 120;
+
     protected static ?string $navigationLabel = 'API Credentials';
 
     protected static ?string $title = 'API Credentials';

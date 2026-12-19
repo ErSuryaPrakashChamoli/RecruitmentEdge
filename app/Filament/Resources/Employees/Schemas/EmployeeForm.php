@@ -12,6 +12,7 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -20,70 +21,89 @@ class EmployeeForm
     public static function configure(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
-                TextInput::make('employee_code')
-                    ->required()
-                    ->maxLength(255)
-                    ->scopedUnique(ignoreRecord: true),
-                TextInput::make('first_name')
-                    ->required()
-                    ->maxLength(255),
-                TextInput::make('last_name')
-                    ->required()
-                    ->maxLength(255),
-                TextInput::make('email')
-                    ->email()
-                    ->maxLength(255)
-                    ->scopedUnique(ignoreRecord: true),
-                TextInput::make('mobile')
-                    ->tel()
-                    ->maxLength(20),
-                Select::make('department_id')
-                    ->relationship('department', 'name', ActiveMasterDataOptions::scope('department_id'))
-                    ->required()
-                    ->searchable()
-                    ->preload(),
-                Select::make('designation_id')
-                    ->relationship('designation', 'name', ActiveMasterDataOptions::scope('designation_id'))
-                    ->required()
-                    ->searchable()
-                    ->preload(),
-                Select::make('location_id')
-                    ->relationship('location', 'name', ActiveMasterDataOptions::scope('location_id'))
-                    ->searchable()
-                    ->preload(),
-                // Phase 8.4: a plain option list — the page hands the choice to
-                // HierarchyIntegrityService; a relationship field would write it directly.
-                // Organisation configurability §1.4.2: searched on the server over every assignable
-                // manager (the preloaded list used to stop at 500 people).
-                Select::make('reports_to_id')
-                    ->label('Reports To')
-                    ->searchable()
-                    ->getSearchResultsUsing(fn (string $search, ?Employee $record): array => self::searchManagers($search, $record))
-                    ->getOptionLabelUsing(fn (mixed $value): ?string => ($manager = Employee::query()->withTrashed()->find($value)) !== null ? self::managerLabel($manager) : null)
-                    ->helperText('Type a name or employee code. Current employees in your hierarchy; nobody in this employee\'s own reporting line can be chosen.'),
-                DatePicker::make('date_of_joining'),
-                Select::make('status')
-                    ->options(self::statusOptions())
-                    ->default(EmployeeStatus::Active)
-                    ->required()
-                    ->disabled()
-                    ->dehydrated(fn (string $operation): bool => $operation === 'create')
-                    ->helperText('Changed with the Deactivate / Reactivate actions and separations — access follows employment.'),
-                TextInput::make('category')
-                    ->maxLength(255),
-                TextInput::make('level')
-                    ->maxLength(255),
-                FileUpload::make('photo_path')
-                    ->label('Photo')
-                    ->image()
-                    ->avatar()
-                    // Phase 8.10 (P810-SEC-002): raster only (after avatar(), which resets the types to image/*).
-                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
-                    // SaaS-5 (S1-06): private; a photo not yet moved stays readable where it is.
-                    ->disk(fn (?Employee $record): string => Employee::photoDisk($record?->photo_path))
-                    ->visibility('private')
-                    ->directory(fn (): string => TenantStorage::path('employee-photos')),
+                Section::make('Person')
+                    ->description('Who they are and how to reach them.')
+                    ->icon('heroicon-o-user-circle')
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
+                    ->schema([
+                        TextInput::make('first_name')
+                            ->required()
+                            ->maxLength(255),
+                        TextInput::make('last_name')
+                            ->required()
+                            ->maxLength(255),
+                        TextInput::make('employee_code')
+                            ->required()
+                            ->maxLength(255)
+                            ->scopedUnique(ignoreRecord: true),
+                        TextInput::make('email')
+                            ->email()
+                            ->maxLength(255)
+                            ->scopedUnique(ignoreRecord: true),
+                        TextInput::make('mobile')
+                            ->tel()
+                            ->maxLength(20),
+                        FileUpload::make('photo_path')
+                            ->label('Photo')
+                            ->image()
+                            ->avatar()
+                            // Phase 8.10 (P810-SEC-002): raster only (after avatar(), which resets the types to image/*).
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                            // SaaS-5 (S1-06): private; a photo not yet moved stays readable where it is.
+                            ->disk(fn (?Employee $record): string => Employee::photoDisk($record?->photo_path))
+                            ->visibility('private')
+                            ->directory(fn (): string => TenantStorage::path('employee-photos')),
+                    ]),
+                Section::make('Role & reporting')
+                    ->description('Where they work and who they report to. A manager sees the work of everyone below them.')
+                    ->icon('heroicon-o-building-office-2')
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
+                    ->schema([
+                        Select::make('department_id')
+                            ->relationship('department', 'name', ActiveMasterDataOptions::scope('department_id'))
+                            ->required()
+                            ->searchable()
+                            ->preload(),
+                        Select::make('designation_id')
+                            ->relationship('designation', 'name', ActiveMasterDataOptions::scope('designation_id'))
+                            ->required()
+                            ->searchable()
+                            ->preload(),
+                        Select::make('location_id')
+                            ->relationship('location', 'name', ActiveMasterDataOptions::scope('location_id'))
+                            ->searchable()
+                            ->preload(),
+                        // Phase 8.4: a plain option list — the page hands the choice to
+                        // HierarchyIntegrityService; a relationship field would write it directly.
+                        // Organisation configurability §1.4.2: searched on the server over every assignable
+                        // manager (the preloaded list used to stop at 500 people).
+                        Select::make('reports_to_id')
+                            ->label('Reports To')
+                            ->searchable()
+                            ->getSearchResultsUsing(fn (string $search, ?Employee $record): array => self::searchManagers($search, $record))
+                            ->getOptionLabelUsing(fn (mixed $value): ?string => ($manager = Employee::query()->withTrashed()->find($value)) !== null ? self::managerLabel($manager) : null)
+                            ->helperText('Type a name or employee code. Current employees in your hierarchy; nobody in this employee\'s own reporting line can be chosen.'),
+                        TextInput::make('category')
+                            ->maxLength(255),
+                        TextInput::make('level')
+                            ->maxLength(255),
+                    ]),
+                Section::make('Employment')
+                    ->description('When they joined and whether they work here now.')
+                    ->icon('heroicon-o-briefcase')
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
+                    ->schema([
+                        DatePicker::make('date_of_joining'),
+                        Select::make('status')
+                            ->options(self::statusOptions())
+                            ->default(EmployeeStatus::Active)
+                            ->required()
+                            ->disabled()
+                            ->dehydrated(fn (string $operation): bool => $operation === 'create')
+                            ->helperText('Changed with the Deactivate / Reactivate actions and separations — access follows employment.'),
+                    ]),
             ]);
     }
 

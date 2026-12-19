@@ -6,6 +6,7 @@ use App\Models\AiDocument;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\CandidateDocument;
+use App\Models\CandidateInformationSheet;
 use App\Models\Employee;
 use App\Models\Import;
 use App\Models\OfferLetter;
@@ -53,6 +54,9 @@ class PrivateFileController extends Controller
     public const array OWNERS = [
         ['model' => CandidateDocument::class, 'column' => 'file_path'],
         ['model' => Candidate::class, 'column' => 'resume_path'],
+        ['model' => CandidateInformationSheet::class, 'column' => 'photo_path'],
+        ['model' => CandidateInformationSheet::class, 'column' => 'signature_path'],
+        ['model' => CandidateInformationSheet::class, 'column' => 'resume_path'],
         ['model' => AiDocument::class, 'column' => 'file_path'],
         ['model' => OfferLetter::class, 'column' => 'file_path', 'authorize' => 'offer'],
         ['model' => OfferLetterConversion::class, 'column' => 'document_path', 'authorize' => 'offer'],

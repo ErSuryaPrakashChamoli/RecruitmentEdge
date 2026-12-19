@@ -7,16 +7,20 @@ use App\Enums\HumiqEventType;
 use App\Enums\HumiqHandoverStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Filament\Resources\Candidates\CandidateResource;
+use App\Models\HumiqCatalogue;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\User;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\Integrations\Humiq\HumiqLists;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -26,6 +30,8 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -44,8 +50,9 @@ use UnitEnum;
  * keeps the stored one), connection test, switch on/off, health, event counts and the event history —
  * each event's HumIQ answer, attempts and handed-over documents, with Retry and Dismiss for a failed
  * one — and the hand-overs by status, with those someone must deal with listed (on hold, refused, a
- * document HumIQ asked to replace, a failing read-back, no answer from HumIQ for a day). HumIQ's
- * webhooks are listed on HumiqWebhooks. Members holding integrations.manage only.
+ * document HumIQ asked to replace, a failing read-back, no answer from HumIQ for a day) — and the
+ * lists RMS chooses from in HumIQ, with RMS's values HumIQ does not know yet and the action that
+ * matches them. HumIQ's webhooks are listed on HumiqWebhooks. Members holding integrations.manage only.
  */
 class HumiqIntegration extends Page implements HasTable
 {
@@ -54,6 +61,8 @@ class HumiqIntegration extends Page implements HasTable
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedIdentification;
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
+
+    protected static ?int $navigationSort = 110;
 
     protected static ?string $navigationLabel = 'HumIQ HRMS';
 
@@ -133,6 +142,25 @@ class HumiqIntegration extends Page implements HasTable
                         ->state(fn (): array => $this->handoversNeedingAttention()->map(fn (HumiqHandover $handover): string => self::attentionLine($handover))->all())
                         ->placeholder('Nothing needs attention'),
                 ]),
+            Section::make('Lists from HumIQ')
+                ->description('Offers and hand-overs choose the company, grade, level and salary structure from these. RMS reads them again every few hours.')
+                ->columns(3)
+                ->visible(fn (): bool => $this->connection() !== null)
+                ->schema([
+                    TextEntry::make('lists_read')->label('Last read')->state(fn (): ?string => $this->catalogue()?->fetched_at?->diffForHumans())->placeholder('Never'),
+                    TextEntry::make('lists_contain')->label('What HumIQ offers')->columnSpan(2)
+                        ->state(fn (): ?string => ($lists = app(HumiqCatalogues::class)->lists()) === null ? null : collect(HumiqLists::LABELS)
+                            ->map(fn (string $label, string $list): string => $label.': '.count($lists->entries($list)))->implode(' · '))
+                        ->placeholder('Nothing yet: names are sent and HumIQ matches them.'),
+                    TextEntry::make('lists_error')->label('Last problem')->color('danger')->columnSpanFull()
+                        ->state(fn (): ?string => $this->catalogue()?->last_error)
+                        ->visible(fn (): bool => filled($this->catalogue()?->last_error)),
+                    TextEntry::make('lists_unmatched')->label('Not known in HumIQ yet')->color('warning')->columnSpanFull()->listWithLineBreaks()
+                        ->state(fn (): array => collect(app(HumiqCatalogues::class)->unmatched())
+                            ->map(fn (array $names, string $list): string => HumiqLists::MATCHED[$list].': '.implode(', ', array_slice($names, 0, 15)).(count($names) > 15 ? ' and '.(count($names) - 15).' more' : ''))->values()->all())
+                        ->visible(fn (): bool => app(HumiqCatalogues::class)->lists() !== null)
+                        ->placeholder('Everything RMS uses is matched'),
+                ]),
             EmbeddedTable::make(),
         ]);
     }
@@ -153,6 +181,7 @@ class HumiqIntegration extends Page implements HasTable
                     'not_joined_reason_id' => $connection->config['not_joined_reason_id'] ?? null,
                     'handover_requires_confirmed_joining' => HumiqHandovers::checks($connection)['requires_confirmed_joining'],
                     'handover_documents' => HumiqHandovers::checks($connection)['documents'],
+                    'handover_details' => HumiqHandovers::checks($connection)['details'],
                 ])
                 ->schema([
                     TextInput::make('base_url')->label('HumIQ URL')->required()->url()->maxLength(500)->placeholder('https://hr.example.com'),
@@ -171,6 +200,9 @@ class HumiqIntegration extends Page implements HasTable
                     Select::make('handover_documents')->label('A hand-over needs the joining documents')
                         ->options(HumiqHandovers::documentOptions())->default(HumiqHandovers::DOCUMENTS_SUBMITTED)->required()
                         ->helperText('HumIQ HR verifies every document again before the person joins.'),
+                    CheckboxList::make('handover_details')->label('A hand-over needs these details filled in')
+                        ->options(HumiqHandovers::detailOptions())->default(HumiqHandovers::checks(null)['details'])->columns(2)->bulkToggleable()
+                        ->helperText('Filled by the candidate through the preboarding link, or by the recruiter. What HumIQ itself requires is always needed too.'),
                     Toggle::make('enabled')->label('Switch on now')->visible(fn (): bool => $this->connection() === null),
                 ])
                 ->action(function (array $data): void {
@@ -186,6 +218,38 @@ class HumiqIntegration extends Page implements HasTable
 
                     Notification::make()->title($result['ok'] ? 'HumIQ answered' : 'Connection test failed')->body($result['message'])
                         ->color($result['ok'] ? 'success' : 'danger')->send();
+                }),
+            Action::make('refreshLists')
+                ->label('Refresh lists')
+                ->icon('heroicon-o-arrow-path')
+                ->color('gray')
+                ->visible(fn (): bool => $this->connection() !== null)
+                ->action(function (): void {
+                    self::perform(fn (User $actor) => app(HumiqConnectionService::class)->refreshLists($actor));
+                    Notification::make()->title('HumIQ\'s lists are up to date')->success()->send();
+                }),
+            Action::make('matchValue')
+                ->label('Match a value')
+                ->icon('heroicon-o-link')
+                ->color('gray')
+                ->visible(fn (): bool => app(HumiqCatalogues::class)->lists() !== null)
+                ->modalDescription('When a name in RMS differs from HumIQ\'s, say once which HumIQ record it stands for. It applies to every offer and hand-over from now on.')
+                ->schema([
+                    Select::make('list')->label('What')->options(HumiqLists::MATCHED)->required()->live()
+                        ->afterStateUpdated(function (Set $set): void {
+                            $set('value', null);
+                            $set('code', null);
+                        }),
+                    Select::make('value')->label('In RMS')->required()->searchable()
+                        ->options(fn (Get $get): array => self::valuesToMatch((string) $get('list')))
+                        ->disabled(fn (Get $get): bool => blank($get('list'))),
+                    Select::make('code')->label('In HumIQ')->required()->searchable()
+                        ->options(fn (Get $get): array => app(HumiqCatalogues::class)->lists()?->options((string) $get('list')) ?? [])
+                        ->disabled(fn (Get $get): bool => blank($get('list'))),
+                ])
+                ->action(function (array $data): void {
+                    self::perform(fn (User $actor) => app(HumiqConnectionService::class)->matchValue($actor, (string) $data['list'], (string) $data['value'], (string) $data['code']));
+                    Notification::make()->title('Matched')->success()->send();
                 }),
             Action::make('enable')
                 ->label('Switch on')
@@ -300,6 +364,28 @@ class HumiqIntegration extends Page implements HasTable
             IntegrationOutboxStatus::Dismissed => $record->dismiss_reason !== null ? mb_strimwidth($record->dismiss_reason, 0, 40, '…') : null,
             default => null,
         };
+    }
+
+    /**
+     * RMS's values of $list with what each stands for in HumIQ, those HumIQ does not know first.
+     *
+     * @return array<string, string>
+     */
+    private static function valuesToMatch(string $list): array
+    {
+        $catalogues = app(HumiqCatalogues::class);
+        $lists = $catalogues->lists();
+
+        return collect($catalogues->rmsValues($list))
+            ->map(fn (string $name, int|string $value): array => ['name' => $name, 'humiq' => $lists?->name($list, $lists->match($list, (string) $value, $name))])
+            ->sortBy(fn (array $row): int => $row['humiq'] === null ? 0 : 1)
+            ->map(fn (array $row): string => $row['name'].' → '.($row['humiq'] ?? 'not matched'))
+            ->all();
+    }
+
+    private function catalogue(): ?HumiqCatalogue
+    {
+        return app(HumiqCatalogues::class)->current();
     }
 
     private function connection(): ?IntegrationConnection

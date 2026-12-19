@@ -8,15 +8,23 @@ use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\QueueHealthController;
 use App\Http\Controllers\Webhooks\BillingWebhookController;
 use App\Http\Controllers\Webhooks\CommunicationWebhookController;
+use App\Http\Controllers\Website\SiteController;
 use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsureStaffMfa;
 use App\Http\Middleware\ResolveTenantFromRoute;
+use App\Services\Website\WebsiteService;
 use Illuminate\Support\Facades\Route;
 
-// stage 1
-Route::get('/', function () {
-    return view('welcome');
-});
+// The public website (App\Services\Website, platform level — no tenant): the home page here, the CMS pages through the
+// fallback route at the end of this file. Editors work in Platform → Website or the Website studio (/studio).
+Route::get('/', [SiteController::class, 'home'])->name('website.home');
+Route::get('robots.txt', [SiteController::class, 'robots'])->name('website.robots');
+Route::get('sitemap.xml', [SiteController::class, 'sitemap'])->name('website.sitemap');
+Route::get('feed.xml', [SiteController::class, 'feed'])->name('website.feed');
+// "Talk to sales": anonymous, so limited per visitor address (the 'website-enquiry' limiter) with a honeypot field.
+Route::post('enquiry', [SiteController::class, 'enquire'])->middleware('throttle:website-enquiry')->name('website.enquiry');
+// The draft, for the website team and operators who work on the website (SiteController::preview checks the session).
+Route::get('site-preview/{slug?}', [SiteController::class, 'preview'])->where('slug', WebsiteService::SLUG_PATTERN)->name('website.preview');
 
 // SaaS-1: the candidate portal and the careers site live under their tenant (ResolveTenantFromRoute).
 Route::prefix('portal/{tenant}')->middleware(ResolveTenantFromRoute::class)->name('portal.')->group(base_path('routes/portal.php'));
@@ -73,3 +81,8 @@ Route::prefix('careers/{tenant}')->middleware(ResolveTenantFromRoute::class)->na
     Route::post('{slug}/apply', [CareerSiteController::class, 'apply'])->middleware('throttle:career-apply')->name('apply');
     Route::get('{slug}/applied', [CareerSiteController::class, 'applied'])->name('applied');
 });
+
+// Any other path: a website page, the blog, a redirect from an old address, or the website's own 404
+// (SiteController::page). A fallback, so every route above — and every panel route — wins over it. Never an address
+// under /api or /webhooks: a machine posting to one that does not exist gets a plain 404, not "method not allowed".
+Route::get('{slug}', [SiteController::class, 'page'])->where('slug', '(?!(?:api|webhooks)(?:/|$)).*')->fallback()->name('website.page');

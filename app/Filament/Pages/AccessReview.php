@@ -48,6 +48,8 @@ class AccessReview extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 40;
+
     protected static ?string $navigationLabel = 'Access Review';
 
     protected static ?string $title = 'Access Review';

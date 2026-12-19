@@ -26,9 +26,13 @@ class RecruitmentManualActivityResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPencilSquare;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Recruiter Desk';
+
+    protected static ?int $navigationSort = 40;
 
     protected static ?string $navigationLabel = 'Manual Activities';
+
+    protected static ?string $modelLabel = 'manual activity';
 
     public static function form(Schema $schema): Schema
     {

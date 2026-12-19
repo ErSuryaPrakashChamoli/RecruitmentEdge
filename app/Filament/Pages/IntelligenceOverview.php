@@ -31,11 +31,11 @@ class IntelligenceOverview extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
 
-    protected static string|UnitEnum|null $navigationGroup = 'EDGE Intelligence';
+    protected static string|UnitEnum|null $navigationGroup = 'Reports & Intelligence';
 
     protected static ?string $navigationLabel = 'Intelligence Overview';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 20;
 
     protected static ?string $title = 'EDGE Intelligence';
 

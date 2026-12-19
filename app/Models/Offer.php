@@ -29,6 +29,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'status',
     'accepted_at',
     'expected_joining_date',
+    'humiq_company_code',
+    'humiq_grade_code',
+    'humiq_level_code',
+    'humiq_structure_code',
     'remarks',
     'offer_letter_template_id',
     'offer_letter_body',
@@ -55,6 +59,14 @@ class Offer extends Model
      * @var array<int, string>
      */
     public const array COMPENSATION = ['offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus'];
+
+    /**
+     * What HumIQ needs to work out this person's salary and RMS has no field for: HumIQ's own codes, chosen from its
+     * lists (column => list, HumiqLists). Not terms of the offer, so they stay editable after release.
+     *
+     * @var array<string, string>
+     */
+    public const array HUMIQ = ['humiq_company_code' => 'company', 'humiq_grade_code' => 'grade', 'humiq_level_code' => 'level', 'humiq_structure_code' => 'salary_structure'];
 
     /**
      * @return array<int, string>

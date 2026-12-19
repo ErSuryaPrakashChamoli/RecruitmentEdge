@@ -13,6 +13,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,6 +23,7 @@ class OfferForm
     public static function configure(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 TextInput::make('offer_code')
                     ->disabled()
@@ -34,45 +36,63 @@ class OfferForm
                         ? 'Only Selected applications without another open offer are listed.'
                         : 'An offer stays with its application.')
                     ->live()
-                    ->afterStateUpdated(function (mixed $state, Set $set): void {
+                    ->afterStateUpdated(function (mixed $state, Get $get, Set $set, ?Offer $record): void {
                         $application = filled($state) ? ApplicationPicker::selectableApplications()->with('requisition')->find($state) : null;
 
                         foreach (self::requisitionDefaults($application) as $field => $value) {
                             $set($field, $value);
                         }
+
+                        HumiqPlacementFields::dropWhatNoLongerApplies($get, $set, $record);
                     }),
-                Section::make('Compensation')
-                    ->columns(2)
+                Section::make('Position')
+                    ->columns(['default' => 1, 'md' => 2])
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
                     ->description(fn (?Offer $record): ?string => $record !== null && ! $record->termsAreEditable() ? 'Released terms are locked. Use "Request revision" to change them.' : null)
                     ->schema([
                         Select::make('designation_id')
                             ->relationship('designation', 'name', ActiveMasterDataOptions::scope('designation_id'))
+                            ->required()
                             ->searchable()
-                            ->preload(),
+                            ->preload()
+                            ->live(condition: HumiqPlacementFields::available(...))
+                            ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                         Select::make('location_id')
                             ->relationship('location', 'name', ActiveMasterDataOptions::scope('location_id'))
+                            ->required()
                             ->searchable()
-                            ->preload(),
-                        TextInput::make('offered_ctc')
-                            ->numeric(),
-                        TextInput::make('fixed_salary')
-                            ->numeric(),
-                        TextInput::make('variable_salary')
-                            ->numeric(),
-                        TextInput::make('joining_bonus')
-                            ->numeric(),
+                            ->preload()
+                            ->live(condition: HumiqPlacementFields::available(...))
+                            ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
+                Section::make('Compensation')
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
+                    ->description(OfferCompensationFields::definition(...))
+                    ->schema(OfferCompensationFields::make()),
                 Section::make('Timeline')
-                    ->columns(3)
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
                     ->schema([
                         DatePicker::make('offer_date')
                             ->default(fn (): string => MetricPeriod::now()->toDateString())
                             ->required(),
-                        DatePicker::make('offer_expiry'),
-                        DatePicker::make('expected_joining_date'),
+                        DatePicker::make('offer_expiry')
+                            ->label('Offer valid until')
+                            ->required()
+                            ->afterOrEqual('offer_date'),
+                        DatePicker::make('expected_joining_date')
+                            ->required()
+                            ->afterOrEqual('offer_date')
+                            ->live(condition: HumiqPlacementFields::available(...))
+                            ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
+                // Last, because it follows from everything above. It can still be changed after release: it is no offer term.
+                Section::make('Salary in HumIQ')
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->visible(HumiqPlacementFields::available(...))
+                    ->description('Choose from HumIQ\'s own lists, so HumIQ works out the salary from the same details. Anything left open here can be settled when you hand the candidate over.')
+                    ->schema(HumiqPlacementFields::make()),
                 Textarea::make('remarks')
                     ->columnSpanFull(),
             ]);

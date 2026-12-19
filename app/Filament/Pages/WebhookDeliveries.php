@@ -35,6 +35,8 @@ class WebhookDeliveries extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Administration';
 
+    protected static ?int $navigationSort = 140;
+
     protected static ?string $navigationLabel = 'Webhook Deliveries';
 
     protected static ?string $title = 'Webhook Deliveries';

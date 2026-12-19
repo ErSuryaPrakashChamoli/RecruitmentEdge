@@ -15,6 +15,7 @@ use App\Models\RecruitmentDailyTarget;
 use App\Models\RecruitmentIncentiveRule;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
+use App\Models\Shift;
 use App\Models\User;
 use App\Services\MasterDataLifecycleService;
 use Database\Seeders\RecruitmentReferenceDataSeeder;
@@ -70,7 +71,7 @@ test('every governed master-data type refuses a permanent delete', function (str
 
     expect(fn () => $record->forceDelete())->toThrow(DomainException::class)
         ->and($class::withTrashed()->whereKey($record->id)->exists())->toBeTrue();
-})->with([Department::class, Designation::class, Location::class, CandidateSource::class, RecruitmentRejectionReason::class]);
+})->with([Department::class, Designation::class, Location::class, Shift::class, CandidateSource::class, RecruitmentRejectionReason::class]);
 
 test('archiving is refused while open work uses the record and the refusal says what', function (): void {
     $department = Department::factory()->create();

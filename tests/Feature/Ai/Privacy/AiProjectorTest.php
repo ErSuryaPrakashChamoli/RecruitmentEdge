@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\HiringRiskType;
+use App\Enums\SalaryBasis;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
@@ -60,6 +61,17 @@ test('compensation is only ever a fit category against the requisition budget', 
     'below' => [400000.0, 500000, 900000, AiProjector::FIT_BELOW],
     'no expectation' => [null, 500000, 900000, AiProjector::FIT_UNKNOWN],
     'no budget' => [700000.0, null, null, AiProjector::FIT_UNKNOWN],
+]);
+
+test('a monthly expectation is compared with the yearly budget over a full year', function (int $monthly, string $fit): void {
+    $candidate = Candidate::factory()->make(['expected_salary' => $monthly, 'expected_salary_basis' => SalaryBasis::MonthlyCtc]);
+    $requisition = RecruitmentRequisition::factory()->make(['salary_min' => 500000, 'salary_max' => 900000]);
+
+    expect($this->projector->compensationFit($candidate, $requisition))->toBe($fit);
+})->with([
+    '60,000 a month is 7.2 lakh' => [60000, AiProjector::FIT_WITHIN],
+    '80,000 a month is 9.6 lakh' => [80000, AiProjector::FIT_ABOVE],
+    '40,000 a month is 4.8 lakh' => [40000, AiProjector::FIT_BELOW],
 ]);
 
 test('requisition detail leaves out the salary band, remarks and every person\'s contact details', function (): void {

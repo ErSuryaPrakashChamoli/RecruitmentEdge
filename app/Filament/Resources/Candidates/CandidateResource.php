@@ -33,7 +33,11 @@ class CandidateResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedIdentification;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Candidates & Screening';
+
+    protected static ?int $navigationSort = 10;
+
+    protected static ?string $navigationLabel = 'Candidates';
 
     protected static ?string $recordTitleAttribute = 'full_name';
 

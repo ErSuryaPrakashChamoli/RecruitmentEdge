@@ -11,38 +11,27 @@
     </div>
 
     {{-- Filters --}}
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-        <select wire:model.live="statusFilter" class="fi-select-input block rounded-lg border-gray-300 text-sm dark:border-white/10 dark:bg-white/5 dark:text-white">
-            @foreach ($this->statusOptions() as $option)
-                <option value="{{ $option['value'] }}">{{ $option['label'] }}</option>
-            @endforeach
-        </select>
-        <select wire:model.live="departmentId" class="fi-select-input block rounded-lg border-gray-300 text-sm dark:border-white/10 dark:bg-white/5 dark:text-white">
-            <option value="">All Departments</option>
-            @foreach ($this->departmentOptions() as $option)
-                <option value="{{ $option['value'] }}">{{ $option['label'] }}</option>
-            @endforeach
-        </select>
-        <select wire:model.live="requisitionId" class="fi-select-input block rounded-lg border-gray-300 text-sm dark:border-white/10 dark:bg-white/5 dark:text-white">
-            <option value="">All Requisitions</option>
-            @foreach ($this->requisitionOptions() as $option)
-                <option value="{{ $option['value'] }}">{{ $option['label'] }}</option>
-            @endforeach
-        </select>
-        <select wire:model.live="recruiterId" class="fi-select-input block rounded-lg border-gray-300 text-sm dark:border-white/10 dark:bg-white/5 dark:text-white">
-            <option value="">All Recruiters</option>
-            @foreach ($this->recruiterOptions() as $option)
-                <option value="{{ $option['value'] }}">{{ $option['label'] }}</option>
-            @endforeach
-        </select>
-        <select wire:model.live="priorityFilter" class="fi-select-input block rounded-lg border-gray-300 text-sm dark:border-white/10 dark:bg-white/5 dark:text-white">
-            <option value="">All Priorities</option>
-            @foreach (\App\Enums\Priority::cases() as $priority)
-                <option value="{{ $priority->value }}">{{ $priority->label() }}</option>
-            @endforeach
-        </select>
+    <div class="grid grid-cols-2 items-center gap-2 md:grid-cols-3 xl:grid-cols-5">
+        @foreach ([
+            'statusFilter' => ['Status', null, $this->statusOptions()],
+            'departmentId' => ['Department', 'All departments', $this->departmentOptions()],
+            'requisitionId' => ['Requisition', 'All requisitions', $this->requisitionOptions()],
+            'recruiterId' => ['Recruiter', 'All recruiters', $this->recruiterOptions()],
+            'priorityFilter' => ['Priority', 'All priorities', array_map(fn (\App\Enums\Priority $priority): array => ['value' => $priority->value, 'label' => $priority->label()], \App\Enums\Priority::cases())],
+        ] as $property => [$label, $all, $options])
+            <x-filament::input.wrapper>
+                <x-filament::input.select wire:model.live="{{ $property }}" :aria-label="$label">
+                    @if ($all)
+                        <option value="">{{ $all }}</option>
+                    @endif
+                    @foreach ($options as $option)
+                        <option value="{{ $option['value'] }}">{{ $option['label'] }}</option>
+                    @endforeach
+                </x-filament::input.select>
+            </x-filament::input.wrapper>
+        @endforeach
         @if ($this->hasActiveFilters())
-            <button type="button" wire:click="clearFilters" class="text-xs font-medium text-gray-500 hover:underline dark:text-gray-400">
+            <button type="button" wire:click="clearFilters" class="justify-self-start text-xs font-medium text-gray-500 hover:underline dark:text-gray-400">
                 Clear filters
             </button>
         @endif
@@ -51,7 +40,7 @@
     {{-- Pipeline Intelligence --}}
     @php $intelligence = $this->getIntelligence(); @endphp
     @if ($intelligence->isNotEmpty())
-        <div class="mt-4 flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2">
             @foreach ($intelligence as $insight)
                 <span @class([
                     'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs',
@@ -66,11 +55,11 @@
     @endif
 
     @php $isActiveBoard = $this->isActiveBoard(); @endphp
-    <p class="mt-4 flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+    <p class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
         <x-filament::icon icon="heroicon-o-information-circle" class="h-4 w-4 shrink-0" />
         {{ $this->boardDescription() }}
     </p>
-    <div class="mt-2 flex gap-4 overflow-x-auto pb-4">
+    <div class="flex gap-3 overflow-x-auto pb-4">
         @foreach ($this->getColumns() as $column)
             @php
                 $data = $this->getCardsFor($column);

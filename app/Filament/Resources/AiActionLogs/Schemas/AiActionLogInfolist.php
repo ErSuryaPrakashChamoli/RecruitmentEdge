@@ -12,9 +12,9 @@ class AiActionLogInfolist
 {
     public static function configure(Schema $schema): Schema
     {
-        return $schema->components([
+        return $schema->columns(1)->components([
             Section::make('Action')
-                ->columns(3)
+                ->columns(4)
                 ->schema([
                     TextEntry::make('created_at')
                         ->dateTime(),

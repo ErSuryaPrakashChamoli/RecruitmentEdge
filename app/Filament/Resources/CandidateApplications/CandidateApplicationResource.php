@@ -33,9 +33,13 @@ class CandidateApplicationResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Recruitment';
+    protected static string|UnitEnum|null $navigationGroup = 'Candidates & Screening';
 
-    protected static ?string $navigationLabel = 'Applications';
+    protected static ?int $navigationSort = 20;
+
+    protected static ?string $navigationLabel = 'Applications & Screening';
+
+    protected static ?string $modelLabel = 'application';
 
     protected static ?string $recordTitleAttribute = 'application_code';
 

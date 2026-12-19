@@ -32,6 +32,9 @@ class EncryptedColumns
         'api_idempotency_keys' => ['response_encrypted'],
         'inbound_webhook_events' => ['payload_encrypted'],
         'integration_outbox' => ['payload'],
+        // What candidates wrote about themselves: the information sheet and the joining details.
+        'candidate_information_sheets' => ['details_encrypted'],
+        'candidate_onboarding_details' => ['details_encrypted'],
         'users' => ['app_authentication_secret', 'app_authentication_recovery_codes'],
     ];
 

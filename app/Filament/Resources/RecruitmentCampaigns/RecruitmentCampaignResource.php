@@ -31,7 +31,9 @@ class RecruitmentCampaignResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRocketLaunch;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Distribution';
+    protected static string|UnitEnum|null $navigationGroup = 'Requisition & Sourcing';
+
+    protected static ?int $navigationSort = 30;
 
     protected static ?string $navigationLabel = 'Recruitment Campaigns';
 

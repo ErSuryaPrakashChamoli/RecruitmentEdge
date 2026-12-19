@@ -17,6 +17,7 @@ use App\Models\RecruitmentDailyTarget;
 use App\Models\RecruitmentIncentiveRule;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
+use App\Models\Shift;
 use App\Models\User;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -27,7 +28,7 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Phase 8.6 master-data lifecycle (D8.6-001/002/003): the only way departments, designations,
- * locations, candidate sources and rejection/dropout reasons leave (or return to) service.
+ * locations, shifts, candidate sources and rejection/dropout reasons leave (or return to) service.
  *
  * - Deactivate: always allowed (except a source the application itself relies on); the record
  *   stays on history but can no longer be chosen. Needs a reason.
@@ -45,7 +46,7 @@ class MasterDataLifecycleService
     /**
      * @var array<int, class-string<Model>>
      */
-    public const array GOVERNED = [Department::class, Designation::class, Location::class, CandidateSource::class, RecruitmentRejectionReason::class];
+    public const array GOVERNED = [Department::class, Designation::class, Location::class, Shift::class, CandidateSource::class, RecruitmentRejectionReason::class];
 
     /**
      * Requisition statuses that are still open work.
@@ -143,6 +144,9 @@ class MasterDataLifecycleService
                     ->whereIn('status', [AutomationRuleStatus::Active, AutomationRuleStatus::Paused])
                     ->count(),
             ],
+            Shift::class => [
+                'open requisitions' => fn () => RecruitmentRequisition::query()->where($this->column($record), $id)->whereIn('status', self::OPEN_REQUISITION_STATUSES)->count(),
+            ],
             default => [],
         };
 
@@ -167,6 +171,7 @@ class MasterDataLifecycleService
             Department::class => 'department_id',
             Designation::class => 'designation_id',
             Location::class => 'location_id',
+            Shift::class => 'shift_id',
         };
     }
 

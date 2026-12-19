@@ -57,9 +57,10 @@ test('each business role holds exactly its capabilities, and none reaches a tena
         PlatformCapability::TenantsView, PlatformCapability::TenantsManage, PlatformCapability::AuditView, PlatformCapability::OperationsView,
         PlatformCapability::DeletionManage, PlatformCapability::CommercialManage, PlatformCapability::TenantsOnboard, PlatformCapability::CommercialView,
         PlatformCapability::BillingManage, PlatformCapability::AgreementsPropose, PlatformCapability::AgreementsApprove, PlatformCapability::TeamManage,
-        PlatformCapability::SupportCasesManage,
+        PlatformCapability::SupportCasesManage, PlatformCapability::WebsiteManage, PlatformCapability::WebsiteLeads,
     ])
-        ->and(platformRolesCapabilities($this->sales))->toBe([PlatformCapability::TenantsView, PlatformCapability::TenantsOnboard, PlatformCapability::CommercialView, PlatformCapability::AgreementsPropose])
+        // The public website: owners and administrators run it; sales works the enquiries it brings in.
+        ->and(platformRolesCapabilities($this->sales))->toBe([PlatformCapability::TenantsView, PlatformCapability::TenantsOnboard, PlatformCapability::CommercialView, PlatformCapability::AgreementsPropose, PlatformCapability::WebsiteLeads])
         ->and(platformRolesCapabilities($this->success))->toBe([PlatformCapability::TenantsView, PlatformCapability::OperationsView, PlatformCapability::TenantsOnboard, PlatformCapability::CommercialView, PlatformCapability::SupportCasesManage])
         ->and(platformRolesCapabilities($this->finance))->toBe([PlatformCapability::TenantsView, PlatformCapability::AuditView, PlatformCapability::CommercialView, PlatformCapability::BillingManage, PlatformCapability::AgreementsApprove]);
 

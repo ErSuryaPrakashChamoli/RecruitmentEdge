@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CandidateJoinings\RelationManagers;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Filament\Actions\OpenFileAction;
 use App\Filament\Resources\Candidates\RelationManagers\DocumentsRelationManager as CandidateDocumentsRelationManager;
 use App\Models\CandidateDocument;
 use App\Services\Tenancy\TenantStorage;
@@ -71,6 +72,7 @@ class DocumentsRelationManager extends RelationManager
                     ->mutateFormDataUsing(fn (array $data): array => CandidateDocumentsRelationManager::stampVerification($data)),
             ])
             ->recordActions([
+                OpenFileAction::make('file_path'),
                 Action::make('verify')
                     ->label('Verify')
                     ->color('success')

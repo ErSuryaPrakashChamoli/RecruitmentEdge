@@ -75,16 +75,14 @@ class RecruiterPerformanceSnapshotsTable
                     ->relationship('employee', 'first_name')
                     ->searchable(),
             ])
-            ->headerActions([
-                ExportAction::make()
-                    ->exporter(RecruiterPerformanceSnapshotExporter::class)
-                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')),
-            ])
             ->recordActions([
                 self::viewBreakdownAction(),
                 self::recalculateAction(),
             ])
-            ->toolbarActions([]);
+            ->toolbarActions([
+                ExportAction::make()
+                    ->exporter(RecruiterPerformanceSnapshotExporter::class)
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('reports.export')), ]);
     }
 
     public static function achievementColor(?float $achievement): string
