@@ -41,7 +41,7 @@ class InterviewPolicy
             return true;
         }
 
-        return $visible->contains($interview->candidateApplication->recruiter_id)
+        return $visible->contains($interview->candidateApplication?->recruiter_id)
             || $visible->contains($interview->interviewer_id);
     }
 }
