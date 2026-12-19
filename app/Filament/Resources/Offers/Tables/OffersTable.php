@@ -93,6 +93,7 @@ class OffersTable
             ->recordActions([
                 self::releaseAction(),
                 self::changeStatusAction(),
+                self::chooseOfferLetterAction(),
                 self::customizeOfferLetterAction(),
                 self::requestRevisionAction(),
                 self::downloadOfferLetterAction(),
@@ -155,8 +156,40 @@ class OffersTable
     }
 
     /**
+     * Picks one of the approved letters for this candidate; the wording itself stays as it was made.
+     */
+    public static function chooseOfferLetterAction(): Action
+    {
+        return Action::make('chooseOfferLetter')
+            ->label('Choose Offer Letter')
+            ->icon('heroicon-o-document-check')
+            ->color('gray')
+            ->visible(fn (Offer $record): bool => blank($record->offer_letter_body)
+                && in_array($record->status, self::LETTER_EDITABLE_STATUSES, true)
+                && (bool) auth()->user()?->can('update', $record))
+            ->fillForm(fn (Offer $record): array => $record->only('offer_letter_template_id'))
+            ->schema([
+                Select::make('offer_letter_template_id')
+                    ->label('Letter for this person')
+                    ->options(fn (): array => OfferLetterTemplate::query()->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
+                    ->placeholder(fn (): string => 'Automatic: '.(OfferLetterTemplate::defaultTemplate()->name ?? 'the built-in letter'))
+                    ->helperText('The default letter is taken by itself. Choose another approved letter only for this person.')
+                    ->searchable(),
+            ])
+            ->modalSubmitActionLabel('Save')
+            ->action(function (Offer $record, array $data): void {
+                static::guarded('Offer letter not saved', fn () => app(OfferService::class)->updateTerms($record, [
+                    'offer_letter_template_id' => $data['offer_letter_template_id'] ?? null,
+                ], auth()->user()));
+
+                Notification::make()->title('Offer letter saved')->success()->send();
+            });
+    }
+
+    /**
      * Tailors the letter for this one candidate: start from a template, then edit the wording. Merge
-     * tags stay live, so later changes to the offer's salary or dates still flow into the PDF.
+     * tags stay live, so later changes to the offer's salary or dates still flow into the PDF. Only for
+     * who manages the offer letters (OfferPolicy::customizeLetter); everyone else chooses a letter instead.
      */
     public static function customizeOfferLetterAction(): Action
     {
@@ -165,7 +198,7 @@ class OffersTable
             ->icon('heroicon-o-pencil-square')
             ->color('gray')
             ->visible(fn (Offer $record): bool => in_array($record->status, self::LETTER_EDITABLE_STATUSES, true)
-                && (bool) auth()->user()?->can('update', $record))
+                && (bool) auth()->user()?->can('customizeLetter', $record))
             ->modalWidth('5xl')
             ->fillForm(function (Offer $record): array {
                 $template = $record->offerLetterTemplate ?? OfferLetterTemplate::defaultTemplate();
@@ -198,7 +231,7 @@ class OffersTable
                 static::guarded('Offer letter not saved', fn () => app(OfferService::class)->updateTerms($record, [
                     'offer_letter_template_id' => $data['offer_letter_template_id'] ?? null,
                     'offer_letter_body' => $data['offer_letter_body'],
-                ]));
+                ], auth()->user()));
 
                 Notification::make()->title('Offer letter saved')->success()->send();
             });
@@ -217,9 +250,9 @@ class OffersTable
             ->modalDescription('This discards the wording customised for this offer; the letter will use its template again.')
             ->visible(fn (Offer $record): bool => filled($record->offer_letter_body)
                 && in_array($record->status, self::LETTER_EDITABLE_STATUSES, true)
-                && (bool) auth()->user()?->can('update', $record))
+                && (bool) auth()->user()?->can('customizeLetter', $record))
             ->action(function (Offer $record): void {
-                static::guarded('Offer letter not reset', fn () => app(OfferService::class)->updateTerms($record, ['offer_letter_body' => null]));
+                static::guarded('Offer letter not reset', fn () => app(OfferService::class)->updateTerms($record, ['offer_letter_body' => null], auth()->user()));
 
                 Notification::make()->title('Offer letter reset to template')->success()->send();
             });

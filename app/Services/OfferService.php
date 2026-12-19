@@ -136,6 +136,7 @@ class OfferService
             }
 
             $this->checkHumiqChoices(new Offer, $attributes);
+            $this->checkWording(new Offer, $attributes, (bool) $actor?->user?->can('offer-letters.manage'));
 
             $offer = Offer::query()->create([
                 ...OfferCompensation::settle($attributes),
@@ -232,12 +233,13 @@ class OfferService
      * edit loaded while the offer was a Draft can never land after it was released (its letter and
      * hash already issued); released terms change only through requestRevision()/releaseRevision().
      * What is chosen for HumIQ (Offer::HUMIQ) is no term: HumIQ hears of a change once the offer is released.
+     * The letter's own wording changes only with an actor who may write it (OfferPolicy::customizeLetter).
      *
      * @param  array<string, mixed>  $attributes
      */
-    public function updateTerms(Offer $offer, array $attributes): Offer
+    public function updateTerms(Offer $offer, array $attributes, ?User $actor = null): Offer
     {
-        return DB::transaction(function () use ($offer, $attributes): Offer {
+        return DB::transaction(function () use ($offer, $attributes, $actor): Offer {
             RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
             RowLock::fresh($offer);
 
@@ -248,6 +250,7 @@ class OfferService
             }
 
             $this->checkHumiqChoices($offer, $attributes);
+            $this->checkWording($offer, $attributes, (bool) $actor?->can('customizeLetter', $offer));
             $offer->update(OfferCompensation::settle($attributes, $offer));
 
             if ($offer->wasChanged(array_keys(Offer::HUMIQ)) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
@@ -271,6 +274,18 @@ class OfferService
             if (filled($code) && $code !== $offer->getAttribute($column) && $this->humiqLists->lists()?->entry($list, (string) $code) === null) {
                 throw new DomainException('HumIQ does not offer the '.strtolower(HumiqLists::LABELS[$list])." {$code}: choose one from its lists.");
             }
+        }
+    }
+
+    /**
+     * Own wording for the letter is written, changed or discarded only by who may customise it; others choose a letter.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function checkWording(Offer $offer, array $attributes, bool $mayCustomize): void
+    {
+        if (! $mayCustomize && array_key_exists('offer_letter_body', $attributes) && $attributes['offer_letter_body'] !== $offer->offer_letter_body) {
+            throw new DomainException('Only someone who manages the offer letters can change their wording. Choose one of the approved letters instead.');
         }
     }
 
@@ -318,6 +333,7 @@ class OfferService
                 throw new DomainException('A revision of this offer is already awaiting release.');
             }
 
+            $this->checkWording($offer, $terms, $actor->can('customizeLetter', $offer));
             $terms = OfferCompensation::settle($terms, $offer);
 
             if ($offer->revisions()->doesntExist()) {

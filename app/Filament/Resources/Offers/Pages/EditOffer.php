@@ -39,6 +39,6 @@ class EditOffer extends EditRecord
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        return static::guarded('Not saved', fn (): Model => app(OfferService::class)->updateTerms($record, $data));
+        return static::guarded('Not saved', fn (): Model => app(OfferService::class)->updateTerms($record, $data, auth()->user()));
     }
 }

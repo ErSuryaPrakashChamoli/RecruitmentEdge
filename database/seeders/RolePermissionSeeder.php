@@ -34,6 +34,7 @@ class RolePermissionSeeder extends Seeder
         'interviews.manage',
         'offers.manage',
         'offers.release',
+        'offer-letters.manage',
         'joining.confirm',
         'targets.configure',
         'performance.configure',
@@ -121,6 +122,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_8_3_ROLE_PERMISSIONS['vp_hr'],
             ...self::PHASE_8_4_ROLE_PERMISSIONS['vp_hr'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['vp_hr'],
+            ...self::OFFER_LETTER_ROLE_PERMISSIONS['vp_hr'],
         ],
         'manager' => [
             'requisitions.viewAny', 'requisitions.create', 'requisitions.update',
@@ -316,6 +318,17 @@ class RolePermissionSeeder extends Seeder
         'manager' => ['compensation.view'],
         'assistant_manager' => ['compensation.view'],
         'recruiter' => ['compensation.view'],
+    ];
+
+    /**
+     * 2026-12-20 (owner's decision): the offer letter templates, and own wording for one offer, are managed only with
+     * offer-letters.manage; everyone else who manages offers chooses one of the letters. Applied to existing installs by
+     * the 2026_12_20 migration. chro holds it through '*'.
+     *
+     * @var array<string, array<int, string>>
+     */
+    public const array OFFER_LETTER_ROLE_PERMISSIONS = [
+        'vp_hr' => ['offer-letters.manage'],
     ];
 
     /**
