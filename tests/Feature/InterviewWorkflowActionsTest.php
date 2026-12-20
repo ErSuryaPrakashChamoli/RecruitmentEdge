@@ -355,6 +355,22 @@ test('select candidate is hidden without the pipeline.transition permission', fu
         ->assertActionHidden(TestAction::make('selectCandidate')->table($interview));
 });
 
+test('the schedule pop-up fills in the Office as the venue of an in-person interview', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Screened]);
+
+    Livewire::test(ViewCandidateApplication::class, ['record' => $application->getRouteKey()])
+        ->mountAction('scheduleInterview')
+        ->fillForm([
+            'interviewer_id' => Interviewer::factory()->create()->employee_id,
+            'scheduled_at' => now()->addDay(),
+            'mode' => 'in_person',
+        ])
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    expect($application->interviews()->sole()->location)->toBe('Office');
+});
+
 test('the candidate 360 schedule action captures round, location and meeting link and advances the stage', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Sourced]);
 

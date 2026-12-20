@@ -21,12 +21,16 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class InterviewForm
 {
+    /** The venue an in-person interview starts with; the user can type a fuller address over it. */
+    public const string DEFAULT_VENUE = 'Office';
+
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -76,10 +80,14 @@ class InterviewForm
             Select::make('mode')
                 ->options(collect(InterviewMode::cases())->mapWithKeys(fn (InterviewMode $m) => [$m->value => $m->label()]))
                 ->live()
+                ->afterStateUpdated(self::fillDefaultVenue(...))
                 ->required(),
             TextInput::make('location')
                 ->label('Venue / address')
-                ->placeholder('Office address and floor, for in-person interviews')
+                ->placeholder('For in-person interviews')
+                ->helperText(fn (Get $get): ?string => self::modeOf($get('mode')) === InterviewMode::InPerson
+                    ? 'Change this if the interview is elsewhere, or to add the address and floor.'
+                    : null)
                 ->required(fn (Get $get): bool => self::modeOf($get('mode')) === InterviewMode::InPerson)
                 ->maxLength(255),
             TextInput::make('meeting_link')
@@ -94,6 +102,22 @@ class InterviewForm
             Textarea::make('remarks')
                 ->columnSpanFull(),
         ];
+    }
+
+    /**
+     * Only an in-person interview gets the default venue: calendar invites show the venue ahead of
+     * the meeting link, so it must not stay behind on a phone or video interview. A venue the user
+     * typed is never touched.
+     */
+    private static function fillDefaultVenue(mixed $state, Get $get, Set $set): void
+    {
+        $isInPerson = self::modeOf($state) === InterviewMode::InPerson;
+
+        if ($isInPerson && blank($get('location'))) {
+            $set('location', self::DEFAULT_VENUE);
+        } elseif (! $isInPerson && $get('location') === self::DEFAULT_VENUE) {
+            $set('location', null);
+        }
     }
 
     private static function modeOf(mixed $mode): ?InterviewMode
