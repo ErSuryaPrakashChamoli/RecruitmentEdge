@@ -8,7 +8,10 @@ use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\RequisitionStatus;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
+use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
+use App\Filament\Resources\CandidateApplications\Pages\ListCandidateApplications;
 use App\Filament\Resources\Candidates\CandidateResource;
+use App\Filament\Resources\Candidates\Pages\ListCandidates;
 use App\Filament\Resources\Candidates\Pages\ViewCandidate;
 use App\Filament\Support\CandidateActions;
 use App\Filament\Support\RecentCandidates;
@@ -66,6 +69,23 @@ function cardAction(string $name, mixed $record): TestAction
 {
     return TestAction::make($name)->arguments(['record' => $record->getKey()]);
 }
+
+test('the candidates list offers "Take action", which opens the candidate page', function (): void {
+    $candidate = $this->application->candidate;
+    $takeAction = TestAction::make('view')->table($candidate);
+
+    Livewire::test(ListCandidates::class)
+        ->assertActionHasLabel($takeAction, 'Take action')
+        ->assertActionHasUrl($takeAction, CandidateResource::getUrl('view', ['record' => $candidate]));
+});
+
+test('the applications list offers "Take action", which opens the application page', function (): void {
+    $takeAction = TestAction::make('view')->table($this->application);
+
+    Livewire::test(ListCandidateApplications::class)
+        ->assertActionHasLabel($takeAction, 'Take action')
+        ->assertActionHasUrl($takeAction, CandidateApplicationResource::getUrl('view', ['record' => $this->application]));
+});
 
 test('the candidate page shows the person, a card per application and the timeline', function (): void {
     $other = CandidateApplication::factory()->create(['candidate_id' => $this->application->candidate_id, 'recruiter_id' => $this->recruiter->id]);

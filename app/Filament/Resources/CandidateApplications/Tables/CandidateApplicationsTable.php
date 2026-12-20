@@ -111,7 +111,10 @@ class CandidateApplicationsTable
                 TrashedFilter::make(),
             ])
             ->recordActions([
-                ViewAction::make(),
+                // Same words as on the candidates list: the page this opens is where the application is worked on.
+                ViewAction::make()
+                    ->label('Take action')
+                    ->icon('heroicon-o-arrow-top-right-on-square'),
                 self::raiseOfferAction()
                     ->button()
                     ->size('sm'),
