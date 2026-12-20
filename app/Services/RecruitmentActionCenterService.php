@@ -266,7 +266,7 @@ class RecruitmentActionCenterService
         $count = Offer::query()
             ->where('status', OfferStatus::Released)
             ->whereNotNull('offer_expiry')
-            ->whereBetween('offer_expiry', [now()->toDateString(), now()->addDays($alertDays)->toDateString()])
+            ->whereBetween('offer_expiry', [MetricPeriod::now()->toDateString(), MetricPeriod::now()->addDays($alertDays)->toDateString()])
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
             ->count();
 
@@ -353,7 +353,7 @@ class RecruitmentActionCenterService
     {
         $count = RecruitmentFollowup::query()
             ->where('status', FollowupStatus::Pending)
-            ->whereBetween('followup_date', [now(), now()->endOfDay()])
+            ->whereBetween('followup_date', [now(), MetricPeriod::now()->endOfDay()])
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds))
             ->count();
 

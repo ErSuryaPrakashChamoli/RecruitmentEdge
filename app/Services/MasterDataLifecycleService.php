@@ -19,6 +19,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -129,7 +130,7 @@ class MasterDataLifecycleService
     public function openWork(Model $record): array
     {
         $id = $record->getKey();
-        $today = today()->toDateString();
+        $today = MetricPeriod::now()->toDateString();
         $current = fn (Builder $query) => $query->where(fn (Builder $q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $today));
 
         $checks = match ($record::class) {

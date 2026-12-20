@@ -14,6 +14,7 @@ use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\InterviewService;
+use App\Services\Metrics\MetricPeriod;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -61,9 +62,9 @@ class InterviewWorkspace extends Page
 
     public function mount(): void
     {
-        $this->selectedDate = now()->toDateString();
-        $this->month = now()->startOfMonth()->toDateString();
-        $this->weekStart = now()->startOfWeek()->toDateString();
+        $this->selectedDate = MetricPeriod::now()->toDateString();
+        $this->month = MetricPeriod::now()->startOfMonth()->toDateString();
+        $this->weekStart = MetricPeriod::now()->startOfWeek()->toDateString();
     }
 
     public static function canAccess(): bool
@@ -89,7 +90,7 @@ class InterviewWorkspace extends Page
     public function getTodaySummary(): array
     {
         $todayInterviews = $this->scopedInterviews()
-            ->whereDate('scheduled_at', today())
+            ->whereDate('scheduled_at', MetricPeriod::now()->toDateString())
             ->get(['status']);
 
         $feedbackPending = $this->scopedInterviews()
@@ -118,8 +119,8 @@ class InterviewWorkspace extends Page
         $query->with(['candidateApplication.candidate', 'candidateApplication.requisition.designation', 'interviewer']);
 
         match ($this->activeView) {
-            'today' => $query->whereDate('scheduled_at', today()),
-            'tomorrow' => $query->whereDate('scheduled_at', now()->addDay()->toDateString()),
+            'today' => $query->whereDate('scheduled_at', MetricPeriod::now()->toDateString()),
+            'tomorrow' => $query->whereDate('scheduled_at', MetricPeriod::now()->addDay()->toDateString()),
             'day' => $query->whereDate('scheduled_at', $this->selectedDate),
             'week' => $query->whereBetween('scheduled_at', $this->weekRange()),
             default => null,
@@ -261,7 +262,7 @@ class InterviewWorkspace extends Page
 
     public function goToCurrentWeek(): void
     {
-        $this->weekStart = now()->startOfWeek()->toDateString();
+        $this->weekStart = MetricPeriod::now()->startOfWeek()->toDateString();
     }
 
     /**
@@ -293,8 +294,8 @@ class InterviewWorkspace extends Page
 
     public function goToToday(): void
     {
-        $this->month = now()->startOfMonth()->toDateString();
-        $this->selectedDate = now()->toDateString();
+        $this->month = MetricPeriod::now()->startOfMonth()->toDateString();
+        $this->selectedDate = MetricPeriod::now()->toDateString();
     }
 
     /**
@@ -387,8 +388,8 @@ class InterviewWorkspace extends Page
     {
         [$start, $end] = match ($this->activeView) {
             'week' => $this->weekRange(),
-            'today', 'unconfirmed' => [today()->toImmutable()->startOfDay(), today()->toImmutable()->endOfDay()],
-            'tomorrow' => [today()->toImmutable()->addDay()->startOfDay(), today()->toImmutable()->addDay()->endOfDay()],
+            'today', 'unconfirmed' => [MetricPeriod::now()->startOfDay(), MetricPeriod::now()->endOfDay()],
+            'tomorrow' => [MetricPeriod::now()->addDay()->startOfDay(), MetricPeriod::now()->addDay()->endOfDay()],
             default => [CarbonImmutable::parse($this->selectedDate)->startOfDay(), CarbonImmutable::parse($this->selectedDate)->endOfDay()],
         };
 
@@ -429,7 +430,7 @@ class InterviewWorkspace extends Page
     {
         return $this->scopedInterviews()
             ->whereIn('status', InterviewStatus::unconfirmed())
-            ->where('scheduled_at', '>=', today()->startOfDay());
+            ->where('scheduled_at', '>=', MetricPeriod::now()->toDateString());
     }
 
     /**

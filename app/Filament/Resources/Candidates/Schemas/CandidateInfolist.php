@@ -11,8 +11,8 @@ use App\Models\CandidateInformationSheet;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
+use App\Services\ClientCurrency;
 use App\Services\ExperienceDuration;
-use App\Services\IndianRupees;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Metrics\MetricPeriod;
 use Filament\Infolists\Components\TextEntry;
@@ -194,7 +194,7 @@ class CandidateInfolist
      */
     public static function salary(mixed $amount, ?SalaryBasis $basis): string
     {
-        $money = IndianRupees::format((float) $amount);
+        $money = ClientCurrency::format((float) $amount);
 
         return $basis === null ? $money : "{$money} / month · {$basis->shortLabel()}";
     }

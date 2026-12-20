@@ -6,6 +6,7 @@ use App\Enums\PlatformEventSeverity;
 use App\Enums\TenantStatus;
 use App\Models\AuditLog;
 use App\Models\Tenant;
+use App\Services\ClientRegion;
 use App\Services\Platform\Commercial\ProvisioningRequest;
 use App\Services\Platform\Commercial\TenantProvisioningService;
 use DomainException;
@@ -42,9 +43,19 @@ class SelfServiceSignupService
     }
 
     /**
+     * The countries a visitor may choose: those whose currency and time zone are known without asking.
+     *
+     * @return array<string, string>
+     */
+    public static function countries(): array
+    {
+        return array_filter(ClientRegion::countries(), fn (string $code): bool => ClientRegion::currencyOf($code) !== null && ClientRegion::timezoneOf($code) !== null, ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
      * Provisions the trial workspace and invites its owner.
      *
-     * @param  array{company: string, slug: string, name: string, email: string}  $input
+     * @param  array{company: string, slug: string, name: string, email: string, country?: ?string}  $input
      *
      * @throws SignupRefused with a message the visitor may see
      */
@@ -62,6 +73,7 @@ class SelfServiceSignupService
                 planCode: (string) config('platform.signup.plan'),
                 trialDays: (int) config('platform.signup.trial_days'),
                 ownerName: $input['name'],
+                country: $input['country'] ?? null,
             );
         } catch (DomainException $e) {
             throw new SignupRefused($e->getMessage());

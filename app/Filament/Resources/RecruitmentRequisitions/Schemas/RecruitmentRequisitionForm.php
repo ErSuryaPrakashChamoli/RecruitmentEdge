@@ -5,8 +5,8 @@ namespace App\Filament\Resources\RecruitmentRequisitions\Schemas;
 use App\Enums\EmploymentType;
 use App\Enums\Priority;
 use App\Filament\Support\ActiveMasterDataOptions;
+use App\Filament\Support\AmountInput;
 use App\Filament\Support\ProfileOptionSelect;
-use App\Filament\Support\RupeeInput;
 use App\Models\Employee;
 use App\Models\RecruitmentPipelineTemplate;
 use App\Models\Shift;
@@ -90,12 +90,12 @@ class RecruitmentRequisitionForm
                             ->numeric()
                             ->required()
                             ->gte('experience_min'),
-                        RupeeInput::make('salary_min')
+                        AmountInput::make('salary_min')
                             ->label('Budget from (per year)')
                             ->placeholder('e.g. 2,00,000')
                             ->minValue(0)
                             ->required(),
-                        RupeeInput::make('salary_max')
+                        AmountInput::make('salary_max')
                             ->label('Budget up to (per year)')
                             ->placeholder('e.g. 3,00,000')
                             ->required()

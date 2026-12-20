@@ -21,6 +21,7 @@ use App\Models\RecruitmentFollowup;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -105,7 +106,7 @@ class NextBestActionService
         $openOffer = $application->offers->first(fn (Offer $offer) => in_array($offer->status, [OfferStatus::Initiated, OfferStatus::Released], true));
 
         if ($openOffer !== null) {
-            $expired = $openOffer->offer_expiry !== null && $openOffer->offer_expiry->endOfDay()->isPast();
+            $expired = $openOffer->offer_expiry !== null && $openOffer->offer_expiry->toDateString() < MetricPeriod::now()->toDateString();
             $validity = $openOffer->offer_expiry !== null ? ", valid until {$openOffer->offer_expiry->toDateString()}." : '.';
 
             $actions[] = match (true) {

@@ -4,9 +4,10 @@ namespace App\Filament\Resources\Offers\Schemas;
 
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\Candidates\Schemas\CandidateInfolist;
-use App\Filament\Support\RupeeInput;
+use App\Filament\Support\AmountInput;
 use App\Models\CandidateApplication;
 use App\Models\Offer;
+use App\Services\ClientRegion;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\OfferCompensation;
 use Filament\Forms\Components\TextInput;
@@ -27,7 +28,7 @@ class OfferCompensationFields
     public static function make(): array
     {
         return [
-            RupeeInput::make('offered_ctc')
+            AmountInput::make('offered_ctc')
                 ->label('CTC per year')
                 ->placeholder('e.g. 6,00,000')
                 ->minValue(1)
@@ -41,7 +42,7 @@ class OfferCompensationFields
                 ->hint(fn (Get $get, ?Model $record): ?string => self::budgetWarning(self::application($get, $record), $get('offered_ctc')))
                 ->hintColor('warning')
                 ->belowContent(fn (Get $get, ?Model $record): ?string => self::comparison(self::application($get, $record))),
-            RupeeInput::make('monthly_ctc')
+            AmountInput::make('monthly_ctc')
                 ->label('CTC per month')
                 ->placeholder('e.g. 50,000')
                 ->minValue(0)
@@ -53,7 +54,7 @@ class OfferCompensationFields
                     self::showFixedPay($get, $set);
                 })
                 ->helperText('Type either one. The other is worked out.'),
-            RupeeInput::make('variable_salary')
+            AmountInput::make('variable_salary')
                 ->label('Variable pay per year')
                 ->minValue(0)
                 ->lte('offered_ctc')
@@ -61,12 +62,12 @@ class OfferCompensationFields
                 ->live(onBlur: true)
                 ->afterStateUpdated(fn (Get $get, Set $set) => self::showFixedPay($get, $set))
                 ->helperText('The part of the CTC paid on performance. Leave empty if there is none.'),
-            RupeeInput::make('fixed_salary')
+            AmountInput::make('fixed_salary')
                 ->label('Fixed pay per year')
                 ->disabled()
                 ->dehydrated(false)
                 ->helperText('Worked out: the CTC less the variable pay.'),
-            RupeeInput::make('joining_bonus')
+            AmountInput::make('joining_bonus')
                 ->label('Joining bonus')
                 ->minValue(0)
                 ->maxValue(OfferCompensation::MAXIMUM)
@@ -79,7 +80,8 @@ class OfferCompensationFields
      */
     public static function definition(): string
     {
-        return 'CTC is everything the person costs the company in a year, including the employer\'s PF and other contributions.'
+        return 'CTC is everything the person costs the company in a year, including '
+            .(ClientRegion::isIndia() ? 'the employer\'s PF and other contributions.' : 'what the employer pays for pension, insurance and the like.')
             .(HumiqConnectionService::current() !== null ? ' HumIQ receives this yearly CTC and works out the salary breakup from its own salary structure.' : '');
     }
 

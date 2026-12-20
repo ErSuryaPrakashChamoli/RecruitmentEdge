@@ -5,7 +5,7 @@ namespace App\Filament\Resources\RecruitmentCosts\Schemas;
 use App\Enums\RecruitmentCostStatus;
 use App\Enums\RecruitmentCostType;
 use App\Filament\Support\ActiveMasterDataOptions;
-use App\Filament\Support\RupeeInput;
+use App\Filament\Support\AmountInput;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -28,7 +28,7 @@ class RecruitmentCostForm
                     ->preload(),
                 TextInput::make('campaign')
                     ->label('Campaign note (optional)'),
-                RupeeInput::make('amount')
+                AmountInput::make('amount')
                     ->required(),
                 Select::make('status')
                     ->options(collect(RecruitmentCostStatus::cases())->mapWithKeys(fn (RecruitmentCostStatus $s) => [$s->value => $s->label()]))

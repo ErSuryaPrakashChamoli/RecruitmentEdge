@@ -5,6 +5,7 @@ namespace App\Filament\Resources\RecruitmentFollowups\Schemas;
 use App\Enums\FollowupType;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Models\Employee;
+use App\Services\Metrics\MetricPeriod;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -31,7 +32,7 @@ class RecruitmentFollowupForm
                     ->options(collect(FollowupType::cases())->mapWithKeys(fn (FollowupType $t) => [$t->value => $t->label()]))
                     ->required(),
                 DateTimePicker::make('followup_date')
-                    ->default(now()->addDay())
+                    ->default(fn (): string => MetricPeriod::now()->addDay()->format('Y-m-d H:i:s'))
                     ->required(),
                 Textarea::make('remarks')
                     ->columnSpanFull(),

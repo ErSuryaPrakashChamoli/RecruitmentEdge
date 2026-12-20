@@ -98,7 +98,7 @@ class ReferralService
                 'candidate_id' => $candidate->id,
                 'requisition_id' => $requisition?->id,
                 'relationship' => $referralData['relationship'],
-                'referred_at' => now()->toDateString(),
+                'referred_at' => MetricPeriod::now()->toDateString(),
                 'source_id' => $source?->id,
                 'notes' => $referralData['notes'] ?? null,
                 'incentive_eligible' => $eligible,

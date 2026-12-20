@@ -41,6 +41,21 @@ test('sign-up is not found while it is switched off', function (string $method, 
     'confirmation' => ['get', '/signup/sent'],
 ]);
 
+test('the country a visitor chooses sets their currency and time zone', function (array $form, array $region): void {
+    $this->post('/signup', signupForm($form))->assertRedirect(route('signup.sent'));
+
+    expect(Tenant::query()->where('slug', 'nova-hiring')->sole()->only(['country', 'currency', 'timezone']))->toBe($region);
+})->with([
+    'chosen' => [['country' => 'SG'], ['country' => 'SG', 'currency' => 'SGD', 'timezone' => 'Asia/Singapore']],
+    'not sent' => [[], ['country' => 'IN', 'currency' => 'INR', 'timezone' => 'Asia/Kolkata']],
+]);
+
+test('a country that is not on the list is refused', function (): void {
+    $this->post('/signup', signupForm(['country' => 'XX']))->assertSessionHasErrors('country');
+
+    expect(Tenant::query()->where('slug', 'nova-hiring')->exists())->toBeFalse();
+});
+
 test('a visitor opens a trial workspace on the configured plan and is invited as its owner', function (): void {
     $this->post('/signup', signupForm(['plan' => 'enterprise', 'trial_days' => 90]))
         ->assertRedirect(route('signup.sent'));

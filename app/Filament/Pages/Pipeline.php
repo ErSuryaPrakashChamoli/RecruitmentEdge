@@ -19,6 +19,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\RequisitionPipelineStage;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentActionCenterService;
 use App\Services\RecruitmentAnalyticsService;
 use App\Services\StageTransitionService;
@@ -184,7 +185,7 @@ class Pipeline extends Page
         $analytics = app(RecruitmentAnalyticsService::class);
 
         $positionHealth = $analytics->positionHealth($user);
-        $joiningAnalytics = $analytics->joiningAnalytics(now()->startOfWeek(), now()->endOfWeek(), $user);
+        $joiningAnalytics = $analytics->joiningAnalytics(MetricPeriod::now()->startOfWeek(), MetricPeriod::now()->endOfWeek(), $user);
 
         return [
             'open_positions' => $positionHealth->filter(fn (array $row) => $row['remaining'] > 0)->count(),
@@ -197,8 +198,8 @@ class Pipeline extends Page
                 ->count(),
             // Phase 8.9 (P89-PERF-010): today's range, so the scheduled_at index serves it.
             'interviews_today' => Interview::query()
-                ->where('scheduled_at', '>=', today())
-                ->where('scheduled_at', '<', today()->addDay())
+                ->where('scheduled_at', '>=', MetricPeriod::now()->toDateString())
+                ->where('scheduled_at', '<', MetricPeriod::now()->addDay()->toDateString())
                 ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
                 ->count(),
             'offers_pending' => Offer::query()

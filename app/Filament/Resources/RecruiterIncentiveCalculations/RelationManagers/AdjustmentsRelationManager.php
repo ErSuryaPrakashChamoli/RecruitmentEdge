@@ -32,7 +32,7 @@ class AdjustmentsRelationManager extends RelationManager
                     ->badge()
                     ->formatStateUsing(fn (IncentiveAdjustmentType $state) => $state->label()),
                 TextColumn::make('amount_delta')
-                    ->money('INR'),
+                    ->money(),
                 TextColumn::make('reason')
                     ->wrap(),
                 TextColumn::make('createdBy.first_name')

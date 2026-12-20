@@ -67,7 +67,7 @@ class OnboardingDetailsForm
 
     private static function section(string $section): Section
     {
-        $box = Section::make(OnboardingSections::LABELS[$section])->collapsible();
+        $box = Section::make(OnboardingSections::labels()[$section])->collapsible();
 
         if ($section === 'address') {
             return $box->schema([

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
+use App\Services\Metrics\MetricPeriod;
 use Barryvdh\DomPDF\Facade\Pdf;
 use DomainException;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
@@ -108,7 +109,7 @@ class OfferLetterRenderer
         $application = $offer->candidateApplication;
         $requisition = $application?->requisition;
         $date = fn (mixed $value): string => $value?->format('d M Y') ?? '—';
-        $money = fn (mixed $amount): string => $amount !== null ? IndianRupees::format((float) $amount) : '—';
+        $money = fn (mixed $amount): string => $amount !== null ? ClientCurrency::format((float) $amount) : '—';
 
         return [
             'candidate_name' => $application?->candidate?->full_name ?? '—',
@@ -127,7 +128,7 @@ class OfferLetterRenderer
             'joining_bonus' => $money($offer->joining_bonus),
             'recruiter_name' => $application?->recruiter?->fullName() ?? '—',
             'company_name' => Branding::tenantLegalName(),
-            'today' => now()->format('d M Y'),
+            'today' => MetricPeriod::now()->format('d M Y'),
         ];
     }
 

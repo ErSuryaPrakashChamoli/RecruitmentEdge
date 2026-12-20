@@ -88,7 +88,7 @@ class CandidateActions
                 [OffersTable::downloadOfferLetterAction(), 'Download offer letter', 'pdf print', 'offers.manage'],
             ]),
             ...self::entries('joining', [
-                [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar family address education experience shift manager employment joining', 'joining.confirm'],
+                [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar passport national id family address education experience shift manager employment joining', 'joining.confirm'],
                 [RequestPreboardingAction::make(), 'Send preboarding link', 'ask candidate joining form details documents kyc email', 'joining.confirm'],
                 [CandidateJoiningsTable::confirmAction()->requiresConfirmation(), 'Confirm joining', 'joining date doj confirmed', 'joining.confirm'],
                 [CandidateJoiningsTable::markJoinedAction(), 'Mark candidate as joined', 'onboard joined doj', 'joining.confirm'],

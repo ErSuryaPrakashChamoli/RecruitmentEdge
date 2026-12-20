@@ -24,6 +24,7 @@ use App\Services\CandidateDuplicateDetector;
 use App\Services\CandidateIdentityNormalizer;
 use App\Services\CandidateTimelineService;
 use App\Services\Communication\CommunicationPreferenceService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\NameCase;
 use App\Services\NotificationDispatchService;
 use App\Services\PhoneNumber;
@@ -181,7 +182,7 @@ class CareerApplicationService
                 'requisition_id' => $requisition->id,
                 'recruiter_id' => $recruiterId,
                 'current_stage' => CandidateStage::Sourced,
-                'application_date' => now()->toDateString(),
+                'application_date' => MetricPeriod::now()->toDateString(),
                 'status' => ApplicationStatus::Active,
                 'origin_channel' => $attribution['channel'] ?? 'career_site',
                 'job_posting_id' => $posting->id,

@@ -2,7 +2,9 @@
 
 namespace App\Filament\Support;
 
+use App\Services\ClientRegion;
 use App\Services\NameCase;
+use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -27,10 +29,10 @@ class ProfileOptionSelect
 
     public static function city(string $name = 'current_city'): Select
     {
-        return self::select($name, ProfileOptionLists::CITIES)
+        return self::select($name, ProfileOptionLists::cities(...))
             ->placeholder('Select a city')
-            ->searchPrompt('Type to search, e.g. Pune')
-            ->getSearchResultsUsing(fn (string $search): array => self::search($search, ProfileOptionLists::CITIES, ProfileOptionLists::CITY_ALIASES, alwaysOfferTyped: true));
+            ->searchPrompt(fn (): string => ClientRegion::isIndia() ? 'Type to search, e.g. Pune' : 'Type to search')
+            ->getSearchResultsUsing(fn (string $search): array => self::search($search, ProfileOptionLists::cities(), ProfileOptionLists::CITY_ALIASES, alwaysOfferTyped: true));
     }
 
     /**
@@ -58,17 +60,17 @@ class ProfileOptionSelect
                 ->options(fn (Get $get): array => self::options(self::stateGroups($get('country'))))
                 ->getSearchResultsUsing(fn (string $search, Get $get): array => self::search($search, self::stateGroups($get('country')), ProfileOptionLists::STATE_ALIASES))
                 ->placeholder('Select a state')
-                ->searchPrompt('Type to search, e.g. Uttar Pradesh')
+                ->searchPrompt(fn (): string => ClientRegion::isIndia() ? 'Type to search, e.g. Uttar Pradesh' : 'Type to search')
                 ->live()
                 ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
-                    if (blank($get('country')) && in_array($state, ProfileOptionLists::statesIn(ProfileOptionLists::HOME_COUNTRY), true)) {
-                        $set('country', ProfileOptionLists::HOME_COUNTRY);
+                    if (blank($get('country')) && in_array($state, ProfileOptionLists::statesIn(ProfileOptionLists::homeCountry()), true)) {
+                        $set('country', ProfileOptionLists::homeCountry());
                     }
                 }),
-            self::select('country', ProfileOptionLists::COUNTRIES)
-                ->getSearchResultsUsing(fn (string $search): array => self::search($search, ProfileOptionLists::COUNTRIES, ProfileOptionLists::COUNTRY_ALIASES))
+            self::select('country', ProfileOptionLists::countries(...))
+                ->getSearchResultsUsing(fn (string $search): array => self::search($search, ProfileOptionLists::countries(), ProfileOptionLists::COUNTRY_ALIASES))
                 ->placeholder('Select a country')
-                ->searchPrompt('Type to search, e.g. India')
+                ->searchPrompt(fn (): string => 'Type to search, e.g. '.ProfileOptionLists::homeCountry())
                 ->live()
                 ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
                     $chosen = $get('state');
@@ -92,12 +94,12 @@ class ProfileOptionSelect
     }
 
     /**
-     * @param  array<string, list<string>>  $groups
+     * @param  array<string, list<string>>|Closure(): array<string, list<string>>  $groups
      */
-    private static function select(string $name, array $groups): Select
+    private static function select(string $name, array|Closure $groups): Select
     {
         return Select::make($name)
-            ->options(self::options($groups))
+            ->options(fn (): array => self::options(value($groups)))
             ->getOptionLabelUsing(fn (?string $value): ?string => $value)
             ->searchable()
             ->native(false)
@@ -114,13 +116,13 @@ class ProfileOptionSelect
     }
 
     /**
-     * The states to choose from: India's until another country is chosen.
+     * The states to choose from: the client's own country's until another is chosen.
      *
      * @return array<string, list<string>>
      */
     private static function stateGroups(?string $country): array
     {
-        return ProfileOptionLists::STATES[blank($country) ? ProfileOptionLists::HOME_COUNTRY : $country] ?? [];
+        return ProfileOptionLists::STATES[blank($country) ? ProfileOptionLists::homeCountry() : $country] ?? [];
     }
 
     /**

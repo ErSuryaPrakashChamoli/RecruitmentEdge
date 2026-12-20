@@ -6,7 +6,8 @@
 @php
     use App\Filament\Actions\OpenFileAction;
     use App\Filament\Resources\Candidates\Schemas\CandidateForm;
-    use App\Services\IndianRupees;
+    use App\Services\ClientCurrency;
+    use App\Services\ClientRegion;
     use App\Services\InformationSheets\InformationSheetFields as Fields;
     use App\Services\Metrics\MetricPeriod;
     use Illuminate\Support\Carbon;
@@ -18,7 +19,7 @@
     $facts = [
         'Name (as per Aadhaar)' => $personal['full_name'],
         'Position applied for' => $details['job']['position'],
-        'Expected salary' => IndianRupees::format($details['job']['expected_salary'], 0).' a month',
+        'Expected salary' => ClientCurrency::format($details['job']['expected_salary'], 0).' a month',
         'Date of birth' => Carbon::parse($personal['date_of_birth'])->format('j M Y').' ('.(int) Carbon::parse($personal['date_of_birth'])->diffInYears($sheet->submitted_at).' years)',
         'Mobile number' => $personal['mobile'].(filled($personal['mobile_verified_at'] ?? null)
             ? ' (verified by code on '.Carbon::parse($personal['mobile_verified_at'])->setTimezone(MetricPeriod::timezone())->format('j M Y').')'
@@ -36,7 +37,7 @@
     $tables = array_filter([
         'Employment' => $details['is_fresher'] ? null : [
             ['Company', 'From', 'To', 'Months', 'Designation', 'Reason for leaving', 'Monthly salary'],
-            array_map(fn (array $job): array => [$job['company'], Fields::monthLabel($job['from']), Fields::monthLabel($job['to']), Fields::months($job['from'], $job['to'] ?? $sheet->submitted_at->setTimezone(MetricPeriod::timezone())->format('Y-m')), $job['designation'], $job['reason'], IndianRupees::format($job['salary'], 0)], $details['employment']),
+            array_map(fn (array $job): array => [$job['company'], Fields::monthLabel($job['from']), Fields::monthLabel($job['to']), Fields::months($job['from'], $job['to'] ?? $sheet->submitted_at->setTimezone(MetricPeriod::timezone())->format('Y-m')), $job['designation'], $job['reason'], ClientCurrency::format($job['salary'], 0)], $details['employment']),
         ],
         'Professional references' => $details['references'] === [] ? null : [
             ['Name', 'Relationship', 'Company', 'Contact number'],

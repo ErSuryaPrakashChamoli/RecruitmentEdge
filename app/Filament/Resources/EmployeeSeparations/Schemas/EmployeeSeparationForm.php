@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\EmployeeSeparation;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -39,7 +40,7 @@ class EmployeeSeparationForm
                 Toggle::make('revoke_access_now')
                     ->label('End system access now')
                     ->helperText('For someone leaving before their last working day: their login is revoked immediately; employment still ends on the date.')
-                    ->visible(fn (Get $get, string $operation): bool => $operation === 'create' && filled($get('separation_date')) && Carbon::parse($get('separation_date'))->gte(today()))
+                    ->visible(fn (Get $get, string $operation): bool => $operation === 'create' && filled($get('separation_date')) && Carbon::parse($get('separation_date'))->toDateString() >= MetricPeriod::now()->toDateString())
                     ->dehydrated(fn (string $operation): bool => $operation === 'create'),
                 Select::make('separation_reason')
                     ->label('Reason')

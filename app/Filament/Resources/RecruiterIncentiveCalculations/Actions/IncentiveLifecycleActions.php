@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\RecruiterIncentiveCalculations\Actions;
 
 use App\Enums\IncentiveCalculationStatus;
-use App\Filament\Support\RupeeInput;
+use App\Filament\Support\AmountInput;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Services\IncentiveApprovalService;
 use Closure;
@@ -52,7 +52,7 @@ class IncentiveLifecycleActions
                 'markPayable',
                 'Mark Payable',
                 [IncentiveCalculationStatus::Approved],
-                'heroicon-o-currency-rupee',
+                'heroicon-o-banknotes',
                 'info',
                 fn (IncentiveApprovalService $service, RecruiterIncentiveCalculation $record, array $data) => $service->markPayable($record, auth()->user()?->employee, $data['remarks'] ?? null),
             ),
@@ -130,7 +130,7 @@ class IncentiveLifecycleActions
             ->modalHeading('Record payment: incentive')
             ->modalSubmitActionLabel('Record Payment')
             ->schema(fn (RecruiterIncentiveCalculation $record): array => [
-                RupeeInput::make('amount')
+                AmountInput::make('amount')
                     ->minValue(0.01)
                     ->default($record->effectiveAmount())
                     ->required(),

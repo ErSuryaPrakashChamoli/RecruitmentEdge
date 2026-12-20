@@ -13,6 +13,7 @@ use App\Models\JobDistribution;
 use App\Models\JobPosting;
 use App\Models\RecruitmentRequisition;
 use App\Services\Entitlements\EntitlementService;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -75,7 +76,7 @@ class JobDistributionService
             throw new DomainException('Only an approved, Open requisition can be published (current status: '.($posting->requisition?->status?->label() ?? 'unknown').').');
         }
 
-        if ($posting->closes_at !== null && $posting->closes_at->endOfDay()->isPast()) {
+        if ($posting->closes_at !== null && $posting->closes_at->toDateString() < MetricPeriod::now()->toDateString()) {
             throw new DomainException('The posting\'s closing date has passed.');
         }
 
@@ -203,7 +204,7 @@ class JobDistributionService
     {
         $stale = JobPosting::query()
             ->whereIn('status', [JobPostingStatus::Published, JobPostingStatus::Paused])
-            ->where(fn ($q) => $q->whereDate('closes_at', '<', today())
+            ->where(fn ($q) => $q->whereDate('closes_at', '<', MetricPeriod::now()->toDateString())
                 ->orWhereHas('requisition', fn ($r) => $r->where('status', '!=', RequisitionStatus::Open)))
             ->get();
 

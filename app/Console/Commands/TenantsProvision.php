@@ -22,10 +22,10 @@ use Throwable;
     {--plan= : Plan code (its latest published version)}
     {--trial= : Start a trial of this many days instead of activating}
     {--legal-name=}
-    {--timezone=Asia/Kolkata}
-    {--locale=en}
-    {--currency=INR}
-    {--country=IN}')]
+    {--country=IN : Two letters, like IN, AE or US}
+    {--timezone= : The country\'s own unless given, like Asia/Dubai}
+    {--currency= : The country\'s own unless given, like AED}
+    {--locale=en}')]
 #[Description('Provision a tenant: defaults, plan, owner invitation, then trial or active (platform)')]
 class TenantsProvision extends Command
 {
@@ -40,9 +40,9 @@ class TenantsProvision extends Command
                 trialDays: filled($this->option('trial')) ? (int) $this->option('trial') : null,
                 ownerName: $this->option('owner-name'),
                 legalName: $this->option('legal-name'),
-                timezone: (string) $this->option('timezone'),
+                timezone: $this->option('timezone'),
                 locale: (string) $this->option('locale'),
-                currency: (string) $this->option('currency'),
+                currency: $this->option('currency'),
                 country: (string) $this->option('country'),
             ));
         } catch (DomainException $e) {

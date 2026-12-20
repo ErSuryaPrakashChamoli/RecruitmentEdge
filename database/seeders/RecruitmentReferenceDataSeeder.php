@@ -16,6 +16,7 @@ use App\Models\RecruitmentPipelineTemplate;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentSetting;
 use App\Models\RecruitmentStage;
+use App\Services\ClientRegion;
 use App\Services\Communication\CommunicationTemplateService;
 use App\Services\PipelineTemplateService;
 use App\Services\StageConfigurationService;
@@ -44,6 +45,9 @@ class RecruitmentReferenceDataSeeder extends Seeder
             'Naukri', 'Indeed', 'LinkedIn', 'Apna', 'WorkIndia', 'Website', 'Employee Referral',
             'Walk-in', 'WhatsApp', 'Facebook', 'Instagram', 'Agency', 'Internal Database', 'Other',
         ];
+
+        // Job boards that exist in India only. The others keep their codes (CareerApplicationService::SOURCE_CODES).
+        $sources = ClientRegion::isIndia() ? $sources : array_diff($sources, ['Apna', 'WorkIndia']);
 
         foreach ($sources as $index => $name) {
             CandidateSource::withTrashed()->firstOrCreate(

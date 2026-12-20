@@ -5,6 +5,7 @@ namespace App\Filament\Resources\InterviewAvailabilitySlots\Schemas;
 use App\Enums\InterviewMode;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Models\Interviewer;
+use App\Services\Metrics\MetricPeriod;
 use DateTimeZone;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -40,7 +41,7 @@ class InterviewAvailabilitySlotForm
                         TextInput::make('round_name')->maxLength(255),
                         Select::make('timezone')
                             ->options(fn (): array => array_combine(DateTimeZone::listIdentifiers(), DateTimeZone::listIdentifiers()))
-                            ->default('Asia/Kolkata')
+                            ->default(fn (): string => MetricPeriod::timezone())
                             ->searchable()
                             ->required(),
                         DateTimePicker::make('starts_at')

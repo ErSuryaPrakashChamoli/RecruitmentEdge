@@ -25,7 +25,7 @@ class RecruitmentCostsTable
                     ->placeholder('—')
                     ->searchable(),
                 TextColumn::make('amount')
-                    ->money('INR')
+                    ->money()
                     ->sortable(),
                 TextColumn::make('status')
                     ->badge()

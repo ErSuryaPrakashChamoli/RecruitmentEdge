@@ -5,10 +5,10 @@ namespace App\Filament\Resources\Candidates\Schemas;
 use App\Enums\SalaryBasis;
 use App\Filament\Resources\Candidates\Pages\CreateCandidate;
 use App\Filament\Support\ActiveMasterDataOptions;
+use App\Filament\Support\AmountInput;
 use App\Filament\Support\MobileInput;
 use App\Filament\Support\NameInput;
 use App\Filament\Support\ProfileOptionSelect;
-use App\Filament\Support\RupeeInput;
 use App\Models\Candidate;
 use App\Models\Employee;
 use App\Services\ExperienceDuration;
@@ -288,7 +288,7 @@ class CandidateForm
     public static function salaryFields(string $attribute, string $label): FusedGroup
     {
         return FusedGroup::make([
-            RupeeInput::make($attribute)
+            AmountInput::make($attribute)
                 ->hiddenLabel()
                 ->validationAttribute(strtolower($label))
                 ->minValue(0)

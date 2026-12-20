@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\RecruitmentIncentiveRules\RelationManagers;
 
 use App\Enums\IncentivePayoutType;
-use App\Filament\Support\RupeeInput;
+use App\Filament\Support\AmountInput;
 use App\Models\RecruitmentIncentiveRule;
 use App\Models\RecruitmentIncentiveSlab;
 use Closure;
@@ -80,7 +80,7 @@ class SlabsRelationManager extends RelationManager
                             }
                         },
                     ]),
-                RupeeInput::make('amount')
+                AmountInput::make('amount')
                     ->label($this->amountLabel())
                     ->minValue(0)
                     ->required(),
@@ -106,7 +106,7 @@ class SlabsRelationManager extends RelationManager
                     ->placeholder('No limit'),
                 TextColumn::make('amount')
                     ->label($this->amountLabel())
-                    ->money('INR'),
+                    ->money(),
             ])
             ->headerActions([
                 CreateAction::make(),

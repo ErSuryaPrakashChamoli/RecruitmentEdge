@@ -20,7 +20,7 @@ class RecruitmentCostResource extends Resource
 {
     protected static ?string $model = RecruitmentCost::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCurrencyRupee;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
 
     protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
 

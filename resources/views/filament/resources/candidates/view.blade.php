@@ -16,7 +16,9 @@
             <div class="re-person-contact">
                 @if ($record->mobile)
                     <a href="tel:{{ $record->mobile }}" class="re-chip-link"><x-filament::icon icon="heroicon-m-phone" class="size-4" />{{ $record->mobile }}</a>
-                    <a href="https://wa.me/{{ preg_replace('/\D/', '', $record->mobile) }}" target="_blank" rel="noopener" class="re-chip-link"><x-filament::icon icon="heroicon-m-chat-bubble-left-right" class="size-4" />WhatsApp</a>
+                @endif
+                @if ($whatsAppUrl = $record->whatsAppUrl())
+                    <a href="{{ $whatsAppUrl }}" target="_blank" rel="noopener" class="re-chip-link"><x-filament::icon icon="heroicon-m-chat-bubble-left-right" class="size-4" />WhatsApp</a>
                 @endif
                 @if ($record->email)
                     <a href="mailto:{{ $record->email }}" class="re-chip-link"><x-filament::icon icon="heroicon-m-envelope" class="size-4" />{{ $record->email }}</a>

@@ -8,6 +8,7 @@ use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalc
 use App\Models\Employee;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -178,7 +179,7 @@ class IncentiveApprovalService
                 throw new DomainException("Cannot move an incentive calculation from {$from->label()} to {$to->label()}.");
             }
 
-            if ($to === IncentiveCalculationStatus::PendingVerification && $calculation->retention_due_at?->isFuture()) {
+            if ($to === IncentiveCalculationStatus::PendingVerification && $calculation->retention_due_at?->toDateString() > MetricPeriod::now()->toDateString()) {
                 throw new DomainException("This incentive is on a retention hold until {$calculation->retention_due_at->format('d M Y')}.");
             }
 
@@ -357,7 +358,7 @@ class IncentiveApprovalService
         $due = RecruiterIncentiveCalculation::query()
             ->where('status', IncentiveCalculationStatus::Calculated)
             ->whereNotNull('retention_due_at')
-            ->whereDate('retention_due_at', '<=', now())
+            ->whereDate('retention_due_at', '<=', MetricPeriod::now()->toDateString())
             ->get();
 
         // Phase 8.7 (D8.7-011): one calculation that cannot move never stops the others.

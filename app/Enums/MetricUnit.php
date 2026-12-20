@@ -2,7 +2,7 @@
 
 namespace App\Enums;
 
-use App\Services\IndianRupees;
+use App\Services\ClientCurrency;
 
 /**
  * Units and their canonical rounding (Phase 8.5 D18): rates 1 dp, days 1 dp, money 2 dp, scores
@@ -37,7 +37,7 @@ enum MetricUnit: string
             self::Percent => number_format($value, 1).'%',
             self::Days => number_format($value, 1).' days',
             self::Hours => number_format($value, 1).' hours',
-            self::Currency => IndianRupees::format($value),
+            self::Currency => ClientCurrency::format($value),
             self::Count => number_format($value),
             self::Score => number_format($value, 2),
         };

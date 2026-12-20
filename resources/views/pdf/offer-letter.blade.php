@@ -3,7 +3,7 @@
     $requisition = $application?->requisition;
     $designation = $offer->designation ?? $requisition?->designation;
     $location = $offer->location ?? $requisition?->location;
-    $money = fn ($amount) => $amount !== null ? \App\Services\IndianRupees::format((float) $amount) : '&mdash;';
+    $money = fn ($amount) => $amount !== null ? \App\Services\ClientCurrency::format((float) $amount) : '&mdash;';
 @endphp
 <!DOCTYPE html>
 <html>
@@ -57,6 +57,6 @@
         <p>Please confirm your acceptance on or before {{ $offer->offer_expiry->format('d M Y') }}, after which this offer lapses.</p>
     @endif
 
-    <p class="muted">Generated {{ now()->format('d M Y, h:i A') }}</p>
+    <p class="muted">Generated {{ \App\Services\Metrics\MetricPeriod::now()->format('d M Y, h:i A') }}</p>
 </body>
 </html>

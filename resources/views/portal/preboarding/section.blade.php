@@ -1,7 +1,7 @@
 @php
     use App\Services\OnboardingSections;
 
-    $title = implode(' and ', array_map(fn (string $section): string => $section === $sections[0] ? OnboardingSections::LABELS[$section] : lcfirst(OnboardingSections::LABELS[$section]), $sections));
+    $title = implode(' and ', array_map(fn (string $section): string => $section === $sections[0] ? OnboardingSections::labels()[$section] : lcfirst(OnboardingSections::labels()[$section]), $sections));
 @endphp
 
 <x-portal.layout :title="$title">
@@ -19,14 +19,14 @@
             @if ($section === 'address')
                 @php($same = old('same_address', ($details['address']['current'] ?? null) !== null && array_filter($details['address']['current']) !== [] && $details['address']['current'] == ($details['address']['permanent'] ?? null)))
                 <x-portal.card title="Current address">
-                    @include('portal.preboarding.fields', ['section' => $section, 'name' => 'address[current]', 'path' => 'address.current', 'values' => $details['address']['current'] ?? ['country_code' => 'IN']])
+                    @include('portal.preboarding.fields', ['section' => $section, 'name' => 'address[current]', 'path' => 'address.current', 'values' => $details['address']['current'] ?? OnboardingSections::startingValues('address')])
                 </x-portal.card>
                 <x-portal.card title="Permanent address">
                     <label class="mb-4 flex items-center gap-2 text-sm">
                         <input type="checkbox" name="same_address" value="1" @checked($same) class="rounded border-line">
                         Same as the current address (what is written below is then ignored)
                     </label>
-                    @include('portal.preboarding.fields', ['section' => $section, 'name' => 'address[permanent]', 'path' => 'address.permanent', 'values' => $details['address']['permanent'] ?? ['country_code' => 'IN']])
+                    @include('portal.preboarding.fields', ['section' => $section, 'name' => 'address[permanent]', 'path' => 'address.permanent', 'values' => $details['address']['permanent'] ?? OnboardingSections::startingValues('address')])
                 </x-portal.card>
             @elseif (isset(OnboardingSections::ROWS[$section]))
                 @if ($section === 'previous_employment')
@@ -49,7 +49,7 @@
                 </div>
             @else
                 <x-portal.card>
-                    @include('portal.preboarding.fields', ['name' => $section, 'path' => $section, 'values' => $details[$section] ?? ($section === 'personal' ? ['nationality' => 'Indian'] : [])])
+                    @include('portal.preboarding.fields', ['name' => $section, 'path' => $section, 'values' => $details[$section] ?? OnboardingSections::startingValues($section)])
                 </x-portal.card>
             @endif
         @endforeach

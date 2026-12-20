@@ -30,7 +30,7 @@
             <th>Applicable Slab</th>
             <td>{{ $calculation->pricedBandLabel() ?? '—' }}</td>
         </tr>
-        <tr><th>Base Amount</th><td>{{ \App\Services\IndianRupees::format((float) $calculation->amount) }}</td></tr>
+        <tr><th>Base Amount</th><td>{{ \App\Services\ClientCurrency::format((float) $calculation->amount) }}</td></tr>
         <tr><th>Status</th><td>{{ $calculation->status->label() }}</td></tr>
     </table>
 
@@ -47,7 +47,7 @@
                 <tr>
                     <td>{{ $adjustment->created_at->format('d M Y') }}</td>
                     <td>{{ $adjustment->adjustment_type->label() }}</td>
-                    <td>{{ \App\Services\IndianRupees::format((float) $adjustment->amount_delta) }}</td>
+                    <td>{{ \App\Services\ClientCurrency::format((float) $adjustment->amount_delta) }}</td>
                     <td>{{ $adjustment->reason }}</td>
                 </tr>
             @endforeach
@@ -55,7 +55,7 @@
     @endif
 
     <p class="section-title">Effective Amount</p>
-    <p class="amount">{{ \App\Services\IndianRupees::format($calculation->effectiveAmount()) }}</p>
+    <p class="amount">{{ \App\Services\ClientCurrency::format($calculation->effectiveAmount()) }}</p>
 
     @if ($calculation->payments->isNotEmpty())
         <p class="section-title">Payment History</p>
@@ -68,13 +68,13 @@
             @foreach ($calculation->payments as $payment)
                 <tr>
                     <td>{{ $payment->payment_date->format('d M Y') }}</td>
-                    <td>{{ \App\Services\IndianRupees::format((float) $payment->amount) }}</td>
+                    <td>{{ \App\Services\ClientCurrency::format((float) $payment->amount) }}</td>
                     <td>{{ $payment->payment_reference ?? '—' }}</td>
                 </tr>
             @endforeach
         </table>
     @endif
 
-    <p class="muted">Generated {{ now()->format('d M Y, h:i A') }}</p>
+    <p class="muted">Generated {{ \App\Services\Metrics\MetricPeriod::now()->format('d M Y, h:i A') }}</p>
 </body>
 </html>

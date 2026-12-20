@@ -9,6 +9,7 @@ use App\Models\CandidateJoining;
 use App\Models\Interview;
 use App\Services\Communication\CommunicationService;
 use App\Services\Communication\MessageContext;
+use App\Services\Metrics\MetricPeriod;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -52,7 +53,7 @@ class SendCandidateReminders extends Command
 
         CandidateJoining::query()
             ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
-            ->whereDate('expected_doj', today()->addDays((int) config('communications.joining_reminder_days', 2)))
+            ->whereDate('expected_doj', MetricPeriod::now()->addDays((int) config('communications.joining_reminder_days', 2))->toDateString())
             ->with('candidateApplication.candidate', 'candidateApplication.requisition.designation', 'candidateApplication.recruiter')
             ->chunkById(200, function ($joinings) use ($communications, &$sent): void {
                 foreach ($joinings as $joining) {

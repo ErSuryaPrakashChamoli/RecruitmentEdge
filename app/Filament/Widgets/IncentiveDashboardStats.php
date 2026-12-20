@@ -6,8 +6,9 @@ use App\Enums\IncentiveCalculationStatus;
 use App\Filament\Widgets\Concerns\AuthorizesWidget;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Models\User;
+use App\Services\ClientCurrency;
 use App\Services\HierarchyService;
-use App\Services\IndianRupees;
+use App\Services\Metrics\MetricPeriod;
 use Filament\Facades\Filament;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -70,7 +71,7 @@ class IncentiveDashboardStats extends StatsOverviewWidget
     {
         return RecruiterIncentiveCalculation::query()
             ->forRecruiters()
-            ->whereDate('period_start', now()->startOfMonth())
+            ->whereDate('period_start', MetricPeriod::now()->startOfMonth())
             ->when($employeeIds !== null, fn ($query) => $query->whereIn('employee_id', $employeeIds))
             ->withAdjustmentTotal()
             ->get();
@@ -93,10 +94,10 @@ class IncentiveDashboardStats extends StatsOverviewWidget
             ->sum(fn (RecruiterIncentiveCalculation $c) => $effective[$c->id]);
 
         return [
-            Stat::make("{$prefix} Earned (This Month)", IndianRupees::format($totalEarned))
+            Stat::make("{$prefix} Earned (This Month)", ClientCurrency::format($totalEarned))
                 ->description($description),
             ...array_map(
-                fn (IncentiveCalculationStatus $status): Stat => Stat::make("{$prefix} {$status->label()}", IndianRupees::format($sumFor($status)))
+                fn (IncentiveCalculationStatus $status): Stat => Stat::make("{$prefix} {$status->label()}", ClientCurrency::format($sumFor($status)))
                     ->color($status->color()),
                 self::SCORECARD_STATUSES,
             ),

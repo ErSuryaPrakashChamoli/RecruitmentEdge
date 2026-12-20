@@ -68,7 +68,7 @@ class OffersTable
                 TextColumn::make('offered_ctc')
                     ->label('CTC per year')
                     ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view'))
-                    ->money('INR')
+                    ->money()
                     ->sortable(),
                 TextColumn::make('offer_date')
                     ->date()

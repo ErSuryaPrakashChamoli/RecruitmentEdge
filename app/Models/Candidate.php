@@ -9,6 +9,7 @@ use App\Models\Concerns\ReferencesActiveMasterData;
 use App\Observers\CandidateObserver;
 use App\Services\CandidateIdentityNormalizer;
 use App\Services\HierarchyService;
+use App\Services\PhoneNumber;
 use App\Services\Tenancy\TenantContext;
 use Database\Factories\CandidateFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -143,6 +144,17 @@ class Candidate extends Model
         }
 
         return (float) $this->expected_salary * ($this->expected_salary_basis === null ? 1 : 12);
+    }
+
+    /**
+     * Opens a WhatsApp chat with the candidate; null without a complete mobile number. Always with the country code: WhatsApp
+     * reads a bare 9710000123 as a number in the United Arab Emirates (+971).
+     */
+    public function whatsAppUrl(): ?string
+    {
+        $number = PhoneNumber::international($this->mobile);
+
+        return $number === null ? null : 'https://wa.me/'.ltrim($number, '+');
     }
 
     /**

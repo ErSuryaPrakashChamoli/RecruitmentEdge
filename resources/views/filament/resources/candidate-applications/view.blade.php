@@ -27,12 +27,14 @@
             <div class="flex flex-wrap items-center gap-1.5">
                 @if ($candidate->mobile)
                     <x-filament::icon-button icon="heroicon-o-phone" label="Call" tooltip="Call" tag="a" :href="'tel:'.$candidate->mobile" />
+                @endif
+                @if ($whatsAppUrl = $candidate->whatsAppUrl())
                     <x-filament::icon-button
                         icon="heroicon-o-chat-bubble-left-right"
                         label="WhatsApp"
                         tooltip="WhatsApp"
                         tag="a"
-                        :href="'https://wa.me/'.preg_replace('/\D/', '', $candidate->mobile)"
+                        :href="$whatsAppUrl"
                         target="_blank"
                     />
                 @endif

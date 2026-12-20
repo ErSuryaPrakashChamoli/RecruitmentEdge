@@ -110,7 +110,7 @@ final class OfferCompensation
 
     public static function money(float $amount): string
     {
-        return IndianRupees::format($amount, 0);
+        return ClientCurrency::format($amount, 0);
     }
 
     private static function amount(mixed $value): ?float

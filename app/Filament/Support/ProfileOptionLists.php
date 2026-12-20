@@ -2,6 +2,8 @@
 
 namespace App\Filament\Support;
 
+use App\Services\ClientRegion;
+
 /**
  * The values offered by the Qualification, City, State and Country dropdowns (ProfileOptionSelect) and by the city
  * suggestions on the careers site and the candidate portal. Picking from one list keeps the data comparable: "B.A.", never "Ba", "BA" and
@@ -37,6 +39,8 @@ class ProfileOptionLists
         ],
     ];
 
+    private const string ABROAD = 'Outside India';
+
     /**
      * @var array<string, list<string>>
      */
@@ -66,7 +70,7 @@ class ProfileOptionLists
         'Uttar Pradesh' => ['Lucknow', 'Kanpur', 'Agra', 'Varanasi', 'Meerut', 'Prayagraj', 'Bareilly', 'Aligarh', 'Moradabad', 'Gorakhpur', 'Saharanpur', 'Jhansi', 'Mathura', 'Muzaffarnagar', 'Ayodhya', 'Hapur', 'Bulandshahr', 'Firozabad', 'Shahjahanpur'],
         'Uttarakhand' => ['Dehradun', 'Haridwar', 'Rishikesh', 'Haldwani', 'Roorkee', 'Rudrapur', 'Kashipur', 'Nainital'],
         'West Bengal' => ['Howrah', 'Siliguri', 'Durgapur', 'Asansol', 'Kharagpur', 'Haldia', 'Bardhaman', 'Malda'],
-        'Outside India' => ['Dubai', 'Abu Dhabi', 'Sharjah', 'Doha', 'Riyadh', 'Kuwait City', 'Muscat', 'Manama', 'Singapore', 'London', 'Kathmandu', 'Dhaka', 'Colombo'],
+        self::ABROAD => ['Dubai', 'Abu Dhabi', 'Sharjah', 'Doha', 'Riyadh', 'Kuwait City', 'Muscat', 'Manama', 'Singapore', 'London', 'Kathmandu', 'Dhaka', 'Colombo'],
     ];
 
     /**
@@ -109,7 +113,19 @@ class ProfileOptionLists
         'Muscat' => 'Oman', 'Manama' => 'Bahrain', 'Singapore' => 'Singapore', 'London' => 'United Kingdom', 'Kathmandu' => 'Nepal', 'Dhaka' => 'Bangladesh', 'Colombo' => 'Sri Lanka',
     ];
 
+    /** The country most of the lists are about. */
     public const string HOME_COUNTRY = 'India';
+
+    /**
+     * Countries whose entry here is not how ClientRegion::countryName() writes them.
+     *
+     * @var array<string, string>
+     */
+    private const array COUNTRY_NAMES = [
+        'AG' => 'Antigua and Barbuda', 'BA' => 'Bosnia and Herzegovina', 'CD' => 'Democratic Republic of the Congo', 'CG' => 'Congo', 'CI' => "Côte d'Ivoire", 'CV' => 'Cabo Verde',
+        'HK' => 'Hong Kong', 'KN' => 'Saint Kitts and Nevis', 'LC' => 'Saint Lucia', 'MM' => 'Myanmar', 'MO' => 'Macao', 'PS' => 'Palestine', 'ST' => 'Sao Tome and Principe',
+        'TT' => 'Trinidad and Tobago', 'VC' => 'Saint Vincent and the Grenadines',
+    ];
 
     /**
      * The states of the countries that have a list; for any other country the state is typed.
@@ -174,6 +190,55 @@ class ProfileOptionLists
         'UAE' => 'United Arab Emirates', 'UK' => 'United Kingdom', 'England' => 'United Kingdom', 'Great Britain' => 'United Kingdom', 'USA' => 'United States', 'America' => 'United States',
         'KSA' => 'Saudi Arabia', 'Bharat' => 'India', 'Holland' => 'Netherlands', 'Turkey' => 'Türkiye', 'Burma' => 'Myanmar', 'Ivory Coast' => "Côte d'Ivoire", 'Swaziland' => 'Eswatini',
     ];
+
+    /**
+     * A country as COUNTRIES lists it; the client's own unless $code says another.
+     */
+    public static function homeCountry(?string $code = null): string
+    {
+        $code ??= ClientRegion::country();
+
+        return self::COUNTRY_NAMES[$code] ?? ClientRegion::countryName($code);
+    }
+
+    /**
+     * The code (ISO 3166) of a listed country; null for one that is not listed.
+     */
+    public static function countryCode(?string $country): ?string
+    {
+        return blank($country) ? null : array_find_key(ClientRegion::countries(), fn (string $name, string $code): bool => self::homeCountry($code) === $country);
+    }
+
+    /**
+     * The cities to choose from: for a client outside India its own country's and then the others abroad come first.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function cities(): array
+    {
+        if (ClientRegion::isIndia()) {
+            return self::CITIES;
+        }
+
+        $home = self::homeCountry();
+        $abroad = self::CITIES[self::ABROAD];
+        $own = array_values(array_filter($abroad, fn (string $city): bool => self::CITY_COUNTRIES[$city] === $home));
+
+        return array_filter([$home => $own, 'Other countries' => array_values(array_diff($abroad, $own)), ...array_diff_key(self::CITIES, [self::ABROAD => true])]);
+    }
+
+    /**
+     * The countries to choose from, the client's own first.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function countries(): array
+    {
+        $home = self::homeCountry();
+        $groups = array_map(fn (array $countries): array => array_values(array_diff($countries, [$home])), self::COUNTRIES);
+
+        return [...$groups, 'Common' => [$home, ...$groups['Common']]];
+    }
 
     /**
      * The state a listed city is in; null for a city that is not listed, or whose country has no state here.

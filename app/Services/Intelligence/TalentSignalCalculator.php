@@ -13,6 +13,8 @@ use App\Models\RecruitmentRequisition;
 use App\Models\RoleDnaVersion;
 use App\Services\Intelligence\Data\EvidenceItem;
 use App\Services\Intelligence\Data\TalentSignalResult;
+use App\Services\Metrics\MetricPeriod;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 /**
@@ -192,7 +194,7 @@ class TalentSignalCalculator
 
         // Notice period vs target joining date (context)
         if ($requisition->target_joining_date !== null && $candidate->notice_period_days !== null) {
-            $daysToTarget = (int) now()->startOfDay()->diffInDays($requisition->target_joining_date, false);
+            $daysToTarget = (int) CarbonImmutable::parse(MetricPeriod::now()->toDateString())->diffInDays($requisition->target_joining_date, false);
             $fits = $candidate->notice_period_days <= max(0, $daysToTarget);
             $components['notice'] = [
                 'label' => 'Notice period',

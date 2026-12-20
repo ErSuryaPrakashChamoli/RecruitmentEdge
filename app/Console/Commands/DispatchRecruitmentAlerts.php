@@ -21,6 +21,7 @@ use App\Models\Offer;
 use App\Models\RecruitmentFollowup;
 use App\Models\RecruitmentSetting;
 use App\Services\Automation\AutomationRuleService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\NotificationDispatchService;
 use App\Services\PerformanceEngine;
 use App\Services\RecruitmentAnalyticsService;
@@ -28,7 +29,6 @@ use App\Services\RecruitmentSlaService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Throwable;
 
@@ -113,7 +113,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$requisition->code} has been open for {$row['ageing_days']} days.",
                 'warning',
                 RecruitmentRequisitionResource::getUrl('edit', ['record' => $requisition]),
-                "vacancy-ageing-{$requisition->id}-".now()->toDateString(),
+                "vacancy-ageing-{$requisition->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -135,7 +135,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} has been at \"{$breach['leg_label']}\" for {$breach['days_open']} days (target {$breach['target_days']}).",
                 'warning',
                 CandidateApplicationResource::getUrl('view', ['record' => $application]),
-                "sla-breach-{$application->id}-{$breach['leg_label']}-".now()->toDateString(),
+                "sla-breach-{$application->id}-{$breach['leg_label']}-".MetricPeriod::now()->toDateString(),
             );
         });
     }
@@ -157,7 +157,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} has been at \"{$breach['stage_name']}\" for {$breach['hours_open']} hours (SLA {$breach['target_hours']} hours).",
                 'warning',
                 CandidateApplicationResource::getUrl('view', ['record' => $application]),
-                "pipeline-sla-{$application->id}-{$application->pipeline_stage_id}-".now()->toDateString(),
+                "pipeline-sla-{$application->id}-{$application->pipeline_stage_id}-".MetricPeriod::now()->toDateString(),
             );
         });
     }
@@ -182,7 +182,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} was selected but has no offer yet.",
                 'warning',
                 CandidateApplicationResource::getUrl('view', ['record' => $application]),
-                "selected-no-offer-{$application->id}-".now()->toDateString(),
+                "selected-no-offer-{$application->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -200,12 +200,12 @@ class DispatchRecruitmentAlerts extends Command
 
         $followups = RecruitmentFollowup::query()
             ->where('status', FollowupStatus::Pending)
-            ->where('followup_date', '<=', now()->endOfDay())
+            ->where('followup_date', '<=', MetricPeriod::now()->endOfDay())
             ->with('candidateApplication.candidate', 'recruiter.user')
             ->lazyById(500);
 
         foreach ($followups as $followup) {
-            $isOverdue = $followup->followup_date->lt(now()->startOfDay());
+            $isOverdue = $followup->followup_date->toDateString() < MetricPeriod::now()->toDateString();
             $candidateName = $followup->candidateApplication?->candidate?->full_name ?? 'a candidate';
 
             $notifications->alert(
@@ -217,7 +217,7 @@ class DispatchRecruitmentAlerts extends Command
                     : "Follow up with {$candidateName} today at {$followup->followup_date->format('h:i A')}.",
                 $isOverdue ? 'danger' : 'warning',
                 RecruitmentFollowupResource::getUrl('index', ['filters' => ['status' => ['value' => FollowupStatus::Pending->value]]]),
-                ($isOverdue ? 'followup-overdue-' : 'followup-due-')."{$followup->id}-".now()->toDateString(),
+                ($isOverdue ? 'followup-overdue-' : 'followup-due-')."{$followup->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -231,7 +231,7 @@ class DispatchRecruitmentAlerts extends Command
      */
     private function checkInterviewsTomorrow(NotificationDispatchService $notifications): int
     {
-        $tomorrow = now()->addDay()->toDateString();
+        $tomorrow = MetricPeriod::now()->addDay()->toDateString();
         $count = 0;
 
         $interviews = Interview::query()
@@ -253,7 +253,7 @@ class DispatchRecruitmentAlerts extends Command
                     "Interview with {$interview->candidateApplication->candidate->full_name} at {$interview->scheduled_at->format('h:i A')} tomorrow.",
                     'info',
                     InterviewResource::getUrl('edit', ['record' => $interview]),
-                    "interview-tomorrow-{$interview->id}-".now()->toDateString(),
+                    "interview-tomorrow-{$interview->id}-".MetricPeriod::now()->toDateString(),
                 );
                 $count++;
             }
@@ -283,7 +283,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$interview->candidateApplication->candidate->full_name}'s interview on {$interview->scheduled_at->format('d M, h:i A')} is not confirmed yet.",
                 'warning',
                 InterviewResource::getUrl('edit', ['record' => $interview]),
-                "interview-unconfirmed-{$interview->id}-".now()->toDateString(),
+                "interview-unconfirmed-{$interview->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -311,7 +311,7 @@ class DispatchRecruitmentAlerts extends Command
                 "Feedback is still pending for {$interview->candidateApplication->candidate->full_name}'s interview.",
                 'warning',
                 InterviewResource::getUrl('edit', ['record' => $interview]),
-                "feedback-pending-{$interview->id}-".now()->toDateString(),
+                "feedback-pending-{$interview->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -327,7 +327,7 @@ class DispatchRecruitmentAlerts extends Command
         $offers = Offer::query()
             ->where('status', OfferStatus::Released)
             ->whereNotNull('offer_expiry')
-            ->whereBetween('offer_expiry', [now()->toDateString(), now()->addDays($warningDays)->toDateString()])
+            ->whereBetween('offer_expiry', [MetricPeriod::now()->toDateString(), MetricPeriod::now()->addDays($warningDays)->toDateString()])
             ->with('candidateApplication.candidate', 'candidateApplication.recruiter')
             ->lazyById(500);
 
@@ -341,7 +341,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name}'s offer expires on {$offer->offer_expiry->format('d M Y')}.",
                 'warning',
                 OfferResource::getUrl('edit', ['record' => $offer]),
-                "offer-expiry-{$offer->id}-".now()->toDateString(),
+                "offer-expiry-{$offer->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -351,7 +351,7 @@ class DispatchRecruitmentAlerts extends Command
 
     private function checkJoiningTomorrow(NotificationDispatchService $notifications): int
     {
-        $tomorrow = now()->addDay()->toDateString();
+        $tomorrow = MetricPeriod::now()->addDay()->toDateString();
         $count = 0;
 
         $joinings = CandidateJoining::query()
@@ -370,7 +370,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} is expected to join tomorrow.",
                 'info',
                 CandidateJoiningResource::getUrl('edit', ['record' => $joining]),
-                "joining-tomorrow-{$joining->id}-".now()->toDateString(),
+                "joining-tomorrow-{$joining->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -393,7 +393,7 @@ class DispatchRecruitmentAlerts extends Command
 
         $joinings = CandidateJoining::query()
             ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
-            ->whereDate('expected_doj', now()->addDays($reminderDays)->toDateString())
+            ->whereDate('expected_doj', MetricPeriod::now()->addDays($reminderDays)->toDateString())
             ->with('candidateApplication.candidate', 'candidateApplication.recruiter.user')
             ->lazyById(500);
 
@@ -438,7 +438,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name}'s joining (expected {$joining->expected_doj->format('d M Y')}) is at risk — no confirmation yet.",
                 'danger',
                 CandidateJoiningResource::getUrl('edit', ['record' => $joining]),
-                "joining-risk-{$joining->id}-".now()->toDateString(),
+                "joining-risk-{$joining->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -456,7 +456,7 @@ class DispatchRecruitmentAlerts extends Command
 
         $joinings = CandidateJoining::query()
             ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
-            ->where('expected_doj', '<', now()->toDateString())
+            ->where('expected_doj', '<', MetricPeriod::now()->toDateString())
             ->with('candidateApplication.candidate', 'candidateApplication.recruiter.reportsTo.user')
             ->lazyById(500);
 
@@ -471,7 +471,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} did not join by the expected date ({$joining->expected_doj->format('d M Y')}).",
                 'danger',
                 $url,
-                "joiner-overdue-{$joining->id}-".now()->toDateString(),
+                "joiner-overdue-{$joining->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
 
@@ -488,7 +488,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} confirmed joining for {$joining->expected_doj->format('d M Y')} but has not joined (recruiter: {$recruiterName}).",
                 'danger',
                 $url,
-                "joiner-overdue-escalation-{$joining->id}-".now()->toDateString(),
+                "joiner-overdue-escalation-{$joining->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -507,9 +507,9 @@ class DispatchRecruitmentAlerts extends Command
     {
         $shortfallPercent = (int) RecruitmentSetting::get('notification_recruiter_shortfall_percent', 70);
         $criticalPercent = (int) RecruitmentSetting::get('notification_recruiter_critical_shortfall_percent', 50);
-        $start = Carbon::now()->startOfMonth();
-        $end = Carbon::now()->endOfDay();
-        $today = now()->toDateString();
+        $start = MetricPeriod::now()->startOfMonth();
+        $end = MetricPeriod::now()->endOfDay();
+        $today = MetricPeriod::now()->toDateString();
         $count = 0;
 
         /** @var Collection<int, array{recruiter: Employee, score: float}> $scored */

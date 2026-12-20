@@ -8,7 +8,7 @@ use App\Enums\IncentiveSlabUpgradeMode;
 use App\Enums\IncentiveTriggerEvent;
 use App\Enums\TargetMetric;
 use App\Filament\Support\ActiveMasterDataOptions;
-use App\Filament\Support\RupeeInput;
+use App\Filament\Support\AmountInput;
 use App\Models\Employee;
 use App\Models\RecruitmentIncentiveRule;
 use Filament\Forms\Components\DatePicker;
@@ -64,7 +64,7 @@ class RecruitmentIncentiveRuleForm
                             ->default(IncentiveSlabUpgradeMode::Incremental->value)
                             ->required(fn (Get $get): bool => self::payoutType($get)?->usesSlabs() ?? false)
                             ->visible(fn (Get $get): bool => self::payoutType($get)?->usesSlabs() ?? false),
-                        RupeeInput::make('fixed_amount')
+                        AmountInput::make('fixed_amount')
                             ->label('Amount per occurrence')
                             ->minValue(0.01)
                             ->required(fn (Get $get): bool => self::payoutType($get) === IncentivePayoutType::Fixed)
