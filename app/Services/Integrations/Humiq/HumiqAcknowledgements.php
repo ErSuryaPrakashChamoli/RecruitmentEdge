@@ -221,7 +221,8 @@ class HumiqAcknowledgements
             $status = $outcome === 'on_hold' ? HumiqHandoverStatus::OnHold : HumiqHandoverStatus::Rejected;
             $before = ['status' => $locked->status->value, 'action_by' => $locked->action_by];
 
-            if ($locked->status === $status && $locked->reasons === $reasons && $locked->last_acknowledgement === $type) {
+            // == on the reasons: MySQL gives the keys of stored JSON back in its own order, which === would take for a change.
+            if ($locked->status === $status && $locked->reasons == $reasons && $locked->last_acknowledgement === $type) {
                 return false;
             }
 
