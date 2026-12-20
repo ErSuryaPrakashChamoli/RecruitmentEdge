@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Uri;
 use Illuminate\Validation\Rules\Password;
+use Random\Randomizer;
 
 /**
  * Phase 8.4: credential changes an administrator makes for someone else, and sign-out-everywhere.
@@ -149,5 +150,23 @@ class CredentialService
         if ($validator->fails()) {
             throw new DomainException(implode(' ', $validator->errors()->all()));
         }
+    }
+
+    /**
+     * A strong first password an administrator can read out or type: groups of four without
+     * look-alike characters (0/O, 1/l/I). Always meets the staff policy.
+     */
+    public static function generatePassword(): string
+    {
+        $random = new Randomizer;
+        $lower = 'abcdefghjkmnpqrstuvwxyz';
+        $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $digits = '23456789';
+        $length = max(16, (int) config('identity.password.min_length', 12));
+
+        $characters = $random->getBytesFromString($lower, 1).$random->getBytesFromString($upper, 1).$random->getBytesFromString($digits, 1)
+            .$random->getBytesFromString($lower.$upper.$digits, $length - 3);
+
+        return implode('-', str_split($random->shuffleBytes($characters), 4));
     }
 }

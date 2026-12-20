@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use SensitiveParameter;
 
 /**
  * SaaS-2: the invitation lifecycle — the only way a person becomes a member of a tenant.
@@ -48,6 +49,9 @@ use Illuminate\Support\Str;
  *   inviter may still grant them, the employee record is still current and unlinked.
  * - Audited in the tenant's stream (created, resent, revoked, accepted, expired, refused) and
  *   logged with ids only — never the token.
+ * - An administrator may instead set the first password themselves (inviteWithPassword,
+ *   completeWithPassword): the same invitation, accepted at once for a new identity. An address that
+ *   already has an identity never gets that password — its owner is emailed the link as usual.
  */
 class TenantInvitationService
 {
@@ -63,6 +67,71 @@ class TenantInvitationService
      * @param  array{email: string, name?: ?string, roles?: array<int, int|string>, employee_id?: int|string|null}  $data
      */
     public function invite(array $data, User $actor): TenantInvitation
+    {
+        return $this->inviteByAdministrator($data, $actor);
+    }
+
+    /**
+     * An administrator adds someone with a first password they chose or generated, and hands it over
+     * themselves: nothing is emailed and the person can sign in at once. Returns the new login — or
+     * null when the password was not used because the address already has an identity: its password is
+     * its owner's, so they are emailed an ordinary invitation and decide for themselves.
+     *
+     * @param  array{email: string, name?: ?string, roles?: array<int, int|string>, employee_id?: int|string|null}  $data
+     */
+    public function inviteWithPassword(array $data, #[SensitiveParameter] string $password, User $actor): ?User
+    {
+        try {
+            // All or nothing: a refused join leaves no invitation behind that nobody was told about.
+            return DB::transaction(fn (): User => $this->joinWithPassword(
+                $this->inviteByAdministrator($data, $actor, sendLink: false), (string) ($data['name'] ?? ''), $password, $actor,
+            ));
+        } catch (InvitationRequiresSignIn) {
+            $this->invite($data, $actor);
+
+            return null;
+        }
+    }
+
+    /**
+     * An administrator finishes a pending invitation for the person by setting their first password;
+     * the emailed link stops working. Whoever sets it knows it, so they need the authority to grant
+     * the invitation's roles themselves, and its employee in their hierarchy — and an owner's
+     * invitation is only ever accepted by its owner. Returns null as inviteWithPassword() does (the
+     * link is then emailed again).
+     */
+    public function completeWithPassword(TenantInvitation $invitation, string $name, #[SensitiveParameter] string $password, User $actor): ?User
+    {
+        $this->assertCanAdminister($actor);
+        $invitation = $invitation->fresh() ?? throw new DomainException('This invitation no longer exists.');
+
+        if (! $invitation->isOpen()) {
+            throw new DomainException('Only a pending invitation can be completed with a password.');
+        }
+
+        if ($invitation->grants_ownership) {
+            throw new DomainException('The owner of the organisation accepts their own invitation from the emailed link.');
+        }
+
+        foreach ($this->rolesToGrant((array) $invitation->role_ids) as $role) {
+            $this->roles->assertCanGrant($actor, $role);
+        }
+
+        $this->assertReachable($invitation->employee_id !== null ? $this->linkableEmployee($invitation->employee_id, $actor) : null, $actor);
+
+        try {
+            return $this->joinWithPassword($invitation, $name, $password, $actor);
+        } catch (InvitationRequiresSignIn) {
+            $this->resend($invitation, $actor);
+
+            return null;
+        }
+    }
+
+    /**
+     * @param  array{email: string, name?: ?string, roles?: array<int, int|string>, employee_id?: int|string|null}  $data
+     */
+    private function inviteByAdministrator(array $data, User $actor, bool $sendLink = true): TenantInvitation
     {
         if (! $actor->can('users.manage')) {
             throw new DomainException('Inviting people needs the users.manage permission.');
@@ -86,11 +155,9 @@ class TenantInvitationService
             throw new EntitlementDenied(Entitlement::MembersActiveMax, 'limit_reached');
         }
 
-        if ($employee === null && $this->hierarchy->visibleEmployeeIdsFor($actor) !== null) {
-            throw new DomainException('Someone without an employee record can only be invited by a person with organisation-wide visibility.');
-        }
+        $this->assertReachable($employee, $actor);
 
-        return $this->create($email, $data['name'] ?? null, $roles, $employee, 'administrator', $actor);
+        return $this->create($email, $data['name'] ?? null, $roles, $employee, 'administrator', $actor, sendLink: $sendLink);
     }
 
     /**
@@ -270,16 +337,34 @@ class TenantInvitationService
      * (proven by the link), the password follows the staff policy, and the identity is created once.
      * If the address already has an identity, the person must sign in with it instead.
      */
-    public function acceptAsNewIdentity(TenantInvitation $invitation, string $name, string $password): User
+    public function acceptAsNewIdentity(TenantInvitation $invitation, string $name, #[SensitiveParameter] string $password): User
+    {
+        return $this->createIdentityAndJoin($invitation, $name, $password);
+    }
+
+    private function joinWithPassword(TenantInvitation $invitation, string $name, #[SensitiveParameter] string $password, User $actor): User
+    {
+        try {
+            return $this->createIdentityAndJoin($invitation, $name, $password, $actor);
+        } catch (InvitationUnavailable) {
+            // Its own message speaks to the invited person.
+            throw new DomainException('This invitation can no longer be used: its roles, employee record or inviter changed. Invite the person again.');
+        }
+    }
+
+    /**
+     * @param  ?User  $administrator  who set the password, when it was not the person themselves
+     */
+    private function createIdentityAndJoin(TenantInvitation $invitation, string $name, #[SensitiveParameter] string $password, ?User $administrator = null): User
     {
         CredentialService::assertAcceptablePassword($password);
         $name = (string) NameCase::person($name);
 
         if ($name === '') {
-            throw new DomainException('Enter your name.');
+            throw new DomainException($administrator === null ? 'Enter your name.' : 'Enter the person\'s name.');
         }
 
-        return $this->refusalsAudited($invitation, null, fn (): User => DB::transaction(function () use ($invitation, $name, $password): User {
+        return $this->refusalsAudited($invitation, null, fn (): User => DB::transaction(function () use ($invitation, $name, $password, $administrator): User {
             $locked = $this->lockOpen($invitation);
 
             if (User::query()->whereEmailIs($locked->email)->exists()) {
@@ -293,11 +378,13 @@ class TenantInvitationService
                 throw new InvitationRequiresSignIn;
             }
 
-            // Opening the emailed link proved the address.
-            $user->forceFill(['email_verified_at' => now()])->save();
+            // Opening the emailed link proved the address; an administrator's word does not.
+            if ($administrator === null) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
 
-            AuditLog::record($user, 'identity_created', null, ['source' => 'invitation', 'invitation_id' => $locked->id]);
-            Log::info('identity.identity_created', ['user_id' => $user->id, 'invitation_id' => $locked->id]);
+            AuditLog::record($user, 'identity_created', null, ['source' => 'invitation', 'invitation_id' => $locked->id, ...($administrator !== null ? ['password_set_by_user_id' => $administrator->id] : [])]);
+            Log::info('identity.identity_created', ['user_id' => $user->id, 'invitation_id' => $locked->id, 'password_set_by' => $administrator?->id]);
 
             $this->join($locked, $user);
 
@@ -423,7 +510,7 @@ class TenantInvitationService
     /**
      * @param  Collection<int, Role>  $roles
      */
-    private function create(string $email, ?string $name, Collection $roles, ?Employee $employee, string $source, ?User $actor, bool $grantsOwnership = false): TenantInvitation
+    private function create(string $email, ?string $name, Collection $roles, ?Employee $employee, string $source, ?User $actor, bool $grantsOwnership = false, bool $sendLink = true): TenantInvitation
     {
         $existing = User::query()->whereEmailIs($email)->first();
         $membership = $existing?->currentMembership();
@@ -435,7 +522,7 @@ class TenantInvitationService
             throw new DomainException('A member of this organisation already uses this email address.');
         }
 
-        return DB::transaction(function () use ($email, $name, $roles, $employee, $source, $actor, $grantsOwnership): TenantInvitation {
+        return DB::transaction(function () use ($email, $name, $roles, $employee, $source, $actor, $grantsOwnership, $sendLink): TenantInvitation {
             // One open invitation per address and tenant: an earlier one is superseded.
             TenantInvitation::query()->where('email', $email)->where('status', InvitationStatus::Pending->value)->update([
                 'status' => InvitationStatus::Revoked->value,
@@ -458,11 +545,13 @@ class TenantInvitationService
                 'status' => InvitationStatus::Pending,
                 'expires_at' => $this->expiry(),
                 'invited_by' => $actor?->id,
-                'last_sent_at' => now(),
-                'send_count' => 1,
+                'last_sent_at' => $sendLink ? now() : null,
+                'send_count' => $sendLink ? 1 : 0,
             ]);
 
-            $this->sendAfterCommit($invitation, $token);
+            if ($sendLink) {
+                $this->sendAfterCommit($invitation, $token);
+            }
 
             AuditLog::record($invitation, 'invitation_created', null, ['email' => $email, 'roles' => $roles->pluck('name')->sort()->values()->all(), 'employee_id' => $employee?->getKey(), 'source' => $source, 'grants_ownership' => $grantsOwnership, 'by_user_id' => $actor?->id]);
             Log::info('identity.invitation_created', ['invitation_id' => $invitation->id, 'source' => $source, 'actor_id' => $actor?->id]);
@@ -599,6 +688,16 @@ class TenantInvitationService
         }
 
         return $employee;
+    }
+
+    /**
+     * Someone without an employee record is in nobody's hierarchy.
+     */
+    private function assertReachable(?Employee $employee, User $actor): void
+    {
+        if ($employee === null && $this->hierarchy->visibleEmployeeIdsFor($actor) !== null) {
+            throw new DomainException('Someone without an employee record can only be invited by a person with organisation-wide visibility.');
+        }
     }
 
     /**
