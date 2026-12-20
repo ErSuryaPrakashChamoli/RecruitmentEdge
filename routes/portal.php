@@ -6,6 +6,7 @@ use App\Http\Controllers\Portal\DashboardController;
 use App\Http\Controllers\Portal\DocumentController;
 use App\Http\Controllers\Portal\InformationSheetController;
 use App\Http\Controllers\Portal\InformationSheetMobileController;
+use App\Http\Controllers\Portal\OfferController;
 use App\Http\Controllers\Portal\PasswordController;
 use App\Http\Controllers\Portal\PreboardingController;
 use App\Http\Controllers\Portal\ProfileController;
@@ -49,6 +50,14 @@ Route::middleware(ResolveInformationSheetForm::class)->prefix('form/{code}')->wh
     Route::post('mobile-code', [InformationSheetMobileController::class, 'send'])->middleware('throttle:information-form-code')->name('mobile-code');
     Route::post('mobile-code/check', [InformationSheetMobileController::class, 'check'])->middleware('throttle:information-form')->name('mobile-code.check');
     Route::get('done', [InformationSheetController::class, 'done'])->middleware('throttle:information-form')->name('done');
+});
+
+// The offer a candidate was emailed: the signature is the credential (checked in the controller, which also answers an
+// expired link).
+Route::middleware('throttle:portal-actions')->prefix('offers/{offer}')->name('offers.')->group(function (): void {
+    Route::get('/', [OfferController::class, 'show'])->name('show');
+    Route::get('letter', [OfferController::class, 'letter'])->name('letter');
+    Route::post('answer', [OfferController::class, 'answer'])->name('answer');
 });
 
 // Self-scheduling: a valid signature OR the owning signed-in candidate (checked in the controller).

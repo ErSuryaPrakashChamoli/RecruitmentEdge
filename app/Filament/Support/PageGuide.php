@@ -223,7 +223,7 @@ class PageGuide
                 'purpose' => 'One row per candidate and position. Move each one forward a stage at a time.',
                 'steps' => [
                     'Click "New application" to link a candidate to an open requisition.',
-                    'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after. After an interview, submit its feedback first, then choose: another round, the final round, or no further round.',
+                    'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after. After an interview, submit its feedback first, then choose: another round, the final round, or no further round. The offer stages change by themselves with the offer.',
                     'Once the profile is shortlisted, click "Schedule Interview". Before the first interview the candidate has to fill in the information form: send it from there, and schedule when it comes back. Later rounds do not ask for it.',
                     'Not going ahead? Put the application on hold, reject it or mark a dropout, always with a reason.',
                 ],
@@ -266,8 +266,8 @@ class PageGuide
                 'purpose' => 'Make the offer to a selected candidate and follow it until it is accepted.',
                 'steps' => [
                     'Click "New offer" and enter the CTC (per year or per month), the valid-until date and the expected joining date.',
-                    'Check the offer letter, then use "Release Offer". Releasing needs its own permission.',
-                    'Record the candidate\'s answer with "Change Status". Use "Request revision" if the terms change.',
+                    'Check the offer letter, then use "Release Offer": the candidate gets an email with a private link. Releasing needs its own permission.',
+                    'The candidate accepts or declines on that link, and the offer and the stage change by themselves. Use "Change Status" only for an answer given on paper or by phone, and "Request revision" if the terms change.',
                     'An accepted offer creates the joining record for you.',
                 ],
                 'next' => CandidateJoiningResource::class,

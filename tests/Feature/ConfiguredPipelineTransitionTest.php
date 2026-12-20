@@ -115,10 +115,10 @@ test('a transition that requires remarks refuses a move without them', function 
 
 test('a stage requirement that is not met blocks the move', function (): void {
     $screen = RecruitmentStage::factory()->milestone(CandidateStage::Screened)->create();
-    $offer = RecruitmentStage::factory()->milestone(CandidateStage::OfferInitiated)->create(['requirements' => [StageRequirement::InterviewFeedback->value]]);
-    $application = pipelineApplicationOn([$screen, $offer]);
+    $shortlist = RecruitmentStage::factory()->milestone(CandidateStage::Shortlisted)->create(['requirements' => [StageRequirement::InterviewFeedback->value]]);
+    $application = pipelineApplicationOn([$screen, $shortlist]);
 
-    app(StageTransitionService::class)->moveToStage($application, pipelineSnapshotStage($application, $offer));
+    app(StageTransitionService::class)->moveToStage($application, pipelineSnapshotStage($application, $shortlist));
 })->throws(DomainException::class, 'Interview feedback submitted');
 
 test('nothing moves on from a terminal stage without an override', function (): void {

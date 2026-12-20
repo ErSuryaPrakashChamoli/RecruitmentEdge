@@ -81,6 +81,7 @@ class CandidateActions
             ]),
             ...self::entries('offer', [
                 [OffersTable::releaseAction(), 'Release offer', 'send approve issue offer letter', 'offers.release'],
+                [OffersTable::sendOfferLinkAction(), 'Send offer link again', 'resend email candidate accept decline answer', 'offers.manage'],
                 [OffersTable::changeStatusAction(), 'Update offer status', 'change accepted rejected declined negotiation', 'offers.manage'],
                 [OffersTable::chooseOfferLetterAction(), 'Choose offer letter', 'select template format', 'offers.manage'],
                 [OffersTable::customizeOfferLetterAction(), 'Edit offer letter', 'customize customise wording template', 'offer-letters.manage'],

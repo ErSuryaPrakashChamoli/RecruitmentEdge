@@ -16,6 +16,7 @@ use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferLetterRenderer;
+use App\Services\OfferResponseService;
 use App\Services\OfferService;
 use DomainException;
 use Filament\Actions\Action;
@@ -92,6 +93,7 @@ class OffersTable
             ])
             ->recordActions([
                 self::releaseAction(),
+                self::sendOfferLinkAction(),
                 self::changeStatusAction(),
                 self::chooseOfferLetterAction(),
                 self::customizeOfferLetterAction(),
@@ -125,10 +127,36 @@ class OffersTable
             ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Initiated
                 && (bool) auth()->user()?->can('release', $record))
             ->requiresConfirmation()
+            ->modalDescription(fn (Offer $record): string => (filled($record->candidateApplication->candidate->email)
+                ? "We email {$record->candidateApplication->candidate->email} a private link to read this offer and accept or decline it."
+                : 'The candidate has no email address, so no link can be sent. Add it to their record first.')
+                .' From now on its terms change only through a revision.')
             ->schema([
                 Textarea::make('remarks'),
             ])
             ->action(fn (Offer $record, array $data) => self::performStatusChange($record, OfferStatus::Released, $data));
+    }
+
+    /**
+     * The link went out with the release; this sends it once more. It is never shown here, so that an answer through
+     * it is the candidate's own (OfferResponseService).
+     */
+    public static function sendOfferLinkAction(): Action
+    {
+        return Action::make('sendOfferLink')
+            ->label('Send offer link again')
+            ->icon('heroicon-o-envelope')
+            ->color('gray')
+            ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released && (bool) auth()->user()?->can('update', $record))
+            ->requiresConfirmation()
+            ->modalHeading('Send the offer link again')
+            ->modalDescription(fn (Offer $record): string => 'We email '.($record->candidateApplication->candidate->email ?: 'the candidate (no email address yet)').' the private link to read this offer and accept or decline it.')
+            ->modalSubmitActionLabel('Send')
+            ->action(function (Offer $record): void {
+                self::guarded('Link not sent', fn () => app(OfferResponseService::class)->sendLink($record));
+
+                Notification::make()->title('Offer link sent')->success()->send();
+            });
     }
 
     public static function changeStatusAction(): Action

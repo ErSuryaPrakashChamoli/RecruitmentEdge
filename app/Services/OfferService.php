@@ -155,6 +155,17 @@ class OfferService
         });
     }
 
+    /**
+     * "Raise offer": the offer is initiated as it is made, and the application's stage with it, so nobody marks either
+     * by hand (owner, 2026-12-19).
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function raise(array $attributes, ?Employee $actor = null): Offer
+    {
+        return DB::transaction(fn (): Offer => $this->moveTo($this->create($attributes, $actor), OfferStatus::Initiated, $actor));
+    }
+
     public function moveTo(
         Offer $offer,
         OfferStatus $to,
@@ -559,9 +570,13 @@ class OfferService
     private function syncApplicationStage(Offer $offer, OfferStatus $to, ?Employee $actor, ?RecruitmentRejectionReason $rejectionReason): void
     {
         $application = $offer->candidateApplication;
+        RowLock::fresh($application);
 
         match ($to) {
-            OfferStatus::Initiated => $this->stageTransitions->transitionTo($application, CandidateStage::OfferInitiated, $actor),
+            // An offer raised after one that lapsed or was withdrawn finds the candidate at Offer Released already.
+            OfferStatus::Initiated => $application->current_stage->order() <= CandidateStage::OfferInitiated->order()
+                ? $this->stageTransitions->transitionTo($application, CandidateStage::OfferInitiated, $actor)
+                : null,
             OfferStatus::Released => $this->stageTransitions->transitionTo($application, CandidateStage::OfferReleased, $actor),
             OfferStatus::Accepted => $this->stageTransitions->transitionTo($application, CandidateStage::OfferAccepted, $actor),
             OfferStatus::Rejected => $this->stageTransitions->reject($application, $rejectionReason, $actor, 'Offer rejected'),

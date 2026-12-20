@@ -87,7 +87,7 @@ test('the offer letter PDF can be downloaded from the table and the edit page', 
         ->assertFileDownloaded("offer-letter-{$this->offer->offer_code}.pdf");
 });
 
-test('creating an offer from the panel writes its initial status history row', function (): void {
+test('creating an offer from the panel initiates it and writes its status history from the start', function (): void {
     actingAsOfferUser($this->recruiter, 'recruiter');
     $selected = CandidateApplication::factory()->create(['recruiter_id' => $this->recruiter->id, 'current_stage' => CandidateStage::Selected]);
 
@@ -103,11 +103,13 @@ test('creating an offer from the panel writes its initial status history row', f
         ->assertHasNoFormErrors();
 
     $offer = Offer::query()->where('offered_ctc', 750000)->sole();
-    $history = $offer->statusHistory()->sole();
+    $history = $offer->statusHistory()->reorder('id')->get();
 
-    expect($history->from_status)->toBeNull()
-        ->and($history->to_status)->toBe(OfferStatus::Draft)
-        ->and($history->changed_by)->toBe($this->recruiter->id);
+    expect($offer->status)->toBe(OfferStatus::Initiated)
+        ->and($history->pluck('from_status')->all())->toBe([null, OfferStatus::Draft])
+        ->and($history->pluck('to_status')->all())->toBe([OfferStatus::Draft, OfferStatus::Initiated])
+        ->and($history->pluck('changed_by')->unique()->all())->toBe([$this->recruiter->id])
+        ->and($selected->refresh()->current_stage)->toBe(CandidateStage::OfferInitiated);
 });
 
 test('raising an offer from an application pre-selects it and its requisition defaults', function (): void {

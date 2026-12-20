@@ -6,6 +6,7 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
+use App\Enums\OfferStatus;
 use App\Enums\StageHistoryEvent;
 use App\Enums\StageRequirement;
 use App\Events\CandidateStageChanged;
@@ -55,6 +56,10 @@ use Illuminate\Support\Facades\DB;
  * Nobody enters the interview stages before the candidate's information form is received (owner,
  * 2026-12-19): see informationFormBlocker(). It is asked for once, ahead of the first interview, and not
  * even an override passes it.
+ *
+ * The offer stages follow the offer (owner, 2026-12-19): OfferService sets them when the offer is raised,
+ * released and accepted, nobody sets them by hand, and nobody goes past them without an accepted offer: see
+ * waitsForOffer(). Not even an override passes it; an answer given on paper is recorded on the offer.
  */
 class StageTransitionService
 {
@@ -114,6 +119,8 @@ class StageTransitionService
                 $this->ensureInformationForm($application, $stage);
                 $this->ensureInterviewFeedback($application);
 
+                $this->ensureOfferAnswered($application, $stage);
+
                 $round = $this->roundToHoldAt($application, $stage);
 
                 return $this->awaitRound($this->transitionTo($application, $stage, $actor, $remarks), $round);
@@ -155,6 +162,7 @@ class StageTransitionService
             }
 
             $this->ensureInformationForm($application, $target->milestone);
+            $this->ensureOfferAnswered($application, $target->milestone);
 
             if ($override) {
                 if (! $this->canOverride($actor)) {
@@ -308,6 +316,56 @@ class StageTransitionService
     }
 
     /**
+     * Whether $target is a later stage only the offer itself leads to: an offer stage, or one after them while no
+     * offer was accepted. A further stage of the same milestone claims nothing new, so it stays open.
+     */
+    public function waitsForOffer(CandidateApplication $application, CandidateStage $target): bool
+    {
+        return $target->order() > $application->current_stage->order()
+            && $target->order() >= CandidateStage::OfferInitiated->order()
+            && $application->current_stage->order() < CandidateStage::OfferAccepted->order();
+    }
+
+    /**
+     * Why this application waits for its offer before it can move on, or null when it does not. Names nobody: the
+     * Copilot passes a refusal on to the AI provider.
+     */
+    public function offerStageBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application);
+
+        return $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $this->waitsForOffer($application, $stage))
+            ? $this->offerReason($application)
+            : null;
+    }
+
+    /**
+     * @throws DomainException when moving to $target has to wait for the offer
+     */
+    public function ensureOfferAnswered(CandidateApplication $application, CandidateStage $target): void
+    {
+        if ($this->waitsForOffer($application, $target)) {
+            throw new DomainException($this->offerReason($application));
+        }
+    }
+
+    private function offerReason(CandidateApplication $application): string
+    {
+        $offer = $application->offers()->latest('id')->first();
+
+        return 'The offer stages follow the offer, nobody sets them by hand. '.match ($offer?->status) {
+            OfferStatus::Draft => "Offer {$offer->offer_code} is still a draft: change its status to Initiated, then release it.",
+            OfferStatus::Initiated => "Offer {$offer->offer_code} is not released yet. Releasing it sends it to the candidate.",
+            OfferStatus::Released => "Offer {$offer->offer_code} is waiting for the candidate's answer. The stage changes as soon as they accept.",
+            OfferStatus::Rejected => 'The candidate declined the last offer. Raise a new one to go on.',
+            OfferStatus::Expired, OfferStatus::Withdrawn => "The last offer is {$offer->status->label()}. Raise a new one to go on.",
+            default => $application->current_stage->order() < CandidateStage::Selected->order()
+                ? 'Use "Select Candidate" on the interview first (or add a Selected stage to this pipeline), then raise the offer.'
+                : 'Raise the offer to go on.',
+        };
+    }
+
+    /**
      * The milestones this application can go to next without an override.
      *
      * @return Collection<int, CandidateStage>
@@ -415,7 +473,8 @@ class StageTransitionService
     }
 
     /**
-     * Every later stage an override may reach (forward-only on the canonical milestone order).
+     * Every later stage an override may reach (forward-only on the canonical milestone order, and never past an offer
+     * that is not accepted).
      *
      * @return Collection<int, RequisitionPipelineStage>
      */
@@ -425,7 +484,8 @@ class StageTransitionService
 
         return $this->currentPipeline($application)
             ->filter(fn (RequisitionPipelineStage $stage) => $stage->milestone->order() >= $application->current_stage->order()
-                && ($current === null || ! $stage->is($current)))
+                && ($current === null || ! $stage->is($current))
+                && ! $this->waitsForOffer($application, $stage->milestone))
             ->values();
     }
 

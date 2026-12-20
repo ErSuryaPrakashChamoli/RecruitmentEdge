@@ -1685,6 +1685,22 @@ html.dark:has(.re-signin) {
     color: var(--primary-300);
 }
 
+.re-stepper-step-declined {
+    background-color: color-mix(in oklab, var(--danger-500) 10%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--danger-500);
+    color: var(--danger-700);
+    font-weight: 600;
+}
+
+.re-stepper-step-declined .re-stepper-dot {
+    background-color: var(--danger-600);
+    color: #fff;
+}
+
+.dark .re-stepper-step-declined {
+    color: var(--danger-300);
+}
+
 .re-stepper-hint {
     margin-top: 0.75rem;
     color: var(--re-ink-muted);

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CandidateApplications\Tables;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\OfferStatus;
 use App\Enums\Priority;
 use App\Filament\Exports\CandidateApplicationExporter;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
@@ -11,6 +12,7 @@ use App\Filament\Resources\Employees\EmployeeResource;
 use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Filament\Resources\Offers\OfferResource;
+use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Filament\Support\CandidateActions;
 use App\Models\CandidateApplication;
@@ -52,6 +54,8 @@ use Illuminate\Support\Collection;
 
 class CandidateApplicationsTable
 {
+    private const array DECLINED_STEP = ['label' => 'Offer Declined', 'state' => 'declined'];
+
     /**
      * The choice in the move dialog that asks for one more interview round; every other choice is a stage.
      */
@@ -192,6 +196,8 @@ class CandidateApplicationsTable
         $transitions = app(StageTransitionService::class);
         $needsForm = $transitions->informationFormBlocker($record) !== null;
         $blocker = $transitions->interviewFeedbackBlocker($record);
+        $offerBlocker = $blocker === null ? $transitions->offerStageBlocker($record) : null;
+        $offer = $offerBlocker !== null ? $record->offers()->latest('id')->first() : null;
         $choices = self::nextChoices($record);
         $journey = View::make('filament.components.stage-stepper')->viewData([
             'steps' => self::stageJourney($record),
@@ -199,6 +205,11 @@ class CandidateApplicationsTable
             'waitsFor' => match (true) {
                 $needsForm => 'the candidate\'s information form is received',
                 $blocker !== null => 'the interview feedback is submitted',
+                $offerBlocker !== null => match ($offer?->status) {
+                    OfferStatus::Released => 'the candidate accepts the offer',
+                    OfferStatus::Draft, OfferStatus::Initiated => 'the offer is released to the candidate',
+                    default => 'the offer is raised',
+                },
                 default => null,
             },
         ]);
@@ -214,6 +225,11 @@ class CandidateApplicationsTable
                 self::interviewFeedbackNotice($record, $blocker),
                 ...(self::canOverrideStageMove($record) ? self::pipelineStageFields($record, mustOverride: true) : []),
             ];
+        }
+
+        // No override for this one either: the offer itself moves the candidate on.
+        if ($offerBlocker !== null) {
+            return [$journey, self::offerNotice($record, $offer, $offerBlocker)];
         }
 
         if ($record->pipeline_stage_id !== null) {
@@ -235,8 +251,8 @@ class CandidateApplicationsTable
     }
 
     /**
-     * What can be chosen next. At an interview stage each further round says so (`round`), as it is
-     * the recruiter's decision whether it is held.
+     * What can be chosen next, without the stages only the offer leads to. At an interview stage each
+     * further round says so (`round`), as it is the recruiter's decision whether it is held.
      *
      * @return list<array{key: int|string, label: string, round: bool}>
      */
@@ -246,7 +262,7 @@ class CandidateApplicationsTable
         $extraRound = $transitions->extraRoundOnOffer($record);
 
         $stages = $record->pipeline_stage_id !== null
-            ? $transitions->allowedNextStages($record)->map(fn (RequisitionPipelineStage $stage): array => [
+            ? $transitions->allowedNextStages($record)->reject(fn (RequisitionPipelineStage $stage): bool => $transitions->waitsForOffer($record, $stage->milestone))->map(fn (RequisitionPipelineStage $stage): array => [
                 'key' => $stage->id,
                 'label' => $stage->name,
                 'round' => $stage->isInterviewRound(),
@@ -292,14 +308,15 @@ class CandidateApplicationsTable
     }
 
     /**
-     * False when the move waits for the information form, or for interview feedback this person cannot override, so there
-     * is nothing to save.
+     * False when the move waits for the information form, the offer, or interview feedback this person cannot override,
+     * so there is nothing to save.
      */
     public static function canSubmitStageMove(CandidateApplication $record): bool
     {
         $transitions = app(StageTransitionService::class);
 
         return $transitions->informationFormBlocker($record) === null
+            && $transitions->offerStageBlocker($record) === null
             && (self::canOverrideStageMove($record) || $transitions->interviewFeedbackBlocker($record) === null);
     }
 
@@ -334,6 +351,46 @@ class CandidateApplicationsTable
         return Callout::make('Interview feedback is needed first')
             ->description($interviewer !== null ? "{$blocker} Interviewer: {$interviewer}." : $blocker)
             ->warning()
+            ->actions([$settle->button()->size('sm')]);
+    }
+
+    /**
+     * Where the offer stands and the button that takes it further: raise it, release it, or send its link again.
+     */
+    private static function offerNotice(CandidateApplication $record, ?Offer $offer, string $blocker): Callout
+    {
+        $user = auth()->user();
+
+        [$heading, $description] = match ($offer?->status) {
+            OfferStatus::Released => ['Waiting for the candidate\'s answer', "Offer {$offer->offer_code} was released to the candidate".($offer->offer_expiry !== null ? " and is open until {$offer->offer_expiry->format('d M Y')}" : '').'. '
+                .(filled($record->candidate?->email) ? "The link to accept or decline goes to {$record->candidate->email}." : 'The candidate has no email address, so no link was sent: add it to their record, then send the link.')
+                .' This changes to Offer Accepted or Offer Declined by itself.'],
+            OfferStatus::Initiated => ['Release the offer', "Offer {$offer->offer_code} is initiated. Releasing it emails the candidate a link to accept or decline it."],
+            default => [$record->current_stage->order() < CandidateStage::Selected->order() ? 'Select the candidate first' : 'Raise the offer', $blocker],
+        };
+
+        $settle = match ($offer?->status) {
+            OfferStatus::Released => Action::make('sendTheOfferLink')
+                ->label('Send link again')
+                ->url(fn (): string => CandidateActions::url('offerSendOfferLink', OffersTable::sendOfferLinkAction(), $offer))
+                ->visible(fn (): bool => (bool) $user?->can('update', $offer)),
+            OfferStatus::Initiated => Action::make('releaseTheOffer')
+                ->label('Release offer')
+                ->url(fn (): string => CandidateActions::url('offerReleaseOffer', OffersTable::releaseAction(), $offer))
+                ->visible(fn (): bool => (bool) $user?->can('view', $offer) && (bool) $user?->can('release', $offer)),
+            OfferStatus::Draft => Action::make('openTheOffer')
+                ->label('Open offer')
+                ->url(fn (): string => OfferResource::getUrl('edit', ['record' => $offer]))
+                ->visible(fn (): bool => (bool) $user?->can('update', $offer)),
+            default => Action::make('raiseTheOffer')
+                ->label('Raise offer')
+                ->url(fn (): string => OfferResource::getUrl('create', ['application' => $record->getKey()]))
+                ->visible(fn (): bool => app(OfferService::class)->canRaiseOffer($record) && (bool) $user?->can('create', Offer::class)),
+        };
+
+        return Callout::make($heading)
+            ->description($description)
+            ->info()
             ->actions([$settle->button()->size('sm')]);
     }
 
@@ -373,13 +430,15 @@ class CandidateApplicationsTable
     }
 
     /**
-     * Every stage of the application's journey with its state, for the stepper.
+     * Every stage of the application's journey with its state, for the stepper. Where the candidate declined the offer
+     * and the application closed, Offer Accepted reads Offer Declined.
      *
      * @return list<array{label: string, state: string}>
      */
     public static function stageJourney(CandidateApplication $record): array
     {
         $transitions = app(StageTransitionService::class);
+        $declined = self::declinedOffer($record);
 
         if ($record->pipeline_stage_id !== null) {
             $nextIds = $transitions->allowedNextStages($record)->pluck('id')->all();
@@ -390,7 +449,7 @@ class CandidateApplicationsTable
                 ->where('requisition_id', $record->requisition_id)
                 ->current()
                 ->get()
-                ->map(fn (RequisitionPipelineStage $stage): array => [
+                ->map(fn (RequisitionPipelineStage $stage): array => $declined && $stage->milestone === CandidateStage::OfferAccepted ? self::DECLINED_STEP : [
                     'label' => $stage->name,
                     'state' => match (true) {
                         $stage->id === $record->pipeline_stage_id => 'current',
@@ -408,7 +467,7 @@ class CandidateApplicationsTable
         $entered = self::enteredStages($record);
 
         return collect(CandidateStage::cases())
-            ->map(fn (CandidateStage $stage): array => [
+            ->map(fn (CandidateStage $stage): array => $declined && $stage === CandidateStage::OfferAccepted ? self::DECLINED_STEP : [
                 'label' => $stage->label(),
                 'state' => match (true) {
                     $stage === $record->current_stage => 'current',
@@ -418,6 +477,13 @@ class CandidateApplicationsTable
                 },
             ])
             ->all();
+    }
+
+    private static function declinedOffer(CandidateApplication $record): bool
+    {
+        return $record->status !== ApplicationStatus::Active
+            && $record->current_stage->order() < CandidateStage::OfferAccepted->order()
+            && $record->offers()->latest('id')->first()?->status === OfferStatus::Rejected;
     }
 
     /**
