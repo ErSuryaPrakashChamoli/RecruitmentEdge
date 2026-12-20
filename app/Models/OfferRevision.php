@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\OfferRevisionStatus;
+use App\Models\Casts\StoredJson;
 use App\Models\Concerns\BelongsToTenant;
+use App\Services\Salary\SalaryBreakup;
 use Database\Factories\OfferRevisionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,7 +20,7 @@ use LogicException;
  */
 #[Fillable([
     'offer_id', 'revision', 'status', 'designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary',
-    'joining_bonus', 'offer_expiry', 'expected_joining_date', 'offer_letter_body', 'reason', 'requested_by', 'decided_by', 'decided_at',
+    'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'reason', 'requested_by', 'decided_by', 'decided_at',
 ])]
 class OfferRevision extends Model
 {
@@ -30,7 +32,12 @@ class OfferRevision extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'offer_expiry', 'expected_joining_date', 'offer_letter_body'];
+    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body'];
+
+    /**
+     * @var array<int, string>
+     */
+    private const array STORED_AS_JSON = ['salary_options', 'salary_breakup'];
 
     /**
      * @var array<int, string>
@@ -45,6 +52,8 @@ class OfferRevision extends Model
             'fixed_salary' => 'decimal:2',
             'variable_salary' => 'decimal:2',
             'joining_bonus' => 'decimal:2',
+            'salary_options' => StoredJson::class,
+            'salary_breakup' => StoredJson::class,
             'offer_expiry' => 'date',
             'expected_joining_date' => 'date',
             'decided_at' => 'datetime',
@@ -82,6 +91,38 @@ class OfferRevision extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class)->withTrashed();
+    }
+
+    public function breakup(): ?SalaryBreakup
+    {
+        return SalaryBreakup::fromArray($this->salary_breakup);
+    }
+
+    /**
+     * Names of the terms that differ between this revision and its offer. What is kept as JSON is compared by content:
+     * MySQL gives it back in an order of its own.
+     *
+     * @param  array<string, mixed>  $first  terms as the models give them
+     * @param  array<string, mixed>  $second
+     * @return array<int, string>
+     */
+    public static function differences(array $first, array $second): array
+    {
+        return array_values(array_filter(self::TERMS, fn (string $term): bool => in_array($term, self::STORED_AS_JSON, true)
+            ? ! StoredJson::same($first[$term] ?? null, $second[$term] ?? null)
+            : (string) ($first[$term] ?? '') !== (string) ($second[$term] ?? '')));
+    }
+
+    /**
+     * The terms of an offer or a revision, ready to write to the other one or to compare with it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function termsOf(Offer|self $holder): array
+    {
+        return collect(self::TERMS)
+            ->mapWithKeys(fn (string $term): array => [$term => in_array($term, self::STORED_AS_JSON, true) ? $holder->getAttribute($term) : $holder->getRawOriginal($term)])
+            ->all();
     }
 
     /**

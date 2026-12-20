@@ -4,6 +4,7 @@ use App\Enums\OfferLetterTemplateFormat;
 use App\Enums\OfferStatus;
 use App\Filament\Resources\OfferLetterTemplates\Pages\CreateOfferLetterTemplate;
 use App\Filament\Resources\OfferLetterTemplates\Pages\EditOfferLetterTemplate;
+use App\Filament\Resources\OfferLetterTemplates\Pages\ListOfferLetterTemplates;
 use App\Filament\Resources\Offers\Pages\EditOffer;
 use App\Jobs\ConvertOfferLetterJob;
 use App\Models\AuditLog;
@@ -18,11 +19,13 @@ use App\Notifications\StaffDatabaseNotification;
 use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferLetterRenderer;
 use App\Services\OfferService;
+use App\Services\Operations\ProductionPreflight;
 use App\Services\WordToPdfConverter;
 use Database\Seeders\RecruitmentReferenceDataSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -186,6 +189,41 @@ test('without LibreOffice the Word letter is still delivered as a PDF', function
 
     expect($pdf)->toStartWith('%PDF');
     Process::assertRan(fn (PendingProcess $process): bool => in_array('--convert-to', (array) $process->command, true));
+});
+
+test('a server whose LibreOffice cannot open Word files is said to be one', function (array $files, bool $opensWord): void {
+    $server = sys_get_temp_dir().'/'.uniqid('libreoffice-');
+    File::ensureDirectoryExists($server);
+    array_map(fn (string $file) => touch("{$server}/{$file}"), $files);
+    config(['services.libreoffice.binary' => "{$server}/soffice"]);
+
+    $page = Livewire::test(ListOfferLetterTemplates::class);
+    $preflight = collect(app(ProductionPreflight::class)->problems())->firstWhere('check', 'word_to_pdf');
+    File::deleteDirectory($server);
+
+    $opensWord
+        ? $page->assertDontSee('LibreOffice Writer is not installed')
+        : $page->assertSee('LibreOffice Writer is not installed');
+    expect($preflight['level'] ?? null)->toBe($opensWord ? null : 'warning');
+})->with([
+    'with Writer' => [['soffice', 'libswlo.so'], true],
+    'without Writer' => [['soffice', 'libsclo.so'], false],
+    'no LibreOffice at all' => [[], false],
+]);
+
+test('without LibreOffice a name or company keeps its signs in the PDF, and markup in it stays text', function (): void {
+    Process::fake();
+    $offer = offerForWordLetter();
+    $offer->candidateApplication->candidate->update(['full_name' => "Asha D'Souza <b>R&D</b>"]);
+
+    $pdf = app(OfferLetterRenderer::class)->pdf($offer->fresh());
+
+    preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $streams);
+    $printed = implode("\n", array_map(fn (string $stream): string => (string) @gzuncompress($stream), $streams[1]));
+
+    expect($printed)->toContain("Asha D'Souza <b>R&D</b>")
+        ->not->toContain('&#039;')
+        ->not->toContain('&amp;');
 });
 
 test('releasing a Word-letter offer never converts in the request: the filled letter is fixed at release and the PDF issued by a queued job (Phase 8.9)', function (): void {

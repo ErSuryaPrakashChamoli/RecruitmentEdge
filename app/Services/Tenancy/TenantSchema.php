@@ -119,8 +119,10 @@ final class TenantSchema
         'requisition_pipeline_stages',
         'role_dna_profiles',
         'role_dna_versions',
+        'salary_structures',
         'saved_table_views',
         'shifts',
+        'statutory_rule_changes',
         // SaaS-2: support access a tenant grants a platform operator (time-bound, revocable).
         'support_access_grants',
         'talent_pool_memberships',
@@ -441,6 +443,8 @@ final class TenantSchema
         'offer_revisions' => [
             'designation_id' => 'designations',
             'location_id' => 'locations',
+            'offer_letter_template_id' => 'offer_letter_templates',
+            'salary_structure_id' => 'salary_structures',
         ],
         'offer_status_histories' => [
             'changed_by' => 'employees',
@@ -450,6 +454,7 @@ final class TenantSchema
             'designation_id' => 'designations',
             'location_id' => 'locations',
             'offer_letter_template_id' => 'offer_letter_templates',
+            'salary_structure_id' => 'salary_structures',
         ],
         'outcome_insights' => [
             'designation_id' => 'designations',
@@ -544,6 +549,12 @@ final class TenantSchema
         ],
         'role_dna_profiles' => [
             'designation_id' => 'designations',
+        ],
+        'salary_structures' => [
+            'created_by' => 'employees',
+        ],
+        'statutory_rule_changes' => [
+            'created_by' => 'employees',
         ],
         'talent_pool_memberships' => [
             'added_by' => 'employees',

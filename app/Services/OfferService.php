@@ -15,8 +15,10 @@ use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Offer;
+use App\Models\OfferLetterTemplate;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
+use App\Models\SalaryStructure;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqLists;
@@ -24,8 +26,10 @@ use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Salary\OfferSalary;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -35,7 +39,8 @@ use Throwable;
  * must never be silently overwritten. Phase 8.3: offers are raised only on eligible applications
  * (offerBlocker), released terms change only through audited revisions, and the model refuses any
  * other write to status, application or released terms. The pay figures always add up to one yearly
- * CTC (OfferCompensation), the figure HumIQ receives.
+ * CTC (OfferCompensation), the figure HumIQ receives, and the salary breakup is always worked out here from that CTC
+ * (Salary\OfferSalary), never taken from a form.
  */
 class OfferService
 {
@@ -66,6 +71,7 @@ class OfferService
         private readonly OfferLetterIssuanceService $letters,
         private readonly HumiqOutbox $humiq,
         private readonly HumiqCatalogues $humiqLists,
+        private readonly OfferSalary $salary,
     ) {}
 
     /**
@@ -136,10 +142,11 @@ class OfferService
             }
 
             $this->checkHumiqChoices(new Offer, $attributes);
+            $this->checkChoices(new Offer, $attributes);
             $this->checkWording(new Offer, $attributes, (bool) $actor?->user?->can('offer-letters.manage'));
 
             $offer = Offer::query()->create([
-                ...OfferCompensation::settle($attributes),
+                ...$this->salary->settle($attributes, $application),
                 'status' => $attributes['status'] ?? OfferStatus::Draft,
                 'created_by' => $attributes['created_by'] ?? $actor?->id,
             ]);
@@ -197,6 +204,11 @@ class OfferService
 
             if ($to === OfferStatus::Released && ($blocker = OfferCompensation::blocker($offer)) !== null) {
                 throw new DomainException("{$blocker} Open the offer, check the pay and save it before releasing it.");
+            }
+
+            if ($to === OfferStatus::Released) {
+                // Worked out once more with the structure and the rules as they are now; from here on it stays.
+                $offer->fill(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), ['offered_ctc', 'variable_salary', 'fixed_salary', 'salary_options', 'salary_breakup']));
             }
 
             $offer->forceFill([
@@ -261,8 +273,9 @@ class OfferService
             }
 
             $this->checkHumiqChoices($offer, $attributes);
+            $this->checkChoices($offer, $attributes);
             $this->checkWording($offer, $attributes, (bool) $actor?->can('customizeLetter', $offer));
-            $offer->update(OfferCompensation::settle($attributes, $offer));
+            $offer->update($this->salary->settle($attributes, $offer->candidateApplication, $offer));
 
             if ($offer->wasChanged(array_keys(Offer::HUMIQ)) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
                 $this->humiq->offerRevised($offer);
@@ -284,6 +297,22 @@ class OfferService
 
             if (filled($code) && $code !== $offer->getAttribute($column) && $this->humiqLists->lists()?->entry($list, (string) $code) === null) {
                 throw new DomainException('HumIQ does not offer the '.strtolower(HumiqLists::LABELS[$list])." {$code}: choose one from its lists.");
+            }
+        }
+    }
+
+    /**
+     * A salary structure or offer letter newly chosen must be one in use.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function checkChoices(Offer $offer, array $attributes): void
+    {
+        foreach (['salary_structure_id' => [SalaryStructure::class, 'salary structure'], 'offer_letter_template_id' => [OfferLetterTemplate::class, 'offer letter']] as $column => [$model, $name]) {
+            $chosen = $attributes[$column] ?? null;
+
+            if (filled($chosen) && (int) $chosen !== (int) $offer->getAttribute($column) && ! $model::query()->whereKey($chosen)->where('is_active', true)->exists()) {
+                throw new DomainException("This {$name} is not in use any more: choose another one.");
             }
         }
     }
@@ -344,12 +373,14 @@ class OfferService
                 throw new DomainException('A revision of this offer is already awaiting release.');
             }
 
+            $this->checkChoices($offer, $terms);
             $this->checkWording($offer, $terms, $actor->can('customizeLetter', $offer));
-            $terms = OfferCompensation::settle($terms, $offer);
+            $terms = $this->salary->settle($terms, $offer->candidateApplication, $offer);
+            $inForce = OfferRevision::termsOf($offer);
 
             if ($offer->revisions()->doesntExist()) {
                 $offer->revisions()->create([
-                    ...collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => $offer->getRawOriginal($term)])->all(),
+                    ...$inForce,
                     'revision' => 1,
                     'status' => OfferRevisionStatus::Released,
                     'reason' => 'Terms as originally released',
@@ -357,7 +388,7 @@ class OfferService
                 ]);
             }
 
-            $proposed = collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => array_key_exists($term, $terms) ? $terms[$term] : $offer->getRawOriginal($term)])->all();
+            $proposed = [...$inForce, ...Arr::only($terms, OfferRevision::TERMS)];
 
             $revision = $offer->revisions()->create([
                 ...$proposed,
@@ -368,7 +399,7 @@ class OfferService
             ]);
 
             AuditLog::record($offer, 'offer_revision_requested', null, [
-                'revision' => $revision->revision, 'changed_terms' => $this->changedTerms($offer, $proposed), 'reason' => $revision->reason, 'by_user_id' => $actor->id,
+                'revision' => $revision->revision, 'changed_terms' => OfferRevision::differences($inForce, OfferRevision::termsOf($revision->fresh())), 'reason' => $revision->reason, 'by_user_id' => $actor->id,
             ]);
 
             return $revision;
@@ -404,8 +435,8 @@ class OfferService
                 throw new DomainException("The offer is no longer released (it is {$offer->status->label()}); cancel this revision instead.");
             }
 
-            $terms = collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => $current->getRawOriginal($term)])->all();
-            $changed = $this->changedTerms($offer, $terms);
+            $terms = OfferRevision::termsOf($current);
+            $changed = OfferRevision::differences(OfferRevision::termsOf($offer), $terms);
 
             $offer->revisions()->where('status', OfferRevisionStatus::Released->value)->get()
                 ->each(fn (OfferRevision $previous) => $previous->update(['status' => OfferRevisionStatus::Superseded]));
@@ -455,21 +486,6 @@ class OfferService
 
             return $current;
         });
-    }
-
-    /**
-     * Names of the terms that differ — never their values (compensation stays out of the audit log).
-     *
-     * @param  array<string, mixed>  $terms
-     * @return array<int, string>
-     */
-    private function changedTerms(Offer $offer, array $terms): array
-    {
-        return collect($terms)
-            ->filter(fn (mixed $value, string $term) => (string) $value !== (string) $offer->getRawOriginal($term))
-            ->keys()
-            ->values()
-            ->all();
     }
 
     private function withdrawOtherOpenOffers(Offer $accepted, ?Employee $actor): void

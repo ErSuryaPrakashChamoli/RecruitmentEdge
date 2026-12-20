@@ -4,7 +4,10 @@ namespace App\Services\Integrations\Humiq;
 
 use App\Models\CandidateJoining;
 use App\Models\Offer;
+use App\Models\SalaryStructure;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\OfferPosition;
+use App\Services\Salary\OfferSalary;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Carbon;
 
@@ -15,7 +18,8 @@ use Illuminate\Support\Carbon;
  * RMS sends, so what is shown is what goes.
  *
  * The company is the one chosen on the offer, else the only one, else the one named like the organisation. The salary
- * structure is the one chosen on the offer, else the only one that applies. The shift is the joining's, else the
+ * structure is the one chosen on the offer, else the only one that applies, else the one the administrator linked to the
+ * RMS structure the offer's breakup was made with. The shift is the joining's, else the
  * requisition's; the employee category, team, cost centre and the like are chosen on the joining.
  */
 final readonly class HumiqPlacement
@@ -90,13 +94,28 @@ final readonly class HumiqPlacement
         $date = $joiningDate ?? $offer->expected_joining_date?->toDateString() ?? MetricPeriod::now()->toDateString();
         $structures = $lists->structureOptions($codes, $currency, $date);
         $only = count($structures) === 1 ? (string) array_key_first($structures) : null;
+        $linked = count($structures) > 1 ? self::linkedStructure($offer) : null;
+        $applies = fn (?string $code): bool => $code !== null && isset($structures[$code]) && $lists->structureProblem($code, $codes, $currency, $date) === null;
         $structure = match (true) {
             filled($offer->humiq_structure_code) => (string) $offer->humiq_structure_code,
-            $only !== null && $lists->structureProblem($only, $codes, $currency, $date) === null => $only,
+            $applies($only) => $only,
+            $applies($linked) => $linked,
             default => null,
         };
 
         return new self($lists, $codes, $unmatched, $gone, $structures, $structure, $currency, $date);
+    }
+
+    /**
+     * HumIQ's code on the RMS salary structure: of the released offer's own breakup, or of the one a draft would get.
+     */
+    private static function linkedStructure(Offer $offer): ?string
+    {
+        $structure = $offer->termsAreEditable()
+            ? app(OfferSalary::class)->structure($offer->salary_structure_id, OfferPosition::of($offer))
+            : SalaryStructure::query()->find($offer->breakup()?->structureId);
+
+        return $structure?->humiq_structure_code ?: null;
     }
 
     /**

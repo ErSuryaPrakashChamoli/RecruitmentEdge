@@ -161,7 +161,9 @@ test('everyone else cannot discard or replace wording written for the offer, nor
 
     Livewire::test(EditOffer::class, ['record' => $this->offer->getKey()])
         ->assertActionHidden('customizeOfferLetter')
-        ->assertActionHidden('resetOfferLetter');
+        ->assertActionHidden('resetOfferLetter')
+        ->assertFormFieldIsDisabled('offer_letter_template_id')
+        ->assertSee('Only someone who manages the offer letters can change it');
 
     Livewire::test(ListOffers::class)
         ->assertActionHidden(TestAction::make('chooseOfferLetter')->table($this->offer));

@@ -11,8 +11,10 @@ use DomainException;
  * - `offered_ctc` is the CTC of one year: everything the person costs the company in a year, the employer's PF and other
  *   contributions included, before any deduction. It is the one figure HumIQ receives (`offer.ctc`, its "Annual CTC"),
  *   and HumIQ's salary structure works out the breakup from it.
- * - `variable_salary` is the part of that CTC paid on performance, per year. Never on top of the CTC.
- * - `fixed_salary` is the rest of the CTC. Always worked out here, never typed, so the parts add up to the CTC.
+ * - `variable_salary` is what is paid on performance, per year: a part of that CTC, or outside it where the offer's salary
+ *   structure says so (SalaryBreakup::$variableInCtc; owner, 2026-12-20). Never more than the CTC: HumIQ refuses that.
+ * - `fixed_salary` is what is paid whatever the performance, per year. Always worked out, never typed: the CTC less the
+ *   variable pay that is part of it.
  * - `joining_bonus` is paid once and is outside the CTC.
  *
  * OfferService applies this to every offer and every revision; the forms only show it while typing.
@@ -22,7 +24,7 @@ final class OfferCompensation
     /** The largest amount the offer columns (decimal 12,2) hold. */
     public const float MAXIMUM = 9_999_999_999.99;
 
-    public const string VARIABLE_ABOVE_CTC = 'Variable pay is part of the CTC, so it cannot be more than the CTC.';
+    public const string VARIABLE_ABOVE_CTC = 'The variable pay cannot be more than the CTC.';
 
     /**
      * The terms with the fixed pay worked out from the CTC and the variable pay. A revision that leaves both as they
@@ -61,7 +63,7 @@ final class OfferCompensation
         }
 
         if ($variable !== null && $variable > 0 && $ctc === null) {
-            throw new DomainException('Enter the CTC first: the variable pay is a part of it.');
+            throw new DomainException('Enter the CTC first, then the variable pay.');
         }
 
         if (($variable ?? 0) > ($ctc ?? 0)) {
@@ -80,14 +82,17 @@ final class OfferCompensation
 
         return match (true) {
             $ctc === null || $ctc <= 0 => 'The offer has no CTC. Enter the CTC for one year.',
-            $offer->fixed_salary !== null && self::amount($offer->fixed_salary) !== self::fixedPay($ctc, self::amount($offer->variable_salary)) => 'The fixed and variable pay on this offer do not add up to its CTC.',
+            $offer->fixed_salary !== null && self::amount($offer->fixed_salary) !== self::fixedPay($ctc, self::amount($offer->variable_salary), $offer->breakup()->variableInCtc ?? true) => 'The fixed and variable pay on this offer do not add up to its CTC.',
             default => null,
         };
     }
 
-    public static function fixedPay(?float $ctc, ?float $variable): ?float
+    /**
+     * @param  bool  $variableInCtc  whether the variable pay is part of the CTC, or outside it
+     */
+    public static function fixedPay(?float $ctc, ?float $variable, bool $variableInCtc = true): ?float
     {
-        return $ctc === null ? null : round($ctc - ($variable ?? 0), 2);
+        return $ctc === null ? null : round($ctc - ($variableInCtc ? $variable ?? 0 : 0), 2);
     }
 
     public static function perMonth(float $yearly): float

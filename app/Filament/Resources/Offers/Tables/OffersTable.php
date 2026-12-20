@@ -7,6 +7,9 @@ use App\Enums\OfferStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\OfferExporter;
 use App\Filament\Resources\Offers\Schemas\OfferCompensationFields;
+use App\Filament\Resources\Offers\Schemas\OfferLetterSelect;
+use App\Filament\Resources\Offers\Schemas\OfferSalaryFields;
+use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\AuditLog;
 use App\Models\Designation;
 use App\Models\Location;
@@ -18,6 +21,8 @@ use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferLetterRenderer;
 use App\Services\OfferResponseService;
 use App\Services\OfferService;
+use App\Services\Salary\OfferSalary;
+use App\Services\Salary\SalaryBreakup;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -28,10 +33,14 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -131,7 +140,9 @@ class OffersTable
                 ? "We email {$record->candidateApplication->candidate->email} a private link to read this offer and accept or decline it."
                 : 'The candidate has no email address, so no link can be sent. Add it to their record first.')
                 .' From now on its terms change only through a revision.')
+            ->modalWidth(Width::TwoExtraLarge)
             ->schema([
+                ...self::whatGoesOut(),
                 Textarea::make('remarks'),
             ])
             ->action(fn (Offer $record, array $data) => self::performStatusChange($record, OfferStatus::Released, $data));
@@ -157,6 +168,24 @@ class OffersTable
 
                 Notification::make()->title('Offer link sent')->success()->send();
             });
+    }
+
+    /**
+     * The letter and the salary the candidate is about to get, worked out as the release itself does.
+     *
+     * @return array<int, Component>
+     */
+    private static function whatGoesOut(): array
+    {
+        $breakup = fn (Offer $record): ?SalaryBreakup => SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null);
+
+        return [
+            TextEntry::make('letter')
+                ->label('Offer letter')
+                ->state(fn (Offer $record): string => app(OfferLetterRenderer::class)->letterName($record)),
+            SalaryBreakupPanel::make($breakup, 'This offer has no salary breakup.')
+                ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view')),
+        ];
     }
 
     public static function changeStatusAction(): Action
@@ -196,14 +225,7 @@ class OffersTable
                 && in_array($record->status, self::LETTER_EDITABLE_STATUSES, true)
                 && (bool) auth()->user()?->can('update', $record))
             ->fillForm(fn (Offer $record): array => $record->only('offer_letter_template_id'))
-            ->schema([
-                Select::make('offer_letter_template_id')
-                    ->label('Letter for this person')
-                    ->options(fn (): array => OfferLetterTemplate::query()->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
-                    ->placeholder(fn (): string => 'Automatic: '.(OfferLetterTemplate::defaultTemplate()->name ?? 'the built-in letter'))
-                    ->helperText('The default letter is taken by itself. Choose another approved letter only for this person.')
-                    ->searchable(),
-            ])
+            ->schema([OfferLetterSelect::make()])
             ->modalSubmitActionLabel('Save')
             ->action(function (Offer $record, array $data): void {
                 static::guarded('Offer letter not saved', fn () => app(OfferService::class)->updateTerms($record, [
@@ -229,7 +251,7 @@ class OffersTable
                 && (bool) auth()->user()?->can('customizeLetter', $record))
             ->modalWidth('5xl')
             ->fillForm(function (Offer $record): array {
-                $template = $record->offerLetterTemplate ?? OfferLetterTemplate::defaultTemplate();
+                $template = app(OfferLetterRenderer::class)->templateFor($record);
                 $richTextTemplate = $template?->format === OfferLetterTemplateFormat::RichText ? $template : null;
 
                 return [
@@ -297,14 +319,20 @@ class OffersTable
             ->icon('heroicon-o-document-duplicate')
             ->color('warning')
             ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released && (bool) auth()->user()?->can('update', $record))
-            ->fillForm(fn (Offer $record): array => collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => $record->getRawOriginal($term)])->all())
-            ->schema([
+            ->modalWidth(Width::FiveExtraLarge)
+            ->fillForm(fn (Offer $record): array => OfferRevision::termsOf($record))
+            ->schema(fn (): array => [
                 Grid::make(['default' => 1, 'md' => 2])->schema([
-                    Select::make('designation_id')->label('Designation')->options(fn () => Designation::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
-                    Select::make('location_id')->label('Location')->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
-                    ...OfferCompensationFields::make(),
+                    Select::make('designation_id')->label('Designation')->options(fn () => Designation::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live(),
+                    Select::make('location_id')->label('Location')->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live(),
+                    ...OfferCompensationFields::make(revision: true),
                     DatePicker::make('offer_expiry')->label('Offer valid until'),
-                    DatePicker::make('expected_joining_date'),
+                    DatePicker::make('expected_joining_date')->live(),
+                    Section::make('Salary breakup')
+                        ->visible(OfferSalaryFields::available(...))
+                        ->columnSpanFull()
+                        ->schema(OfferSalaryFields::make(revision: true)),
+                    OfferLetterSelect::make(),
                     Textarea::make('reason')->label('Reason for the revision')->required()->rows(2)->maxLength(255)->columnSpanFull(),
                 ]),
             ])

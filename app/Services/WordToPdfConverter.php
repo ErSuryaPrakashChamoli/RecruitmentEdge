@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\Settings;
+use PhpOffice\PhpWord\Writer\PDF;
+use Symfony\Component\Process\ExecutableFinder;
 use Throwable;
 
 /**
@@ -21,6 +23,25 @@ class WordToPdfConverter
     public function convert(string $docxPath): string
     {
         return $this->convertWithLibreOffice($docxPath) ?? $this->convertWithPhpWord($docxPath);
+    }
+
+    /**
+     * Whether this server has LibreOffice with Writer, the part that opens Word files. LibreOffice can be installed
+     * without it, and then every letter falls back to the simpler PDF.
+     */
+    public function keepsWordLayout(): bool
+    {
+        $binary = (string) config('services.libreoffice.binary');
+        $path = str_contains($binary, DIRECTORY_SEPARATOR) ? $binary : (new ExecutableFinder)->find($binary);
+
+        if ($path === null || ! is_file($path)) {
+            return false;
+        }
+
+        $program = dirname((string) realpath($path));
+
+        // On a Mac the libraries are in a folder beside the program's.
+        return [...(glob("{$program}/*swlo.*") ?: []), ...(glob("{$program}/../Frameworks/*swlo.*") ?: [])] !== [];
     }
 
     public function convertWithLibreOffice(string $docxPath): ?string
@@ -70,12 +91,31 @@ class WordToPdfConverter
 
         $pdfPath = sys_get_temp_dir().'/offer-letter-'.Str::uuid().'.pdf';
 
+        // PhpWord escapes the text as it reads the file. Filling a letter leaves escaping on for the whole
+        // process, and escaped twice a name like D'Souza is printed as D&#039;Souza.
+        $escaping = Settings::isOutputEscapingEnabled();
+        Settings::setOutputEscapingEnabled(false);
+
         try {
-            IOFactory::createWriter(IOFactory::load($docxPath), 'PDF')->save($pdfPath);
+            /** @var PDF $writer */
+            $writer = IOFactory::createWriter(IOFactory::load($docxPath), 'PDF');
+            $writer->getRenderer()->setEditCallback($this->withCurrencySignFont(...));
+            $writer->save($pdfPath);
 
             return (string) file_get_contents($pdfPath);
         } finally {
+            Settings::setOutputEscapingEnabled($escaping);
             File::delete($pdfPath);
         }
+    }
+
+    /**
+     * The PDF's built-in fonts have no ₹ and print "?" for it. DejaVu Sans, which ships with DomPDF, is
+     * added behind every font, so only the signs the first font lacks are taken from it. "serif" stays in
+     * between: it is what DomPDF uses for a Word font it does not know.
+     */
+    private function withCurrencySignFont(string $html): string
+    {
+        return (string) preg_replace("/font-family:\s*([^;}\"]+)/i", "font-family: $1, serif, 'DejaVu Sans'", $html);
     }
 }

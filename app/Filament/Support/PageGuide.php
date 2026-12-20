@@ -9,6 +9,7 @@ use App\Filament\Pages\InterviewWorkspace;
 use App\Filament\Pages\Leaderboard;
 use App\Filament\Pages\Pipeline;
 use App\Filament\Pages\RecruitmentReports;
+use App\Filament\Pages\StatutoryRulesPage;
 use App\Filament\Pages\TemplateLibrary;
 use App\Filament\Resources\AutomationRules\AutomationRuleResource;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
@@ -39,6 +40,7 @@ use App\Filament\Resources\RecruitmentPipelineTemplates\RecruitmentPipelineTempl
 use App\Filament\Resources\RecruitmentRejectionReasons\RecruitmentRejectionReasonResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
+use App\Filament\Resources\SalaryStructures\SalaryStructureResource;
 use App\Filament\Resources\Shifts\ShiftResource;
 use App\Filament\Resources\TalentPools\TalentPoolResource;
 use App\Filament\Resources\Users\UserResource;
@@ -147,7 +149,7 @@ class PageGuide
             'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class],
             'More ways to find people' => [InformationSheetResource::class, JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
             'Targets and incentives' => [RecruitmentDailyTargetResource::class, RecruitmentIncentiveRuleResource::class, RecruiterIncentiveCalculationResource::class, RecruiterIncentivePaymentResource::class],
-            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, UserResource::class],
+            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, SalaryStructureResource::class, StatutoryRulesPage::class, UserResource::class],
         ];
     }
 
@@ -362,8 +364,18 @@ class PageGuide
             ],
             OfferLetterTemplateResource::class => [
                 'purpose' => 'The design and wording of your offer letters.',
-                'steps' => ['Start from the standard letter or upload your own Word file.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Choose the template when you prepare an offer.'],
+                'steps' => ['Start from the standard letter or upload your own Word file.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
                 'next' => OfferResource::class,
+            ],
+            SalaryStructureResource::class => [
+                'purpose' => 'How a CTC is split into Basic, HRA, allowances and statutory items. Offers work it out by themselves.',
+                'steps' => ['Start from a ready structure, a copy of one of yours, or an empty list. Say whether an offer begins with a yearly CTC or with the amounts.', 'Choose the components and work out each one as a percentage, an amount or a formula.', 'Switch each statutory item on or off, and say which ones may be left out for one person.', 'Say which positions get it, or make it the default. Try it before you save.'],
+                'next' => StatutoryRulesPage::class,
+            ],
+            StatutoryRulesPage::class => [
+                'purpose' => 'The PF, ESI, gratuity, bonus, professional tax and labour welfare fund rules the salary breakup uses.',
+                'steps' => ['Check the rules of your states with your payroll adviser: the figures come with the system and are not legal advice.', 'When a law changes, use "Change from a date" and enter the new figures.', 'Offers already released keep their breakup.'],
+                'next' => SalaryStructureResource::class,
             ],
             RecruitmentPipelineTemplateResource::class => [
                 'purpose' => 'The stages a position goes through. Use different ones for different kinds of roles.',

@@ -11,7 +11,7 @@
     <meta charset="utf-8">
     <title>Offer Letter</title>
     <style>
-        body { font-family: sans-serif; font-size: 12px; color: #1f2937; }
+        body { font-family: sans-serif, 'DejaVu Sans'; font-size: 12px; color: #1f2937; }
         h1 { font-size: 18px; margin-bottom: 0; }
         .subtitle { color: #6b7280; margin-top: 2px; margin-bottom: 20px; }
         table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
@@ -58,5 +58,9 @@
     @endif
 
     <p class="muted">Generated {{ \App\Services\Metrics\MetricPeriod::now()->format('d M Y, h:i A') }}</p>
+
+    @if ($breakup ?? null)
+        @include('pdf.partials.salary-annexure', ['breakup' => $breakup])
+    @endif
 </body>
 </html>

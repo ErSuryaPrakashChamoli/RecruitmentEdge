@@ -4,6 +4,7 @@ namespace App\Filament\Resources\OfferLetterTemplates\Schemas;
 
 use App\Enums\OfferLetterTemplateFormat;
 use App\Filament\Resources\OfferLetterTemplates\Actions\OfferLetterTemplateActions;
+use App\Filament\Support\PositionFields;
 use App\Models\OfferLetterTemplate;
 use App\Services\OfferLetterRenderer;
 use Filament\Forms\Components\Radio;
@@ -30,7 +31,7 @@ class OfferLetterTemplateForm
                             ->maxLength(255),
                         Toggle::make('is_default')
                             ->label('Default template')
-                            ->helperText('Used for every offer that has not picked or customised its own letter. Only one template can be the default.')
+                            ->helperText('For every offer whose position has no letter of its own. Only one template can be the default.')
                             ->inline(false),
                         Toggle::make('is_active')
                             ->label('Active')
@@ -47,8 +48,14 @@ class OfferLetterTemplateForm
                             ->disabled(fn (?OfferLetterTemplate $record): bool => (bool) $record?->is_system)
                             ->required()
                             ->live()
-                            ->columnSpanFull(),
+                            ->columnSpan(2),
+                        Toggle::make('attach_breakup')
+                            ->label('Add the salary breakup')
+                            ->helperText('As an annexure on a page of its own. Put the "Salary breakup (table)" tag in the letter to have it there instead.')
+                            ->default(true)
+                            ->inline(false),
                     ]),
+                PositionFields::section('Who gets this letter', 'letter'),
                 RichEditor::make('body')
                     ->label('Letter')
                     ->mergeTags(OfferLetterRenderer::MERGE_TAGS)

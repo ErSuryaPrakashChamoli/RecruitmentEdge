@@ -1,0 +1,49 @@
+---
+paths:
+  - 'app/Services/Salary/**,app/Models/SalaryStructure.php,app/Models/StatutoryRuleChange.php,config/statutory_rules.php,app/Filament/Resources/SalaryStructures/**,app/Filament/Pages/StatutoryRulesPage.php,app/Filament/Resources/Offers/Schemas/OfferSalaryFields.php'
+---
+
+# Salary
+
+## The salary breakup is worked out on the server and frozen at release
+2026-12-19 (owner's request): an administrator (settings.manage) makes salary structures; an offer's breakup follows from its CTC.
+
+- `Salary\OfferSalary` is the only way to a breakup, and only OfferService writes `offers.salary_breakup`. Never take a breakup, or an option the structure does not allow, from a form.
+- `salary_options` holds what was settled for one person: `amounts` (only components marked `editable`) and `given` (only items left out, as `false`, and only if the structure makes them `optional`).
+- Worked out on every save of a draft and once more at the release. After that only a revision that changes something it depends on (`OfferSalary::DEPENDS_ON`) works it out again.
+- What the law asks for and was left out is said as a warning (`SalaryBreakup::warnings`), never blocked, and never shown to the candidate.
+
+## RMS calculates as HumIQ does, and HumIQ is never changed for it
+2026-12-20 (owner: HumIQ is built and tested, RMS follows its configuration). RMS sends only the CTC, HumIQ splits it again for payroll, so the same structure must give the same amounts in both.
+
+- `SalaryMonth` is HumIQ's settling of a month and `ComponentFormulas` the formula HumIQ's builder writes for each component. Change neither on your own reasoning: `SalaryMatchesHumiqTest` compares them with salaries HumIQ's own code worked out (`tests/Fixtures/humiq/salary-breakups.json`). Never edit those figures by hand; they change only when HumIQ's do, worked out by HumIQ again.
+- A month is a twelfth of the whole CTC in whole rupees, a year is twelve months, so a year can miss the CTC by a few rupees. Parts that come to more than the CTC are paid in full and said as a warning, never cut.
+- PF, ESI and gratuity each have their own wages: Basic and DA, what the structure counts in full (`pf_wages`) or not at all (`esi_exempt`), and at least half of the pay.
+
+## What is part of the CTC
+2026-12-20 (owner): the company's PF, ESI and labour welfare fund are always part of the CTC, like what is taken off the pay (PF, ESI, PT, LWF of the employee). The administrator chooses for gratuity and for the variable pay, per structure: `statutory.gratuity.in_ctc` and `statutory.variable.in_ctc` (both over the CTC unless chosen, as in HumIQ's Standard structure). Never offer the choice for another item (`StatutoryItem::hasCtcChoice()`). The PF administration charges and the statutory bonus stay over the CTC, as in HumIQ.
+
+- Split or added up, the same parts count. `fixed_salary` is the CTC less the variable pay that is part of it (`SalaryBreakup::fixedPay()`). `gross_monthly` is before the variable pay is taken out.
+- The welfare fund is the one place where RMS differs from HumIQ, which pays it on top of the CTC: the rest component is less by at most ₹70 a month. It is given to `SalaryMonth` from outside and set aside monthly; `lwf_employer` is not a name administrators can use in formulas.
+- The variable pay can never be more than the CTC: HumIQ refuses such an offer.
+
+## The administrator decides the split, never the code
+2026-12-20 (owner's request, as in HumIQ): what counts as Basic or HRA, every component, what its percentage is taken from (`SalaryCalculation`: CTC, fixed CTC, gross, Basic, other components via `of`), formulas, amounts, limits and variable pay are data of the structure. `% of CTC` is the whole CTC with its variable pay, as HumIQ counts it. `SalaryStructureDefinition::presets()` are only starting points; never compute with a percentage written in code. Where a structure has `variable` components (amounts per year, `VariablePay`), their sum is the offer's `variable_salary`, set by OfferSalary whatever was typed; without one it is typed on the offer.
+
+## A structure without a "rest of the CTC" component adds the CTC up
+2026-12-20 (as HumIQ's components mode): `SalaryStructure::addsUp()` is read from the components, there is no column for it. Then the offer's `offered_ctc` is set by `OfferSalary::settle()` from the amounts typed for the person (`salary_options.amounts`), and everything else that is part of the CTC; a typed CTC does not count. Nothing in such a structure may be taken from the CTC (`SalaryCalculation::needsTheCtc()`). `OfferSalary::settle()` calls `OfferCompensation::settle()` itself, after the structure has decided: do not call it before. A released offer keeps its pay until a revision changes something it follows from (`staysAsReleased()`).
+
+## Formulas are HumIQ's
+`Salary\FormulaEngine` is HumIQ's engine unchanged (tests mirrored in FormulaEngineTest): change both or neither. `SalaryFormula` is the one list of names, functions and examples, for the check at save, the calculation and the guide on the screen. A component's key is its name in formulas, so it never changes and never equals a name in `SalaryFormula::reserved()`.
+
+## Statutory rates live in config/statutory_rules.php plus statutory_rule_changes, never in code
+The shipped figures come from HumIQ's compliance pack. Each rule carries `checked` (StatutoryRuleCheck: official text, other sources, not confirmed), optionally `check_note` and `outside` (who it is not due from); set them with every figure you change and move `checked_on`. Never call one legally verified. A change of law is a new row with its own date (`StatutoryRuleChanges`), never an edit of an old one. Professional tax and the labour welfare fund are by state, taken from the work location. A state that levies it without rates on record gives a warning, not zero. All of it is for India only (`ClientRegion::isIndia()`).
+
+## Offer letters and salary structures are matched to a position with ForPositions
+`applies_to` (employment type, department, designation, location): chosen by hand, else the active one whose every criterion fits (most criteria win, then the older one), else the default. Use `templateFor()` / `OfferSalary::structure()`; do not read `defaultTemplate()` for an offer.
+
+## Income tax is an estimate, beside the deductions
+`income_tax` (new regime, Income-tax Act 2025) is worked out on the yearly earnings without variable pay and kept as its own row group (`SalaryBreakup::TAX`), never in `deductions()` or `takeHome()`. The candidate's letter shows it only when the structure says so (`statutory.income_tax.in_letter`).
+
+## What was settled for one person is set in HumIQ by hand
+HumIQ is sent neither the breakup nor the statutory items (contract 1.3). The hand-over window (`HandOverToHumiqAction::settledForThisPerson()`) therefore tells the approver whether gratuity (HumIQ: a setting of the company) or the variable pay (HumIQ: the formula of the rest, `- variable_target_annual / 12`) is part of the CTC, which typed amounts to enter there and which items of `SalaryBreakup::statutoryItems()` the offer does not give. `SalaryTerms::notGiven()` decides: true = in the pay, false = agreed without it, absent = does not arise (ESI above its limit, a state without the tax); gratuity and the statutory bonus are due by law, so a structure that merely does not name them says nothing about them.

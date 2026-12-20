@@ -11,22 +11,35 @@ use App\Services\ClientRegion;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\OfferCompensation;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Database\Eloquent\Model;
 
 /**
  * The pay fields of an offer, the same on the offer form and in "Request revision". The CTC is typed per year or per
- * month (each fills the other; the yearly one is stored), the variable pay is a part of it, and the fixed pay is the
- * rest, shown and never typed. The rule itself is OfferCompensation's.
+ * month (each fills the other; the yearly one is stored). The fixed pay is shown and never typed: the CTC less the variable
+ * pay, or all of it where the salary structure has the variable pay outside the CTC. The rule itself is
+ * OfferCompensation's. What the administrator's salary structure decides is shown instead of asked for: variable pay of its
+ * own, and the CTC where the amounts of the components add up to it.
  */
 class OfferCompensationFields
 {
     /**
-     * @return array<int, TextInput>
+     * @param  bool  $revision  for a revision the pay is worked out again although the offer's own terms are locked
+     * @return array<int, Component>
      */
-    public static function make(): array
+    public static function make(bool $revision = false): array
     {
+        $byStructure = fn (Get $get, ?Model $record): ?float => OfferSalaryFields::variablePay($get, $record, $revision);
+        $isTyped = fn (Get $get, ?Model $record): bool => $byStructure($get, $record) === null;
+        $addsUp = fn (Get $get, ?Model $record): bool => OfferSalaryFields::addsUpTheCtc($get, $record, $revision);
+        $addedUp = fn (Get $get, ?Model $record): ?float => OfferSalaryFields::breakup($get, $record, $revision)?->ctc;
+        // The variable pay is then paid on top of the CTC, and the monthly pay takes all of it.
+        $isBeside = fn (Get $get, ?Model $record): bool => ($breakup = OfferSalaryFields::breakup($get, $record, $revision)) !== null && ! $breakup->variableInCtc;
+        $fixedIsTyped = fn (Get $get, ?Model $record): bool => $isTyped($get, $record) && ! $isBeside($get, $record) && ! $addsUp($get, $record);
+
         return [
             AmountInput::make('offered_ctc')
                 ->label('CTC per year')
@@ -34,6 +47,7 @@ class OfferCompensationFields
                 ->minValue(1)
                 ->maxValue(OfferCompensation::MAXIMUM)
                 ->required()
+                ->hidden($addsUp)
                 ->live(onBlur: true)
                 ->afterStateUpdated(function (mixed $state, Get $get, Set $set): void {
                     $set('monthly_ctc', is_numeric($state) ? OfferCompensation::perMonth((float) $state) : null);
@@ -46,6 +60,7 @@ class OfferCompensationFields
                 ->label('CTC per month')
                 ->placeholder('e.g. 50,000')
                 ->minValue(0)
+                ->hidden($addsUp)
                 ->dehydrated(false)
                 ->live(onBlur: true)
                 ->afterStateHydrated(fn (TextInput $component, Get $get) => $component->state(is_numeric($get('offered_ctc')) ? OfferCompensation::perMonth((float) $get('offered_ctc')) : null))
@@ -54,19 +69,43 @@ class OfferCompensationFields
                     self::showFixedPay($get, $set);
                 })
                 ->helperText('Type either one. The other is worked out.'),
+            TextEntry::make('ctc_by_structure')
+                ->label('CTC per year')
+                ->state(fn (Get $get, ?Model $record): string => ($ctc = $addedUp($get, $record)) !== null ? OfferCompensation::describe($ctc) : 'Enter the amounts for this person')
+                ->visible($addsUp)
+                ->helperText('Added up from the amounts under Salary breakup.')
+                ->hint(fn (Get $get, ?Model $record): ?string => self::budgetWarning(self::application($get, $record), $addedUp($get, $record)))
+                ->hintColor('warning')
+                ->belowContent(fn (Get $get, ?Model $record): ?string => self::comparison(self::application($get, $record))),
             AmountInput::make('variable_salary')
                 ->label('Variable pay per year')
                 ->minValue(0)
-                ->lte('offered_ctc')
+                ->lte(fn (Get $get, ?Model $record): ?string => $addsUp($get, $record) ? null : 'offered_ctc')
                 ->validationMessages(['lte' => OfferCompensation::VARIABLE_ABOVE_CTC])
                 ->live(onBlur: true)
                 ->afterStateUpdated(fn (Get $get, Set $set) => self::showFixedPay($get, $set))
-                ->helperText('The part of the CTC paid on performance. Leave empty if there is none.'),
+                ->visible($isTyped)
+                ->helperText(fn (Get $get, ?Model $record): string => $isBeside($get, $record)
+                    ? 'Outside the CTC: paid on performance, on top of it. Leave empty if there is none.'
+                    : 'The part of the CTC paid on performance. Leave empty if there is none.'),
+            TextEntry::make('variable_by_structure')
+                ->label('Variable pay per year')
+                ->state(fn (Get $get, ?Model $record): string => OfferCompensation::money($byStructure($get, $record) ?? 0))
+                ->hidden($isTyped)
+                ->helperText('Set by the salary structure.'),
             AmountInput::make('fixed_salary')
                 ->label('Fixed pay per year')
                 ->disabled()
                 ->dehydrated(false)
+                ->visible($fixedIsTyped)
                 ->helperText('Worked out: the CTC less the variable pay.'),
+            TextEntry::make('fixed_by_structure')
+                ->label('Fixed pay per year')
+                ->state(fn (Get $get, ?Model $record): string => OfferCompensation::money(OfferSalaryFields::breakup($get, $record, $revision)?->fixedPay() ?? 0))
+                ->hidden($fixedIsTyped)
+                ->helperText(fn (Get $get, ?Model $record): string => $isBeside($get, $record)
+                    ? 'The whole CTC: the variable pay is outside it.'
+                    : 'Worked out: the CTC less the variable pay.'),
             AmountInput::make('joining_bonus')
                 ->label('Joining bonus')
                 ->minValue(0)
@@ -130,7 +169,10 @@ class OfferCompensationFields
         $set('fixed_salary', $fixed !== null && $fixed >= 0 ? $fixed : null);
     }
 
-    private static function application(Get $get, ?Model $record): ?CandidateApplication
+    /**
+     * The application the offer is for, or is being raised for. Many fields ask for it, so it is read once.
+     */
+    public static function application(Get $get, ?Model $record): ?CandidateApplication
     {
         if ($record instanceof Offer) {
             return $record->loadMissing(['candidateApplication.candidate', 'candidateApplication.requisition'])->candidateApplication;
@@ -138,6 +180,6 @@ class OfferCompensationFields
 
         $chosen = $get('candidate_application_id');
 
-        return filled($chosen) ? ApplicationPicker::selectableApplications()->with(['candidate', 'requisition'])->find($chosen) : null;
+        return filled($chosen) ? once(fn (): ?CandidateApplication => ApplicationPicker::selectableApplications()->with(['candidate', 'requisition'])->find($chosen)) : null;
     }
 }

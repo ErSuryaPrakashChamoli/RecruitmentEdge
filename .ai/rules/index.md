@@ -100,6 +100,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Filament/Resources/**,app/Filament/Pages/*.php | .ai/rules/resources-filament-pages.md |
 | app/Services/OfferLetterIssuanceService.php,app/Jobs/ConvertOfferLetterJob.php,app/Models/OfferLetterConversion.php,app/Filament/Resources/Offers/** | .ai/rules/resources-offers.md |
 | routes/** | .ai/rules/routes.md |
+| app/Services/Salary/**,app/Models/SalaryStructure.php,app/Models/StatutoryRuleChange.php,config/statutory_rules.php,app/Filament/Resources/SalaryStructures/**,app/Filament/Pages/StatutoryRulesPage.php,app/Filament/Resources/Offers/Schemas/OfferSalaryFields.php | .ai/rules/salary.md |
 | app/Filament/Resources/Interviews/Schemas/InterviewForm.php,app/Models/Interviewer.php,app/Services/InterviewerImportService.php | .ai/rules/schemas-models-services.md |
 | app/Filament/Resources/**/Schemas/*.php | .ai/rules/schemas.md |
 | database/seeders/** | .ai/rules/seeders.md |

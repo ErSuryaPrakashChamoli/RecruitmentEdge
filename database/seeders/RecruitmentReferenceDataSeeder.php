@@ -12,14 +12,17 @@ use App\Enums\TemplateStatus;
 use App\Models\CandidateSource;
 use App\Models\CommunicationTemplate;
 use App\Models\InterviewScorecard;
+use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\RecruitmentPipelineTemplate;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentSetting;
 use App\Models\RecruitmentStage;
+use App\Models\SalaryStructure;
 use App\Services\ClientRegion;
 use App\Services\Communication\CommunicationTemplateService;
 use App\Services\PipelineTemplateService;
+use App\Services\Salary\SalaryStructureDefinition;
 use App\Services\StageConfigurationService;
 use App\Services\StandardOfferLetterDocument;
 use Illuminate\Database\Seeder;
@@ -113,6 +116,24 @@ class RecruitmentReferenceDataSeeder extends Seeder
                 'is_default' => ! OfferLetterTemplate::query()->where('is_default', true)->exists(),
             ]);
         }
+
+        $this->seedSalaryStructure();
+    }
+
+    /**
+     * A salary structure to start from, so a new client in India sees the breakup of a CTC at once. Clients from before
+     * got the same one from migration 2026_12_19_160000; a client that makes offers and has none took it away itself, and
+     * its letters must not change because a seeder ran again.
+     */
+    private function seedSalaryStructure(): void
+    {
+        if (! ClientRegion::isIndia() || SalaryStructure::query()->exists() || Offer::query()->exists()) {
+            return;
+        }
+
+        ['components' => $components, 'statutory' => $statutory] = SalaryStructureDefinition::presets()['standard'];
+
+        SalaryStructure::query()->create(['name' => 'Standard', 'components' => $components, 'statutory' => $statutory, 'is_default' => true, 'is_active' => true]);
     }
 
     /**

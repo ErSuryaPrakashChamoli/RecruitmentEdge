@@ -1,0 +1,278 @@
+<?php
+
+use App\Filament\Resources\SalaryStructures\Pages\CreateSalaryStructure;
+use App\Filament\Resources\SalaryStructures\Pages\EditSalaryStructure;
+use App\Filament\Resources\SalaryStructures\Pages\ListSalaryStructures;
+use App\Filament\Resources\SalaryStructures\SalaryStructureResource;
+use App\Models\Department;
+use App\Models\Employee;
+use App\Models\Offer;
+use App\Models\SalaryStructure;
+use App\Models\User;
+use App\Services\Salary\OfferSalary;
+use App\Services\Salary\SalaryBreakupLines;
+use App\Services\Salary\SalaryStructureDefinition;
+use Database\Seeders\RolePermissionSeeder;
+use Livewire\Livewire;
+
+beforeEach(function (): void {
+    $this->seed(RolePermissionSeeder::class);
+    $this->admin = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('chro');
+    $this->actingAs($this->admin);
+});
+
+test('only an administrator opens the salary structures', function (): void {
+    $this->get(SalaryStructureResource::getUrl('index'))->assertOk();
+
+    $this->actingAs(User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('manager'));
+    $this->get(SalaryStructureResource::getUrl('index'))->assertForbidden();
+    $this->get(SalaryStructureResource::getUrl('create'))->assertForbidden();
+});
+
+test('a structure can be made from a starting point for certain positions', function (): void {
+    $sales = Department::factory()->create();
+
+    Livewire::test(CreateSalaryStructure::class)
+        ->fillForm(['name' => 'Sales', 'applies_to' => ['department_ids' => [$sales->id]]])
+        ->set('data.start_from', 'minimum_basic')
+        ->assertSee('25,000')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $structure = SalaryStructure::query()->sole();
+
+    expect($structure->applies_to)->toBe(['department_ids' => [$sales->id]])
+        ->and(array_column($structure->components, 'key'))->toBe(['basic', 'house_rent_allowance', 'special_allowance'])
+        ->and($structure->components[0]['minimum'])->toEqual(25000)
+        ->and($structure->statutory)
+        ->pf->toMatchArray(['on' => true])
+        ->gratuity->toMatchArray(['on' => true, 'in_ctc' => true])
+        ->variable->toBe(['in_ctc' => false]);
+});
+
+test('an administrator builds a structure of their own from an empty list', function (): void {
+    $page = Livewire::test(CreateSalaryStructure::class)
+        ->fillForm(['name' => 'Field staff'])
+        ->set('data.start_from', 'empty')
+        ->assertSet('data.components', [])
+        ->fillForm(['components' => [
+            ['key' => 'new-a', 'name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 35],
+            ['key' => 'new-b', 'name' => 'DA', 'type' => 'earning', 'category' => 'da', 'calculation' => 'percent_of_basic', 'value' => 20],
+            ['key' => 'new-c', 'name' => 'HRA', 'type' => 'earning', 'category' => 'hra', 'calculation' => 'percent_of_components', 'value' => 50, 'of' => ['new-a', 'new-b']],
+            ['key' => 'new-d', 'name' => 'Field incentive', 'type' => 'variable', 'calculation' => 'fixed', 'value' => 36000],
+            ['key' => 'new-e', 'name' => 'Food coupons', 'type' => 'earning', 'category' => 'other', 'calculation' => 'per_offer', 'pf_wages' => true, 'esi_exempt' => true],
+            ['key' => 'new-f', 'name' => 'Other allowance', 'type' => 'earning', 'category' => 'other', 'calculation' => 'balance'],
+        ]])
+        ->assertSee('50% of Basic + DA')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $components = collect(SalaryStructure::query()->sole()->components)->keyBy('key');
+
+    expect($components->keys()->all())->toBe(['basic', 'da', 'hra', 'field_incentive', 'food_coupons', 'other_allowance'])
+        ->and($components['basic'])->toMatchArray(['calculation' => 'percent_of_ctc', 'value' => 35])
+        ->and($components['hra']['of'])->toBe(['basic', 'da'])
+        ->and($components['field_incentive'])->toMatchArray(['type' => 'variable', 'value' => 36000, 'category' => null])
+        ->and($components['food_coupons'])->toMatchArray(['editable' => true, 'pf_wages' => true, 'esi_exempt' => true])
+        ->and($components['other_allowance'])->toMatchArray(['pf_wages' => false, 'esi_exempt' => false]);
+});
+
+test('a new structure can begin as a copy of another one', function (): void {
+    $sales = SalaryStructure::factory()->minimumBasic()->create(['name' => 'Sales']);
+    $sales->update(['statutory' => array_replace_recursive($sales->statutory, ['pf' => ['on' => false]])]);
+
+    Livewire::test(CreateSalaryStructure::class)
+        ->fillForm(['name' => 'Sales, Pune'])
+        ->set('data.start_from', "copy:{$sales->id}")
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $copy = SalaryStructure::query()->where('name', 'Sales, Pune')->sole();
+
+    expect($copy->components)->toEqual($sales->components)
+        ->and($copy->statutory['pf']['on'])->toBeFalse();
+});
+
+test('a component added and then renamed on the same page stays the same component', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    $page = Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()]);
+
+    $page->set('data.components.added', ['key' => 'new-x', 'name' => 'Food', 'type' => 'earning', 'category' => 'other', 'calculation' => 'fixed', 'value' => 1000, 'of' => [], 'editable' => true])
+        ->call('save')->assertHasNoFormErrors();
+
+    $place = collect($page->get('data.components'))->search(fn (array $component): bool => $component['name'] === 'Food');
+    $page->set("data.components.{$place}.name", 'Meal card')->call('save')->assertHasNoFormErrors();
+
+    expect(collect($structure->refresh()->components)->firstWhere('name', 'Meal card')['key'])->toBe('food');
+});
+
+test('switching a statutory item off in the structure is kept', function (): void {
+    $structure = SalaryStructure::factory()->create();
+
+    Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])
+        ->set('data.statutory.esi.on', false)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($structure->refresh()->statutory)
+        ->esi->on->toBeFalse()
+        ->pf->on->toBeTrue();
+});
+
+test('an administrator chooses whether gratuity and variable pay are part of the CTC', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    $page = fn () => Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()]);
+    $gross = fn (array $statutory): string => SalaryBreakupLines::money(app(OfferSalary::class)->withStructure($structure->replicate()->fill(['statutory' => array_replace_recursive($structure->statutory, $statutory)]), 1200000, 200000, null, null, null)->gross()['monthly']);
+
+    // As a browser sends them.
+    $page()->assertSee('Part of the CTC, or not')
+        ->assertSchemaStateSet(['statutory.gratuity.in_ctc' => 0, 'statutory.variable.in_ctc' => 0])
+        ->set('data.try_state', null)
+        ->set('data.try_ctc', '12,00,000')
+        ->set('data.try_variable', '2,00,000')
+        ->assertSee($gross([]))
+        ->set('data.statutory.gratuity.in_ctc', '1')
+        ->set('data.statutory.variable.in_ctc', '1')
+        ->assertSee($gross(['gratuity' => ['in_ctc' => true], 'variable' => ['in_ctc' => true]]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($structure->refresh()->statutory)
+        ->gratuity->in_ctc->toBeTrue()
+        ->variable->in_ctc->toBeTrue();
+
+    $page()->assertSchemaStateSet(['statutory.gratuity.in_ctc' => 1, 'statutory.variable.in_ctc' => 1])
+        ->set('data.statutory.gratuity.in_ctc', '0')
+        ->set('data.statutory.variable.in_ctc', '0')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($structure->refresh()->statutory)
+        ->gratuity->in_ctc->toBeFalse()
+        ->variable->in_ctc->toBeFalse();
+});
+
+test('gratuity is asked for only where it is given, variable pay always', function (): void {
+    Livewire::test(CreateSalaryStructure::class)
+        ->assertFormFieldVisible('statutory.gratuity.in_ctc')
+        ->set('data.statutory.gratuity.on', false)
+        ->assertFormFieldHidden('statutory.gratuity.in_ctc')
+        ->assertFormFieldVisible('statutory.variable.in_ctc');
+
+    $this->tenant->update(['country' => 'AE', 'currency' => 'AED']);
+
+    Livewire::test(CreateSalaryStructure::class)
+        ->assertFormFieldHidden('statutory.gratuity.in_ctc')
+        ->assertFormFieldVisible('statutory.variable.in_ctc')
+        ->assertDontSee('professional tax and the labour welfare fund are always part');
+});
+
+test('a structure whose parts cannot add up to the CTC is not saved', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    $before = $structure->components;
+    $page = Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()]);
+    $rest = array_key_last($page->get('data.components'));
+
+    $page->set("data.components.{$rest}.calculation", 'fixed')
+        ->set("data.components.{$rest}.value", 5000)
+        ->assertSee(SalaryStructureDefinition::ONE_TAKES_THE_REST)
+        ->call('save')
+        ->assertHasFormErrors(['components']);
+
+    expect($structure->refresh()->components)->toEqual($before);
+});
+
+test('a formula is checked in its own field and names the components as they will be called', function (): void {
+    $earning = ['type' => 'earning', 'category' => 'other'];
+    $page = Livewire::test(CreateSalaryStructure::class)
+        ->fillForm(['name' => 'By formula'])
+        ->set('data.start_from', 'empty')
+        ->set('data.components', [
+            'a' => [...$earning, 'key' => 'new-a', 'name' => 'Basic', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],
+            'b' => [...$earning, 'key' => 'new-b', 'name' => 'House rent allowance (HRA)', 'category' => 'hra', 'calculation' => 'formula', 'formula' => 'basic * 40%'],
+            'c' => [...$earning, 'key' => 'new-c', 'name' => 'Special allowance', 'calculation' => 'balance'],
+        ])
+        ->assertSee('It can use basic, special_allowance, ctc_annual')
+        ->call('create')
+        ->assertHasFormErrors(['components.b.formula']);
+
+    $page->set('data.components.b.formula', 'if(ctc_monthly > 40000, basic * 50 / 100, basic * 40 / 100)')
+        ->set('data.try_ctc', 600000)
+        ->assertSee('₹12,500')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(SalaryStructure::query()->sole()->components[1])->toMatchArray(['key' => 'house_rent_allowance', 'calculation' => 'formula', 'formula' => 'if(ctc_monthly > 40000, basic * 50 / 100, basic * 40 / 100)']);
+});
+
+test('the guide to formulas lists the components, what is known about the position and the functions', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    $page = Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()]);
+    $first = array_key_first($page->get('data.components'));
+
+    $page->set("data.components.{$first}.calculation", 'formula')
+        ->mountFormComponentAction("components.{$first}.formula", 'formulaGuide')
+        ->assertMountedActionModalSee(['house_rent_allowance', 'ctc_monthly', 'work_city', 'slab(x, up_to1, v1, up_to2, v2, …, above)']);
+});
+
+test('an administrator can have the CTC added up from amounts, and go back to splitting it', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    $page = fn () => Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()]);
+    $ways = fn (): array => array_column($structure->refresh()->components, 'calculation', 'key');
+
+    $page()->assertSchemaStateSet(['ctc_mode' => 'ctc'])
+        ->set('data.ctc_mode', 'components')
+        ->assertFormFieldHidden('try_ctc')
+        ->assertFormFieldVisible('try_amounts.basic')
+        // HRA is half of Basic: 15,000.
+        ->set('data.try_amounts.basic', '30,000')
+        ->set('data.try_amounts.conveyance_allowance', '1,600')
+        ->set('data.try_amounts.special_allowance', '3,400')
+        ->assertSee('₹50,000')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($structure->refresh()->addsUp())->toBeTrue()
+        ->and($ways())->toBe(['basic' => 'per_offer', 'house_rent_allowance' => 'percent_of_basic', 'conveyance_allowance' => 'per_offer', 'special_allowance' => 'per_offer']);
+
+    $page()->assertSchemaStateSet(['ctc_mode' => 'components'])
+        ->set('data.ctc_mode', 'ctc')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($structure->refresh()->addsUp())->toBeFalse()
+        ->and($ways()['special_allowance'])->toBe('balance');
+});
+
+test('the starting point with amounts typed for each person adds the CTC up', function (): void {
+    Livewire::test(CreateSalaryStructure::class)
+        ->fillForm(['name' => 'By amounts'])
+        ->set('data.start_from', 'amounts')
+        ->assertSet('data.ctc_mode', 'components')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(SalaryStructure::query()->sole()->addsUp())->toBeTrue();
+});
+
+test('only one structure is the default', function (): void {
+    $first = SalaryStructure::factory()->default()->create();
+    $second = SalaryStructure::factory()->default()->create();
+
+    expect($first->refresh()->is_default)->toBeFalse()
+        ->and($second->refresh()->is_default)->toBeTrue();
+});
+
+test('a structure chosen for an offer is switched off, not deleted', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    Offer::factory()->create(['salary_structure_id' => $structure->id]);
+
+    expect(fn () => $structure->delete())->toThrow(DomainException::class, 'Switch it off');
+});
+
+test('the list says which positions a structure is for', function (): void {
+    $sales = Department::factory()->create(['name' => 'Field Sales']);
+    SalaryStructure::factory()->create(['applies_to' => ['department_ids' => [$sales->id]]]);
+
+    Livewire::test(ListSalaryStructures::class)->assertSee('Field Sales');
+});

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Offers\RelationManagers;
 
 use App\Enums\OfferRevisionStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
+use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\Offer;
 use App\Models\OfferRevision;
 use App\Services\OfferService;
@@ -12,8 +13,10 @@ use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 
 /**
  * Phase 8.3: every set of terms released or proposed for the offer. Revisions are requested from
@@ -52,6 +55,16 @@ class RevisionsRelationManager extends RelationManager
                 TextColumn::make('decided_at')->label('Decided')->dateTime()->placeholder('—'),
             ])
             ->recordActions([
+                Action::make('salaryBreakup')
+                    ->label('Salary breakup')
+                    ->icon('heroicon-o-table-cells')
+                    ->color('gray')
+                    ->visible(fn (OfferRevision $record): bool => $record->salary_breakup !== null && $seesPay())
+                    ->modalHeading(fn (OfferRevision $record): string => "Salary breakup, revision #{$record->revision}")
+                    ->modalWidth(Width::TwoExtraLarge)
+                    ->modalContent(fn (OfferRevision $record): View => SalaryBreakupPanel::render($record->breakup()))
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close'),
                 Action::make('releaseRevision')
                     ->label('Release')
                     ->icon('heroicon-o-paper-airplane')

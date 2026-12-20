@@ -25,6 +25,15 @@ class OfferExporter extends Exporter
             ExportColumn::make('offered_ctc')
                 ->label('Offered CTC (per year)')
                 ->formatStateUsing(fn ($state, $exporter) => $exporter instanceof self && $exporter->requesterSeesCompensation() ? $state : 'Restricted'),
+            ExportColumn::make('gross_per_month')
+                ->label('Gross pay (per month)')
+                ->state(fn (Offer $record, OfferExporter $exporter): float|string|null => $exporter->requesterSeesCompensation() ? $record->breakup()?->gross()['monthly'] : 'Restricted'),
+            ExportColumn::make('take_home_per_month')
+                ->label('Take-home before income tax (per month)')
+                ->state(fn (Offer $record, OfferExporter $exporter): float|string|null => $exporter->requesterSeesCompensation() ? $record->breakup()?->takeHome()['monthly'] : 'Restricted'),
+            ExportColumn::make('income_tax_per_month')
+                ->label('Income tax, estimate (per month)')
+                ->state(fn (Offer $record, OfferExporter $exporter): float|string|null => $exporter->requesterSeesCompensation() ? $record->breakup()?->incomeTax()['monthly'] ?? null : 'Restricted'),
             ExportColumn::make('offer_date'),
             ExportColumn::make('offer_expiry'),
             ExportColumn::make('status')->formatStateUsing(fn ($state) => $state?->label()),

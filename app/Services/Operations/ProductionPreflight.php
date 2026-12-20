@@ -3,6 +3,7 @@
 namespace App\Services\Operations;
 
 use App\Services\Tenancy\TenantPermissionRegistrar;
+use App\Services\WordToPdfConverter;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Str;
 use Spatie\Permission\PermissionRegistrar;
@@ -218,6 +219,10 @@ class ProductionPreflight
         // Programme PB-013 (D-12): the platform panel's MFA follows this switch too.
         if (! (bool) config('identity.mfa.enforce', true)) {
             $add('mfa_enforce', 'production', 'IDENTITY_MFA_ENFORCE is off: platform operators and privileged staff could sign in without two-factor authentication.');
+        }
+
+        if (! app(WordToPdfConverter::class)->keepsWordLayout()) {
+            $add('word_to_pdf', 'advice', 'LibreOffice Writer is not installed (package libreoffice-writer, LIBREOFFICE_BINARY): offer letters made from a Word file go out as a simpler PDF, without the layout of the file.');
         }
 
         if (blank(config('queue.health_token'))) {
