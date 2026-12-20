@@ -7,6 +7,7 @@ use App\Enums\CandidateStage;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
 use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Enums\StageHistoryEvent;
 use App\Enums\StageRequirement;
 use App\Events\CandidateStageChanged;
@@ -21,6 +22,7 @@ use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\ApplicationClosureCascade;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Openings\RequisitionOpenings;
 use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -65,6 +67,9 @@ use Illuminate\Support\Facades\DB;
  * Nobody moves ahead, and nobody becomes Selected by any path, on an interview rating below the pass mark
  * (InterviewRatingService). An override does not lift this by itself: someone with pipeline.override first allows the
  * candidate to go ahead, with a written reason (owner, 2026-12-20), see allowLowRating().
+ *
+ * Nobody becomes Selected, by any path, when every opening of the requisition is already taken by another candidate
+ * (owner, 2026-12-20): see RequisitionOpenings. An override does not pass it.
  */
 class StageTransitionService
 {
@@ -73,6 +78,7 @@ class StageTransitionService
         private readonly StageConfigurationService $stageConfiguration,
         private readonly InformationFormGate $informationForms,
         private readonly InterviewRatingService $interviewRatings,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
@@ -96,10 +102,12 @@ class StageTransitionService
                 $this->guardInterviewRating($application, $stage);
             }
 
+            $this->guardOpening($application, $stage);
+
             $pipelineStage = $this->pipelineStageFor($application, $stage);
 
             return $this->writeMove($application, $stage, $pipelineStage, $actor, $remarks, false);
-        });
+        }, $stage);
     }
 
     /**
@@ -147,7 +155,7 @@ class StageTransitionService
             }
 
             return $this->moveToStage($application, $target, $actor, $remarks);
-        });
+        }, $stage);
     }
 
     /**
@@ -191,11 +199,12 @@ class StageTransitionService
             }
 
             $this->guardInterviewRating($application, $target->milestone);
+            $this->guardOpening($application, $target->milestone);
 
             $round = $target->isInterviewRound() ? $this->roundToHoldAt($application, $target->milestone) : null;
 
             return $this->awaitRound($this->writeMove($application, $target->milestone, $target, $actor, $remarks, $override), $round);
-        });
+        }, $target->milestone);
     }
 
     /**
@@ -540,6 +549,19 @@ class StageTransitionService
     }
 
     /**
+     * Why nobody else can be selected for this requisition now, or null. Where several stages can be chosen the move is
+     * held up only when each of them is past the interviews.
+     */
+    public function openingBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application);
+
+        return ! $application->current_stage->takesOpening() && $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $stage->takesOpening())
+            ? $this->openings->blocker($application, OpeningStep::Selected)
+            : null;
+    }
+
+    /**
      * Every later stage an override may reach (forward-only on the canonical milestone order, and never past an offer
      * that is not accepted).
      *
@@ -607,6 +629,10 @@ class StageTransitionService
                 throw new DomainException('Application is already active.');
             }
 
+            if ($application->current_stage->takesOpening()) {
+                $this->openings->ensurePlace($application, OpeningStep::Selected);
+            }
+
             $attributes = match ($previousStatus) {
                 ApplicationStatus::Rejected => ['rejection_reason_id' => null],
                 ApplicationStatus::Dropout => ['dropout_reason_id' => null],
@@ -614,7 +640,7 @@ class StageTransitionService
             };
 
             return $this->writeStatus($application, ApplicationStatus::Active, $attributes, $actor, filled($remarks) ? $remarks : "Reactivated from {$previousStatus->label()}");
-        });
+        }, $application->current_stage);
     }
 
     private function setTerminalStatus(
@@ -662,11 +688,18 @@ class StageTransitionService
      * action) can no longer both pass, move a card backwards, or reject an application twice.
      * Re-entrant: domain services already holding the lock call in from inside their transaction.
      *
+     * A change that takes up an opening locks the requisition before the application (RequisitionOpenings).
+     *
      * @param  Closure(): CandidateApplication  $change
+     * @param  CandidateStage|null  $target  the stage the application is going to hold
      */
-    private function locked(CandidateApplication $application, Closure $change): CandidateApplication
+    private function locked(CandidateApplication $application, Closure $change, ?CandidateStage $target = null): CandidateApplication
     {
-        return DB::transaction(function () use ($application, $change): CandidateApplication {
+        return DB::transaction(function () use ($application, $change, $target): CandidateApplication {
+            if ($target?->takesOpening() && (! $application->current_stage->takesOpening() || $application->status !== ApplicationStatus::Active)) {
+                $this->openings->lock($application->requisition_id);
+            }
+
             RowLock::fresh($application);
 
             return $change();
@@ -679,6 +712,13 @@ class StageTransitionService
 
         if ($blocker !== null) {
             throw new DomainException($blocker);
+        }
+    }
+
+    private function guardOpening(CandidateApplication $application, CandidateStage $stage): void
+    {
+        if ($stage->takesOpening() && ! $application->current_stage->takesOpening()) {
+            $this->openings->ensurePlace($application, OpeningStep::Selected);
         }
     }
 
@@ -754,6 +794,10 @@ class StageTransitionService
 
         $application->unsetRelation('pipelineStage');
 
+        if ($stage->takesOpening() && ! $previousStage->takesOpening()) {
+            $this->openings->announceTaken($application, $actor);
+        }
+
         CandidateStageChanged::dispatch(
             $application, $previousStage, $stage, $application->status, $application->status,
             $previousPipelineStageId, $newPipelineStageId, $actor, $remarks, $override,
@@ -768,6 +812,7 @@ class StageTransitionService
     private function writeStatus(CandidateApplication $application, ApplicationStatus $status, array $attributes, ?Employee $actor, string $remarks): CandidateApplication
     {
         $previousStatus = $application->status;
+        $heldOpening = $application->current_stage->takesOpening() && $this->openings->holds($application);
 
         DB::transaction(fn () => LifecycleGuard::allow(function () use ($application, $status, $attributes, $actor, $remarks): void {
             $application->forceFill([
@@ -786,6 +831,12 @@ class StageTransitionService
                 'remarks' => $remarks,
             ]);
         }));
+
+        if ($application->current_stage->takesOpening() && $heldOpening !== $this->openings->holds($application)) {
+            $heldOpening
+                ? $this->openings->announceFreed($application->requisition_id, $application, $actor)
+                : $this->openings->announceTaken($application, $actor);
+        }
 
         CandidateStageChanged::dispatch(
             $application, $application->current_stage, $application->current_stage, $previousStatus, $status,

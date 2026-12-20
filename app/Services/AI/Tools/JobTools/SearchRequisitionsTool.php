@@ -54,6 +54,8 @@ class SearchRequisitionsTool implements AiTool
 
         $requisitions = RecruitmentRequisition::query()
             ->with(['department', 'designation', 'location'])
+            ->withFilledOpeningsCount()
+            ->withTakenOpeningsCount()
             ->when(filled($arguments['location'] ?? null), fn (Builder $q) => $q->whereHas(
                 'location',
                 fn (Builder $l) => $l->where('name', 'like', '%'.$arguments['location'].'%'),
@@ -81,6 +83,7 @@ class SearchRequisitionsTool implements AiTool
             'location' => $r->location?->name,
             'openings' => $r->openings,
             'remaining_openings' => $r->remainingOpenings(),
+            'free_openings' => $r->freeOpenings(),
             'status' => $r->status->label(),
             'ageing_days' => $r->ageingInDays(),
         ]);

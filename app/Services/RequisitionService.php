@@ -7,8 +7,12 @@ use App\Enums\RequisitionStatus;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\Entitlements\EntitlementService;
+use App\Services\Lifecycle\RowLock;
+use App\Services\Openings\OpeningsSummary;
+use App\Services\Openings\RequisitionOpenings;
 use Closure;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 
 /**
  * SaaS-3: the way a requisition comes into being (or back from the bin) — the two operations that
@@ -18,10 +22,16 @@ use DomainException;
  *
  * Status changes stay with RequisitionApprovalService: closed and cancelled are terminal, so a
  * status change never adds an active requisition.
+ *
+ * It is also the way a requisition's details are changed, because its openings limit how many people can be selected
+ * (RequisitionOpenings): they never go below the places already taken, and raising them tells the recruiters.
  */
 class RequisitionService
 {
-    public function __construct(private readonly EntitlementService $entitlements) {}
+    public function __construct(
+        private readonly EntitlementService $entitlements,
+        private readonly RequisitionOpenings $openings,
+    ) {}
 
     /**
      * @template T of RecruitmentRequisition
@@ -36,6 +46,41 @@ class RequisitionService
         }
 
         return $this->entitlements->consume(Entitlement::RequisitionsActiveMax, $create);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     *
+     * @throws DomainException when the openings would no longer cover the candidates who already hold one
+     */
+    public function update(RecruitmentRequisition $requisition, User $actor, array $attributes): RecruitmentRequisition
+    {
+        if (! $actor->can('update', $requisition)) {
+            throw new DomainException('You cannot change this requisition.');
+        }
+
+        return DB::transaction(function () use ($requisition, $actor, $attributes): RecruitmentRequisition {
+            RowLock::fresh($requisition);
+            $before = $this->openings->summary($requisition);
+            $openings = (int) ($attributes['openings'] ?? $requisition->openings);
+
+            if ($openings < $requisition->openings && $openings < $before->taken()) {
+                throw new DomainException(self::tooFewOpenings($before));
+            }
+
+            $requisition->update($attributes);
+
+            if ($openings > $before->openings && $before->free() === 0) {
+                $this->openings->announceRaised($requisition, $actor->employee);
+            }
+
+            return $requisition;
+        });
+    }
+
+    public static function tooFewOpenings(OpeningsSummary $summary): string
+    {
+        return "{$summary->taken()} ".str('opening')->plural($summary->taken()).' '.($summary->taken() === 1 ? 'is' : 'are')." already taken ({$summary->text()}), so the number cannot go below {$summary->taken()}.";
     }
 
     public function restore(RecruitmentRequisition $requisition, User $actor): RecruitmentRequisition

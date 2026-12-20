@@ -6,6 +6,7 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Events\OfferAccepted;
 use App\Events\OfferReleased;
 use App\Events\OfferRevisionReleased;
@@ -26,6 +27,7 @@ use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Openings\RequisitionOpenings;
 use App\Services\Salary\OfferSalary;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,7 +42,8 @@ use Throwable;
  * (offerBlocker), released terms change only through audited revisions, and the model refuses any
  * other write to status, application or released terms. The pay figures always add up to one yearly
  * CTC (OfferCompensation), the figure HumIQ receives, and the salary breakup is always worked out here from that CTC
- * (Salary\OfferSalary), never taken from a form.
+ * (Salary\OfferSalary), never taken from a form. There are never more offers than the requisition has openings: raising,
+ * releasing and accepting one each ask RequisitionOpenings, which a transaction locks before the application.
  */
 class OfferService
 {
@@ -72,12 +75,14 @@ class OfferService
         private readonly HumiqOutbox $humiq,
         private readonly HumiqCatalogues $humiqLists,
         private readonly OfferSalary $salary,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
      * Phase 8.3 — the one offer-eligibility rule (Filament, service, Copilot, automation): the
-     * application is active, has been Selected (or is further along the offer stages), and has no
-     * other offer still open. Returns the reason an offer cannot be raised, or null.
+     * application is active, has been Selected (or is further along the offer stages), has no
+     * other offer still open, and the requisition has an opening left for it. Returns the reason an
+     * offer cannot be raised, or null.
      */
     public function offerBlocker(CandidateApplication $application): ?string
     {
@@ -86,7 +91,7 @@ class OfferService
             $application->current_stage->order() < CandidateStage::Selected->order() => "An offer can only be raised once the candidate is Selected (currently {$application->current_stage->label()}).",
             $application->current_stage->order() >= CandidateStage::OfferAccepted->order() => 'This application already has an accepted offer.',
             $application->offers()->whereIn('status', array_map(fn (OfferStatus $status) => $status->value, self::OPEN_STATUSES))->exists() => 'This application already has an open offer — withdraw it or revise it instead.',
-            default => null,
+            default => $this->openings->blocker($application, OpeningStep::Offered),
         };
     }
 
@@ -96,7 +101,7 @@ class OfferService
     }
 
     /**
-     * Applications an offer may be raised on, as a query (for pickers).
+     * Applications an offer may be raised on, as a query (for pickers). Whether an opening is left is said on saving.
      *
      * @param  Builder<CandidateApplication>  $query
      * @return Builder<CandidateApplication>
@@ -122,17 +127,14 @@ class OfferService
      */
     public function create(array $attributes, ?Employee $actor = null): Offer
     {
-        $application = CandidateApplication::query()->find($attributes['candidate_application_id'] ?? null);
-
-        if ($application === null) {
-            throw new DomainException('Choose the application this offer is for.');
-        }
+        $application = $this->applicationFor($attributes);
 
         if (($blocker = $this->offerBlocker($application)) !== null) {
             throw new DomainException($blocker);
         }
 
         return DB::transaction(function () use ($application, $attributes, $actor): Offer {
+            $this->openings->lock($application->requisition_id);
             // Phase 8.9 (P89-DQ-006): two offers raised at once wait on the application's lock; the
             // second then sees the first and is refused by the same eligibility rule.
             RowLock::fresh($application);
@@ -140,6 +142,8 @@ class OfferService
             if (($blocker = $this->offerBlocker($application)) !== null) {
                 throw new DomainException($blocker);
             }
+
+            $this->openings->ensurePlace($application, OpeningStep::Offered);
 
             $this->checkHumiqChoices(new Offer, $attributes);
             $this->checkChoices(new Offer, $attributes);
@@ -170,7 +174,22 @@ class OfferService
      */
     public function raise(array $attributes, ?Employee $actor = null): Offer
     {
-        return DB::transaction(fn (): Offer => $this->moveTo($this->create($attributes, $actor), OfferStatus::Initiated, $actor));
+        $requisitionId = $this->applicationFor($attributes)->requisition_id;
+
+        return DB::transaction(function () use ($requisitionId, $attributes, $actor): Offer {
+            $this->openings->lock($requisitionId);
+
+            return $this->moveTo($this->create($attributes, $actor), OfferStatus::Initiated, $actor);
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function applicationFor(array $attributes): CandidateApplication
+    {
+        return CandidateApplication::query()->find($attributes['candidate_application_id'] ?? null)
+            ?? throw new DomainException('Choose the application this offer is for.');
     }
 
     public function moveTo(
@@ -188,7 +207,15 @@ class OfferService
             throw new DomainException('A rejection reason is required to reject an offer.');
         }
 
-        return DB::transaction(fn (): Offer => LifecycleGuard::allow(function () use ($offer, $to, $actor, $remarks, $rejectionReason): Offer {
+        $openingStep = match ($to) {
+            OfferStatus::Released => OpeningStep::Released,
+            OfferStatus::Accepted => OpeningStep::Accepted,
+            default => null,
+        };
+        $requisitionId = $openingStep !== null ? $offer->candidateApplication->requisition_id : null;
+
+        return DB::transaction(fn (): Offer => LifecycleGuard::allow(function () use ($offer, $to, $actor, $remarks, $rejectionReason, $openingStep, $requisitionId): Offer {
+            $this->openings->lock($requisitionId);
             // Phase 8.7 (D8.7-005): decide on the offer's current status under its row lock, so two
             // concurrent moves (a double click, the candidate portal and a recruiter) cannot both
             // pass the transition check. Phase 8.9: the application is locked first (one lock order
@@ -200,6 +227,10 @@ class OfferService
 
             if (! in_array($to->value, self::ALLOWED_TRANSITIONS[$from->value], true)) {
                 throw new DomainException("Cannot move an offer from {$from->label()} to {$to->label()}.");
+            }
+
+            if ($openingStep !== null) {
+                $this->openings->ensurePlace($offer->candidateApplication, $openingStep);
             }
 
             if ($to === OfferStatus::Released && ($blocker = OfferCompensation::blocker($offer)) !== null) {

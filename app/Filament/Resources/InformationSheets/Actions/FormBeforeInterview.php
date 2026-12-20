@@ -5,9 +5,11 @@ namespace App\Filament\Resources\InformationSheets\Actions;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Support\CandidateActions;
+use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
 use App\Models\CandidateInformationSheet;
 use App\Services\InformationSheets\InformationFormGate;
+use App\Services\Openings\RequisitionOpenings;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -18,7 +20,8 @@ use Livewire\Component as LivewireComponent;
 /**
  * Scheduling a candidate's first interview starts with their information form (InformationFormGate). An action built
  * here asks for what it schedules once the form is in; until then the same button sends the form, so nobody has to look
- * for it elsewhere. Where the application is picked inside the form, notice() leads to that button.
+ * for it elsewhere. Where the application is picked inside the form, notice() leads to that button. Once every opening of
+ * the requisition is filled there is nothing left to schedule, and the window says so instead (RequisitionOpenings).
  */
 class FormBeforeInterview
 {
@@ -30,20 +33,24 @@ class FormBeforeInterview
     public static function then(Action $action, Closure $heading, string $submitLabel, Closure $fields, Closure $run): Action
     {
         return $action
-            ->modalHeading(fn (CandidateApplication $record): string => self::isMissing($record)
-                ? 'Information form needed from '.($record->candidate?->full_name ?? 'this candidate')
-                : $heading($record))
+            ->modalHeading(fn (CandidateApplication $record): string => match (true) {
+                self::filledBlocker($record) !== null => 'This position is filled',
+                self::isMissing($record) => 'Information form needed from '.($record->candidate?->full_name ?? 'this candidate'),
+                default => $heading($record),
+            })
             ->modalSubmitActionLabel(fn (CandidateApplication $record): string => match (true) {
                 ! self::isMissing($record) => $submitLabel,
                 InformationSheetActions::waitingFor($record) !== null => 'Send form again',
                 default => 'Send form',
             })
-            ->modalSubmitAction(fn (Action $action, CandidateApplication $record): Action|false => self::isMissing($record) && ! InformationSheetActions::canSendFor($record) ? false : $action)
+            ->modalSubmitAction(fn (Action $action, CandidateApplication $record): Action|false => self::filledBlocker($record) !== null || (self::isMissing($record) && ! InformationSheetActions::canSendFor($record)) ? false : $action)
             // Null leaves the fields their own defaults.
             ->fillForm(fn (CandidateApplication $record): ?array => self::isMissing($record) ? ['channels' => InformationSheetActions::defaultChannels($record->candidate)] : null)
-            ->schema(fn (CandidateApplication $record): array => self::isMissing($record)
-                ? [self::callout($record), ...(InformationSheetActions::canSendFor($record) ? [InformationSheetActions::channels()] : [])]
-                : $fields($record))
+            ->schema(fn (CandidateApplication $record): array => match (true) {
+                self::filledBlocker($record) !== null => [OpeningPlaces::notice($record, self::filledBlocker($record))],
+                self::isMissing($record) => [self::callout($record), ...(InformationSheetActions::canSendFor($record) ? [InformationSheetActions::channels()] : [])],
+                default => $fields($record),
+            })
             ->action(function (CandidateApplication $record, array $data, LivewireComponent $livewire) use ($run): void {
                 if (self::isMissing($record)) {
                     InformationSheetActions::sendFor($record, $data, $livewire);
@@ -103,6 +110,11 @@ class FormBeforeInterview
             ->size('sm')
             ->url(fn (): string => CandidateActions::url('scheduleInterview', ApplicationActions::scheduleInterview(), $application))
             ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage') && InformationSheetActions::canSendFor($application));
+    }
+
+    private static function filledBlocker(CandidateApplication $application): ?string
+    {
+        return app(RequisitionOpenings::class)->filledBlocker($application);
     }
 
     private static function isMissing(CandidateApplication $application): bool

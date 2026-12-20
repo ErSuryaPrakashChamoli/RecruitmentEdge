@@ -24,6 +24,7 @@ use App\Services\InformationSheets\InformationFormGate;
 use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Openings\RequisitionOpenings;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -43,6 +44,7 @@ class InterviewService
         private readonly NotificationDispatchService $notifications,
         private readonly InformationFormGate $informationForms,
         private readonly InterviewRatingService $ratings,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
@@ -51,7 +53,8 @@ class InterviewService
      * e.g. scheduling round 2 after Interview 1 — keeps its stage), then notifies the interviewer
      * and the application's recruiter. The first interview is refused until the candidate's
      * information form is received. The round type is given as scorecard_id, or by its
-     * name in round_name. A further round is refused while the rounds before it are rated below the pass mark.
+     * name in round_name. A further round is refused while the rounds before it are rated below the pass mark, and every
+     * interview once all openings of the requisition are filled.
      *
      * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, scorecard_id?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
      */
@@ -59,6 +62,10 @@ class InterviewService
     {
         if ($application->status !== ApplicationStatus::Active) {
             throw new DomainException("Cannot schedule an interview for an application that is not active (current status: {$application->status->label()}).");
+        }
+
+        if (($blocker = $this->openings->filledBlocker($application)) !== null) {
+            throw new DomainException($blocker);
         }
 
         $this->informationForms->ensureNotMissing($application);
@@ -311,7 +318,8 @@ class InterviewService
     /**
      * Marks an application Selected outright — a distinct, explicit decision from any single
      * round's result, since an org may run further rounds even after a positive round outcome.
-     * Refused while another round of the candidate is still to be held or has no feedback.
+     * Refused while another round of the candidate is still to be held or has no feedback, and when every opening of the
+     * requisition is taken.
      */
     public function selectCandidate(Interview $interview, ?Employee $actor = null): void
     {
@@ -319,8 +327,11 @@ class InterviewService
             throw new DomainException('A candidate can only be selected from a completed interview that was not rejected.');
         }
 
-        DB::transaction(function () use ($interview, $actor): void {
-            $application = RowLock::fresh($interview->candidateApplication);
+        $application = $interview->candidateApplication;
+
+        DB::transaction(function () use ($interview, $application, $actor): void {
+            $this->openings->lock($application->requisition_id);
+            RowLock::fresh($application);
 
             $this->stageTransitions->ensureInterviewFeedback($application);
             $this->stageTransitions->transitionTo($application, CandidateStage::Selected, $actor, 'Selected after interview round '.$interview->round_number);

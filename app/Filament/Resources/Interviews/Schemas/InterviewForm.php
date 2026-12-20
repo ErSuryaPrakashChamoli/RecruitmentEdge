@@ -9,6 +9,7 @@ use App\Enums\MeetingProvider;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Support\InterviewRatings;
+use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
 use App\Models\Interviewer;
@@ -17,6 +18,7 @@ use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\InformationSheets\InformationFormGate;
 use App\Services\InterviewService;
+use App\Services\Openings\RequisitionOpenings;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -156,8 +158,8 @@ class InterviewForm
     }
 
     /**
-     * Says at once when the picked candidate's first interview still waits for their information form, before the rest
-     * is filled in for nothing.
+     * Says at once when the picked candidate's first interview still waits for their information form, or every opening
+     * of the requisition is already filled, before the rest is filled in for nothing.
      */
     public static function informationFormNotice(): Group
     {
@@ -166,9 +168,15 @@ class InterviewForm
                 ? null
                 : ApplicationPicker::selectableApplications()->find($get('candidate_application_id'));
 
-            return $application !== null && app(InformationFormGate::class)->isMissing($application)
-                ? [FormBeforeInterview::notice($application)]
-                : [];
+            if ($application === null) {
+                return [];
+            }
+
+            if (($filled = app(RequisitionOpenings::class)->filledBlocker($application)) !== null) {
+                return [OpeningPlaces::notice($application, $filled)];
+            }
+
+            return app(InformationFormGate::class)->isMissing($application) ? [FormBeforeInterview::notice($application)] : [];
         })->columnSpanFull();
     }
 

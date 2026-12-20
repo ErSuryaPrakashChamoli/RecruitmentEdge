@@ -9,11 +9,13 @@ use App\Enums\InterviewMode;
 use App\Enums\InterviewResult;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
+use App\Enums\OpeningStep;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\InterviewExporter;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Support\InterviewRatings;
+use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
@@ -23,6 +25,7 @@ use App\Services\InterviewFeedbackService;
 use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\InterviewRatings\InterviewRatingSummary;
 use App\Services\InterviewService;
+use App\Services\Openings\RequisitionOpenings;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -437,9 +440,9 @@ class InterviewsTable
             ->color('success')
             ->icon('heroicon-o-trophy')
             ->requiresConfirmation()
-            ->modalDescription(fn (Interview $record): ?string => self::selectionBlocker($record->candidateApplication) === null ? 'Moves the application to the Selected stage.' : null)
-            ->schema(fn (Interview $record): array => [InterviewRatings::notice($record->candidateApplication, self::selectionBlocker($record->candidateApplication))])
-            ->modalSubmitAction(fn (Interview $record): ?bool => self::selectionBlocker($record->candidateApplication) !== null ? false : null)
+            ->modalDescription(fn (Interview $record): string => self::maySelect($record->candidateApplication) ? 'Moves the application to the Selected stage.' : 'This candidate cannot be selected right now.')
+            ->schema(fn (Interview $record): array => self::selectionNotices($record->candidateApplication))
+            ->modalSubmitAction(fn (Interview $record): ?bool => self::maySelect($record->candidateApplication) ? null : false)
             ->visible(fn (Interview $record): bool => self::canSelectCandidate($record))
             ->action(fn (Interview $record) => self::performSelectCandidate($record));
     }
@@ -450,6 +453,37 @@ class InterviewsTable
     public static function selectionBlocker(CandidateApplication $application): ?string
     {
         return app(InterviewRatingService::class)->stageBlocker($application, CandidateStage::Selected);
+    }
+
+    /**
+     * Why the candidate cannot be selected because every opening of the requisition is taken, or null.
+     */
+    public static function openingBlocker(CandidateApplication $application): ?string
+    {
+        return app(RequisitionOpenings::class)->blocker($application, OpeningStep::Selected);
+    }
+
+    /**
+     * Whether nothing but the recruiter's decision stands between the candidate and Selected.
+     */
+    public static function maySelect(CandidateApplication $application): bool
+    {
+        return self::selectionBlocker($application) === null && self::openingBlocker($application) === null;
+    }
+
+    /**
+     * What stands in the way, one reason at a time.
+     *
+     * @return array<int, Component>
+     */
+    public static function selectionNotices(CandidateApplication $application): array
+    {
+        $ratingBlocker = self::selectionBlocker($application);
+
+        return [
+            InterviewRatings::notice($application, $ratingBlocker),
+            OpeningPlaces::notice($application, $ratingBlocker === null ? self::openingBlocker($application) : null),
+        ];
     }
 
     public static function canSelectCandidate(Interview $record): bool

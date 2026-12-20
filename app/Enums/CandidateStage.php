@@ -91,6 +91,14 @@ enum CandidateStage: string
     }
 
     /**
+     * From here on the candidate takes up one of the requisition's openings (RequisitionOpenings).
+     */
+    public function takesOpening(): bool
+    {
+        return $this->order() >= self::Selected->order();
+    }
+
+    /**
      * The single source of truth for this stage's badge color (Section 32). Rejection/dropout is
      * a separate ApplicationStatus, not a stage, so there is deliberately no "danger" stage here —
      * every stage represents forward progress, just at different levels of confidence.

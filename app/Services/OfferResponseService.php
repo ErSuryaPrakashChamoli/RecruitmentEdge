@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ApplicationStatus;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Enums\RejectionCategory;
 use App\Mail\CandidateOfferLink;
 use App\Models\AuditLog;
@@ -16,6 +17,7 @@ use App\Models\OfferLetter;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Openings\RequisitionOpenings;
 use Carbon\CarbonImmutable;
 use Closure;
 use DomainException;
@@ -43,6 +45,7 @@ class OfferResponseService
     public function __construct(
         private readonly OfferService $offers,
         private readonly OfferLetterIssuanceService $letters,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
@@ -98,6 +101,7 @@ class OfferResponseService
             $offer->status === OfferStatus::Rejected => 'This offer was declined.',
             $offer->status !== OfferStatus::Released || $this->hasLapsed($offer) => 'This offer is no longer open. Please contact your recruiter.',
             $offer->candidateApplication->status !== ApplicationStatus::Active => 'This offer cannot be answered right now. Please contact your recruiter.',
+            $this->openings->blocker($offer->candidateApplication, OpeningStep::Accepted) !== null => 'This position has been filled in the meantime. Please contact your recruiter.',
             default => null,
         };
     }
@@ -156,8 +160,11 @@ class OfferResponseService
      */
     private function answer(Offer $offer, int $release, string $action, Closure $move): void
     {
-        DB::transaction(function () use ($offer, $release, $action, $move): void {
-            RowLock::fresh($offer->candidateApplication);
+        $application = $offer->candidateApplication;
+
+        DB::transaction(function () use ($offer, $application, $release, $action, $move): void {
+            $this->openings->lock($application->requisition_id);
+            RowLock::fresh($application);
             RowLock::fresh($offer);
 
             if (($blocker = $this->blocker($offer)) !== null) {

@@ -7,6 +7,7 @@ use App\Enums\CandidateStage;
 use App\Enums\DocumentStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Events\CandidateJoined;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Models\AuditLog;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Openings\RequisitionOpenings;
 use Closure;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -46,6 +48,7 @@ class CandidateJoiningService
         private readonly RecruiterIncentiveCalculator $incentiveCalculator,
         private readonly NotificationDispatchService $notifications,
         private readonly HierarchyService $hierarchy,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
@@ -137,26 +140,39 @@ class CandidateJoiningService
      * actual_doj is a calendar date that the incentive month, the recruiter's targets and the hire
      * metrics read as a business date. now() would store the UTC date, a day early between 00:00 and
      * 05:30 in India. A date the caller gives is stored as given, never converted.
+     *
+     * Refused when as many others as the requisition has openings have joined already (RequisitionOpenings).
      */
     public function markJoined(CandidateJoining $joining, ?Carbon $actualDoj = null, ?Employee $actor = null): CandidateJoining
     {
-        return $this->lockedActive($joining, function () use ($joining, $actualDoj, $actor): CandidateJoining {
-            $this->guardAcceptedOffer($joining);
+        $requisitionId = $joining->candidateApplication->requisition_id;
 
-            LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Joined, 'actual_doj' => $actualDoj ?? MetricPeriod::businessDate(now())])->save());
+        return DB::transaction(function () use ($joining, $actualDoj, $actor, $requisitionId): CandidateJoining {
+            $this->openings->lock($requisitionId);
 
-            $this->stageTransitions->transitionTo($joining->candidateApplication, CandidateStage::Joined, $actor);
-
-            // Section 25: joining incentives are calculated the moment a join is confirmed as a
-            // fact, never merely on selection or offer acceptance.
-            $this->incentiveCalculator->calculateForJoining($joining);
-
-            // Phase 8.2: the completed-hire anchor for the Outcome Loop (ids only, after commit).
-            $application = $joining->candidateApplication;
-            CandidateJoined::dispatch($application->candidate_id, $application->id, $application->requisition_id, $joining->id, $joining->actual_doj->toDateString());
-
-            return $joining;
+            return $this->lockedActive($joining, fn (): CandidateJoining => $this->recordJoined($joining, $actualDoj, $actor));
         });
+    }
+
+    private function recordJoined(CandidateJoining $joining, ?Carbon $actualDoj, ?Employee $actor): CandidateJoining
+    {
+        $this->guardAcceptedOffer($joining);
+        $this->openings->ensurePlace($joining->candidateApplication, OpeningStep::Joined);
+
+        LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Joined, 'actual_doj' => $actualDoj ?? MetricPeriod::businessDate(now())])->save());
+
+        $this->stageTransitions->transitionTo($joining->candidateApplication, CandidateStage::Joined, $actor);
+
+        // Section 25: joining incentives are calculated the moment a join is confirmed as a
+        // fact, never merely on selection or offer acceptance.
+        $this->incentiveCalculator->calculateForJoining($joining);
+
+        // Phase 8.2: the completed-hire anchor for the Outcome Loop (ids only, after commit).
+        $application = $joining->candidateApplication;
+        CandidateJoined::dispatch($application->candidate_id, $application->id, $application->requisition_id, $joining->id, $joining->actual_doj->toDateString());
+        $this->openings->announceFilled($application, $actor);
+
+        return $joining;
     }
 
     public function markNoShow(CandidateJoining $joining, RecruitmentRejectionReason $reason, ?Employee $actor = null): CandidateJoining

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CandidateApplications\Tables;
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Enums\Priority;
 use App\Filament\Exports\CandidateApplicationExporter;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
@@ -16,6 +17,7 @@ use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Filament\Support\CandidateActions;
 use App\Filament\Support\InterviewRatings;
+use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
 use App\Models\CandidateStageHistory;
 use App\Models\Employee;
@@ -26,6 +28,7 @@ use App\Models\RecruitmentRequisition;
 use App\Models\RequisitionPipelineStage;
 use App\Services\ApplicationAssignmentService;
 use App\Services\OfferService;
+use App\Services\Openings\RequisitionOpenings;
 use App\Services\StageTransitionService;
 use Closure;
 use DomainException;
@@ -198,7 +201,8 @@ class CandidateApplicationsTable
         $needsForm = $transitions->informationFormBlocker($record) !== null;
         $blocker = $transitions->interviewFeedbackBlocker($record);
         $ratingBlocker = $transitions->nextStageRatingBlocker($record);
-        $offerBlocker = $blocker === null && $ratingBlocker === null ? $transitions->offerStageBlocker($record) : null;
+        $openingBlocker = $blocker === null && $ratingBlocker === null ? $transitions->openingBlocker($record) : null;
+        $offerBlocker = $blocker === null && $ratingBlocker === null && $openingBlocker === null ? $transitions->offerStageBlocker($record) : null;
         $offer = $offerBlocker !== null ? $record->offers()->latest('id')->first() : null;
         $choices = self::nextChoices($record);
         $journey = View::make('filament.components.stage-stepper')->viewData([
@@ -208,6 +212,7 @@ class CandidateApplicationsTable
                 $needsForm => 'the candidate\'s information form is received',
                 $blocker !== null => 'the interview feedback is submitted',
                 $ratingBlocker !== null => 'the interview rating is high enough',
+                $openingBlocker !== null => 'an opening is free',
                 $offerBlocker !== null => match ($offer?->status) {
                     OfferStatus::Released => 'the candidate accepts the offer',
                     OfferStatus::Draft, OfferStatus::Initiated => 'the offer is released to the candidate',
@@ -233,6 +238,11 @@ class CandidateApplicationsTable
         // Nor for this one: someone authorised allows it first, which the notice leads to.
         if ($ratingBlocker !== null) {
             return [$journey, InterviewRatings::notice($record, $ratingBlocker)];
+        }
+
+        // Nor for this one: somebody has to leave an opening, or a manager raises their number.
+        if ($openingBlocker !== null) {
+            return [$journey, OpeningPlaces::notice($record, $openingBlocker)];
         }
 
         // No override for this one either: the offer itself moves the candidate on.
@@ -316,7 +326,7 @@ class CandidateApplicationsTable
     }
 
     /**
-     * False when the move waits for the information form, a higher interview rating, the offer, or interview feedback
+     * False when the move waits for the information form, a higher interview rating, a free opening, the offer, or interview feedback
      * this person cannot override, so there is nothing to save.
      */
     public static function canSubmitStageMove(CandidateApplication $record): bool
@@ -325,6 +335,7 @@ class CandidateApplicationsTable
 
         return $transitions->informationFormBlocker($record) === null
             && $transitions->nextStageRatingBlocker($record) === null
+            && $transitions->openingBlocker($record) === null
             && $transitions->offerStageBlocker($record) === null
             && (self::canOverrideStageMove($record) || $transitions->interviewFeedbackBlocker($record) === null);
     }
@@ -375,7 +386,7 @@ class CandidateApplicationsTable
                 .(filled($record->candidate?->email) ? "The link to accept or decline goes to {$record->candidate->email}." : 'The candidate has no email address, so no link was sent: add it to their record, then send the link.')
                 .' This changes to Offer Accepted or Offer Declined by itself.'],
             OfferStatus::Initiated => ['Release the offer', "Offer {$offer->offer_code} is initiated. Releasing it emails the candidate a link to accept or decline it."],
-            default => [$record->current_stage->order() < CandidateStage::Selected->order() ? 'Select the candidate first' : 'Raise the offer', $blocker],
+            default => [$record->current_stage->order() < CandidateStage::Selected->order() ? 'Select the candidate first' : 'Raise the offer', app(RequisitionOpenings::class)->blocker($record, OpeningStep::Offered) ?? $blocker],
         };
 
         $settle = match ($offer?->status) {

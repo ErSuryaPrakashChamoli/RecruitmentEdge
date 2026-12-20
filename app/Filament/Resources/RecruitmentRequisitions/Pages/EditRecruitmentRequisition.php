@@ -15,6 +15,7 @@ use Filament\Actions\RestoreAction;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Model;
 
 class EditRecruitmentRequisition extends EditRecord
 {
@@ -28,6 +29,16 @@ class EditRecruitmentRequisition extends EditRecord
         $requisition = $this->getRecord();
 
         return "Status: {$requisition->status->label()} · Positions filled: {$requisition->filledOpeningsCount()} of {$requisition->openings} requested";
+    }
+
+    /**
+     * Through RequisitionService: the openings never go below the places already taken.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        return self::guarded('Requisition not saved', fn (): Model => app(RequisitionService::class)->update($record, Filament::auth()->user(), $data));
     }
 
     protected function getHeaderActions(): array

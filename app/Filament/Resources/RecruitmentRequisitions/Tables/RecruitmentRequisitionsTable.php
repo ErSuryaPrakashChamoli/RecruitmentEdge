@@ -29,7 +29,7 @@ class RecruitmentRequisitionsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->withFilledOpeningsCount()->with('recruiters'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->withFilledOpeningsCount()->withTakenOpeningsCount()->with('recruiters'))
             ->columns([
                 TextColumn::make('code')
                     ->weight('semibold')
@@ -55,6 +55,18 @@ class RecruitmentRequisitionsTable
                 TextColumn::make('openings')
                     ->label('Requested')
                     ->sortable(),
+                TextColumn::make('free_openings')
+                    ->label('Free')
+                    ->tooltip('Openings no candidate takes up yet. A candidate takes one up from the moment they are selected.')
+                    ->badge()
+                    ->state(fn (RecruitmentRequisition $record): string => $record->taken_openings_count > $record->openings
+                        ? ($record->taken_openings_count - $record->openings).' too many'
+                        : (string) $record->freeOpenings())
+                    ->color(fn (RecruitmentRequisition $record): string => match (true) {
+                        $record->taken_openings_count > $record->openings => 'danger',
+                        $record->taken_openings_count < $record->openings => 'success',
+                        default => 'gray',
+                    }),
                 TextColumn::make('filled_openings_count')
                     ->label('Filled')
                     ->tooltip('Filled openings: applications whose joining record is marked Joined (the pipeline stage alone does not count).')
@@ -65,7 +77,8 @@ class RecruitmentRequisitionsTable
                     ->label('Remaining')
                     ->badge()
                     ->state(fn (RecruitmentRequisition $record) => $record->remainingOpenings())
-                    ->color(fn (RecruitmentRequisition $record) => $record->remainingOpenings() > 0 ? 'warning' : 'success'),
+                    ->color(fn (RecruitmentRequisition $record) => $record->remainingOpenings() > 0 ? 'warning' : 'success')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('priority')
                     ->badge()
                     ->formatStateUsing(fn (Priority $state) => $state->label())

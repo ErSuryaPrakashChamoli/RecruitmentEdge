@@ -7,7 +7,6 @@ use App\Enums\FollowupType;
 use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
-use App\Filament\Support\InterviewRatings;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Interview;
@@ -134,9 +133,9 @@ class ApplicationActions
             ->icon('heroicon-o-trophy')
             ->requiresConfirmation()
             ->modalHeading(fn (CandidateApplication $record): string => 'Select '.self::candidateName($record))
-            ->modalDescription(fn (CandidateApplication $record): ?string => InterviewsTable::selectionBlocker($record) === null ? 'Moves the application to the Selected stage based on its latest completed interview.' : null)
-            ->schema(fn (CandidateApplication $record): array => [InterviewRatings::notice($record, InterviewsTable::selectionBlocker($record))])
-            ->modalSubmitAction(fn (CandidateApplication $record): ?bool => InterviewsTable::selectionBlocker($record) !== null ? false : null)
+            ->modalDescription(fn (CandidateApplication $record): string => InterviewsTable::maySelect($record) ? 'Moves the application to the Selected stage based on its latest completed interview.' : 'This candidate cannot be selected right now.')
+            ->schema(fn (CandidateApplication $record): array => InterviewsTable::selectionNotices($record))
+            ->modalSubmitAction(fn (CandidateApplication $record): ?bool => InterviewsTable::maySelect($record) ? null : false)
             ->visible(function (CandidateApplication $record): bool {
                 $interview = self::latestSelectableInterview($record);
 

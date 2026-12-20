@@ -7,6 +7,7 @@ use App\Enums\EmployeeStatus;
 use App\Enums\InterviewStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Enums\RequisitionStatus;
 use App\Enums\StageHistoryEvent;
 use App\Events\ApplicationMovedToRequisition;
@@ -18,6 +19,7 @@ use App\Models\RequisitionPipelineStage;
 use App\Models\User;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Openings\RequisitionOpenings;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -34,13 +36,15 @@ class ApplicationAssignmentService
     public function __construct(
         private readonly PipelineTemplateService $pipelines,
         private readonly HierarchyService $hierarchy,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
      * Moves an active application with nothing open (no pending interview, offer or joining) to
      * another Open requisition the actor can see. The canonical stage is kept; the configured
      * stage is re-mapped onto the destination's pipeline. The move is written to the stage history,
-     * audited with both requisitions and the reason, and announced after commit.
+     * audited with both requisitions and the reason, and announced after commit. A candidate who is already selected
+     * takes up an opening of the destination, so one must be free there.
      */
     public function moveToRequisition(CandidateApplication $application, RecruitmentRequisition $destination, User $actor, string $reason): CandidateApplication
     {
@@ -58,13 +62,29 @@ class ApplicationAssignmentService
 
         try {
             return DB::transaction(fn (): CandidateApplication => LifecycleGuard::allow(function () use ($application, $destination, $actor, $reason): CandidateApplication {
+                if ($application->current_stage->takesOpening()) {
+                    $this->openings->lock($destination->id);
+                }
+
                 // Phase 8.9 (P89-DQ-009): decided again on the locked, latest application — an
                 // interview, offer or move made since the checks above is seen (application first,
                 // the same lock order as offers and interviews).
                 RowLock::fresh($application);
                 $this->ensureMovable($application, $destination, $actor);
 
-                return $this->move($application, $destination, $actor, $reason);
+                if ($application->current_stage->takesOpening()) {
+                    $this->openings->ensurePlace($application, OpeningStep::Selected, $destination->id);
+                }
+
+                $fromRequisitionId = $application->requisition_id;
+                $this->move($application, $destination, $actor, $reason);
+
+                if ($application->current_stage->takesOpening()) {
+                    $this->openings->announceTaken($application, $actor->employee);
+                    $this->openings->announceFreed($fromRequisitionId, $application, $actor->employee);
+                }
+
+                return $application;
             }));
         } catch (UniqueConstraintViolationException) {
             throw new DomainException('This candidate already has an application on that requisition.');
