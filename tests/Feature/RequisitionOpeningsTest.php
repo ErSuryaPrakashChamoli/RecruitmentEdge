@@ -88,7 +88,7 @@ function openingsApplication(RecruitmentRequisition $requisition, User $recruite
  */
 function openingsAlerts(User $user): array
 {
-    return $user->notifications()->oldest()->get()->map(fn ($notification): string => $notification->data['title'].' '.$notification->data['body'])->all();
+    return $user->notifications()->where('data->title', 'like', '[Requisitions]%')->oldest()->get()->map(fn ($notification): string => $notification->data['title'].' '.$notification->data['body'])->all();
 }
 
 test('who takes up an opening, and how far they have come', function (CandidateStage $stage, ?OfferStatus $offer, ?JoiningStatus $joining, ApplicationStatus $status, ?OpeningStep $step): void {

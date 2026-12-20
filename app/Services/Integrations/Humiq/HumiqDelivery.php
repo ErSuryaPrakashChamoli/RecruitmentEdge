@@ -11,6 +11,7 @@ use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxAttempt;
 use App\Models\IntegrationOutboxEvent;
 use App\Services\Integrations\Connections\HumiqConnection;
+use App\Services\Notices\HandoverNotices;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -50,6 +51,7 @@ class HumiqDelivery
     public function __construct(
         private readonly HumiqClient $client,
         private readonly HumiqDocuments $documents,
+        private readonly HandoverNotices $notices,
     ) {}
 
     public function deliver(int $eventId): string
@@ -187,6 +189,10 @@ class HumiqDelivery
                     'attempted_at' => $event->last_attempted_at ?? now(),
                 ]);
 
+                if ($wasLastAttempt) {
+                    app(HandoverNotices::class)->sendFailed(IntegrationOutboxEvent::query()->findOrFail($event->getKey()));
+                }
+
                 return 1;
             });
         }
@@ -279,6 +285,7 @@ class HumiqDelivery
 
             if ($outcome === IntegrationOutboxStatus::Failed) {
                 AuditLog::record($event, 'humiq_event_failed', null, ['event_id' => $event->event_id, 'event_type' => $event->event_type->value, 'attempts' => $attempts, 'status' => $response->status, 'code' => $response->code]);
+                $this->notices->sendFailed($event);
             }
         });
 

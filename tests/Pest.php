@@ -8,10 +8,12 @@ use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
 use App\Models\Location;
+use App\Models\User;
 use App\Services\Lifecycle\LifecycleGuard;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -214,4 +216,36 @@ function completeRequisitionFormData(array $overrides = []): array
         'target_joining_date' => now()->addMonth()->toDateString(),
         ...$overrides,
     ];
+}
+
+/**
+ * A member of staff who can sign in, with a role and, when given, a manager. The roles must be seeded.
+ */
+function staffMember(string $role, ?User $manager = null): User
+{
+    $employee = $manager !== null ? Employee::factory()->reportingTo($manager->employee)->create() : Employee::factory()->create();
+    $user = User::factory()->create(['employee_id' => $employee->id]);
+    $user->assignRole($role);
+
+    return $user;
+}
+
+/**
+ * The notices in a person's bell: text by title, without the category in front of the title.
+ *
+ * @return array<string, string>
+ */
+function bellOf(User $user): array
+{
+    return $user->fresh()->notifications()->reorder('created_at')->get()
+        ->mapWithKeys(fn (DatabaseNotification $notice): array => [preg_replace('/^\[[^\]]+\]\s*/', '', $notice->data['title']) => $notice->data['body']])
+        ->all();
+}
+
+/**
+ * Where the latest notice with this title leads to, or null when it has no link.
+ */
+function bellLinkOf(User $user, string $title): ?string
+{
+    return $user->fresh()->notifications()->where('data->title', 'like', "%] {$title}")->firstOrFail()->data['actions'][0]['url'] ?? null;
 }

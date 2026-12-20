@@ -10,6 +10,7 @@ use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
 use App\Models\Concerns\ReferencesActiveMasterData;
+use App\Services\Metrics\MetricPeriod;
 use Database\Factories\InterviewFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -99,6 +100,28 @@ class Interview extends Model
     protected function withExistingCandidate(Builder $query): void
     {
         $query->whereHas('candidateApplication.candidate');
+    }
+
+    /**
+     * Interviews whose time has passed and whose feedback nobody recorded. One that was cancelled, missed, put on hold or
+     * completed waits for nothing: completing an interview needs its feedback first.
+     *
+     * @param  Builder<Interview>  $query
+     */
+    #[Scope]
+    protected function awaitingFeedback(Builder $query): void
+    {
+        $query->whereNotIn('status', [...InterviewStatus::terminal(), InterviewStatus::Hold])
+            ->where('scheduled_at', '<', now())
+            ->whereDoesntHave('feedback');
+    }
+
+    /**
+     * Still to come, today or tomorrow: a change to it has to reach people at once.
+     */
+    public function isSoon(): bool
+    {
+        return $this->scheduled_at->isFuture() && $this->scheduled_at->lessThanOrEqualTo(MetricPeriod::now()->addDay()->endOfDay());
     }
 
     /**

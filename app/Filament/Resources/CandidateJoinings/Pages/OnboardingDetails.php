@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Pages;
 
+use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
@@ -71,6 +72,7 @@ class OnboardingDetails extends EditRecord
         return [
             RequestPreboardingAction::make(),
             HandOverToHumiqAction::make(),
+            AskForHandOverAction::make(),
         ];
     }
 

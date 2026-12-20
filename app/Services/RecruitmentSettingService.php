@@ -169,6 +169,7 @@ class RecruitmentSettingService
         return match (RecruitmentSetting::DEFINITIONS[$key]['type']) {
             'int' => (string) (int) $value,
             'float' => (string) (float) $value,
+            'bool' => $value ? '1' : '0',
             default => (string) $value,
         };
     }

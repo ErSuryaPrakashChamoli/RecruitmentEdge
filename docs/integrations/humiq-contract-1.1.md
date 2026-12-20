@@ -49,6 +49,9 @@ Contract: HumIQ `docs/api/rms-handover-contract.md` (1.2; §7 covers what 1.2 ad
 - `document.correction_requested` → the transfer row is marked rejected with HumIQ's note, and the
   candidate document becomes **Rejected** ("HumIQ HR asked for a new copy: …"), so it needs a new
   upload and is left out of the next event. Matched by document id, else by SHA-256.
+- A file counts as replaced once a later event carried another file of its type. When all new copies
+  are in RMS, whoever may hand over is told to send the hand-over again; a recruiter, who may not,
+  can also ask them to ("Ask to send to HumIQ again" on the joining).
 - Shown on the candidate (HumIQ section: hand-over state, "HumIQ says", documents to replace) and
   on the joining record's heading. Every change is audited.
 - Pre-1.1 connections: HumIQ's administrator must tick the three new events on RMS's receiver.

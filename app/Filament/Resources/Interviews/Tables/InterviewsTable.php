@@ -43,6 +43,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -116,6 +117,10 @@ class InterviewsTable
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(InterviewStatus::cases())->mapWithKeys(fn (InterviewStatus $s) => [$s->value => $s->label()])),
+                Filter::make('awaiting_feedback')
+                    ->label('Waiting for feedback')
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->awaitingFeedback()),
                 SelectFilter::make('rounds')
                     ->placeholder('Current round only')
                     ->options([self::ALL_ROUNDS => 'All rounds, finished ones too'])

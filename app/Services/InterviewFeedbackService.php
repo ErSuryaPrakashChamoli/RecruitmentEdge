@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\FeedbackRecommendation;
+use App\Events\InterviewFeedbackSubmitted;
 use App\Models\AuditLog;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
@@ -60,6 +61,8 @@ class InterviewFeedbackService
             ]);
 
             AuditLog::record($feedback, 'interview_feedback_submitted', null, $this->auditFacts($feedback, $actor));
+
+            InterviewFeedbackSubmitted::dispatch($interview->id, $feedback->id, $actor->id);
 
             return $feedback;
         }));

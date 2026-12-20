@@ -10,6 +10,7 @@ use App\Models\Offer;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\OfferCompensation;
 use App\Services\Salary\SalaryBreakup;
@@ -127,7 +128,10 @@ class HandOverToHumiqAction
         $problems = app(HumiqHandovers::class)->problems($joining->fresh() ?? $joining);
 
         if ($problems === []) {
-            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').self::pay($joining));
+            $awaited = app(HumiqCorrections::class)->open((int) $joining->candidate_application_id)->reject->isReplaced;
+            $reminder = $awaited->isNotEmpty() ? '<br><br>'.e('HumIQ still waits for a new copy, which is not in RMS yet: '.$awaited->map->document()->unique()->join(', ', ' and ').'.') : '';
+
+            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').$reminder.self::pay($joining));
         }
 
         return new HtmlString(e('Not ready yet:').'<ul class="mt-2 list-disc ps-5 text-start">'.collect($problems)->map(fn (string $problem): string => '<li>'.e($problem).'</li>')->implode('').'</ul>'

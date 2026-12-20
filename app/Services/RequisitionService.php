@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\Entitlement;
 use App\Enums\RequisitionStatus;
+use App\Events\RequisitionRecruitersChanged;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\Entitlements\EntitlementService;
@@ -76,6 +77,22 @@ class RequisitionService
 
             return $requisition;
         });
+    }
+
+    /**
+     * Announces who was added to or taken off the requisition's recruiters, given who they were before.
+     *
+     * @param  array<int, int|string>  $previousIds  employee ids
+     */
+    public function recruitersChanged(RecruitmentRequisition $requisition, array $previousIds, ?User $actor): void
+    {
+        $current = $requisition->recruiters()->pluck('employees.id');
+        $added = $current->diff($previousIds)->values()->all();
+        $removed = collect($previousIds)->diff($current)->values()->all();
+
+        if ($added !== [] || $removed !== []) {
+            RequisitionRecruitersChanged::dispatch($requisition->id, $added, $removed, $actor?->id, now()->getTimestamp());
+        }
     }
 
     public static function tooFewOpenings(OpeningsSummary $summary): string

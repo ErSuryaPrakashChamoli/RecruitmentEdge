@@ -12,6 +12,7 @@ use App\Enums\ReferralStatus;
 use App\Enums\TimelineEventType;
 use App\Enums\TimelineSource;
 use App\Enums\TimelineVisibility;
+use App\Events\ApplicationAssigned;
 use App\Events\CandidateStageChanged;
 use App\Events\ReferralStatusChanged;
 use App\Events\ReferralSubmitted;
@@ -187,6 +188,10 @@ class ReferralService
                     'status' => ApplicationStatus::Active,
                     'remarks' => "Referral {$referral->referral_code}",
                 ]);
+
+            if ($application->wasRecentlyCreated) {
+                ApplicationAssigned::dispatch($application->id, null, $actor?->user?->id, now()->getTimestamp());
+            }
 
             $referral->forceFill(['requisition_id' => $requisition->id, 'candidate_application_id' => $application->id])->save();
 

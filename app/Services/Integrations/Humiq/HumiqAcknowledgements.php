@@ -13,6 +13,7 @@ use App\Models\IntegrationConnection;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Services\Integrations\Handlers\InvalidPayload;
+use App\Services\Notices\HandoverNotices;
 use DomainException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -38,6 +39,8 @@ use Illuminate\Support\Facades\DB;
  */
 class HumiqAcknowledgements
 {
+    public function __construct(private readonly HandoverNotices $notices) {}
+
     /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -148,6 +151,10 @@ class HumiqAcknowledgements
             $marked++;
         }
 
+        if ($transfers->isNotEmpty()) {
+            $this->notices->documentCorrection($transfers->first(), $correction);
+        }
+
         return $marked;
     }
 
@@ -242,6 +249,8 @@ class HumiqAcknowledgements
                     'reasons' => array_map(fn (array $reason): string => $reason['code'], $reasons),
                 ]);
             }
+
+            $this->notices->stopped($locked);
 
             return true;
         });

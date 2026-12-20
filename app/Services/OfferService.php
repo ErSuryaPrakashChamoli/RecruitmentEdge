@@ -10,8 +10,8 @@ use App\Enums\OpeningStep;
 use App\Events\OfferAccepted;
 use App\Events\OfferReleased;
 use App\Events\OfferRevisionReleased;
+use App\Events\OfferRevisionRequested;
 use App\Events\OfferStatusChanged;
-use App\Filament\Resources\Offers\OfferResource;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
@@ -67,9 +67,13 @@ class OfferService
      */
     public const array OPEN_STATUSES = [OfferStatus::Draft, OfferStatus::Initiated, OfferStatus::Released, OfferStatus::Accepted];
 
+    /**
+     * The remark on an application that closed because its offer was rejected.
+     */
+    public const string DECLINED_REMARK = 'Offer rejected';
+
     public function __construct(
         private readonly StageTransitionService $stageTransitions,
-        private readonly NotificationDispatchService $notifications,
         private readonly CandidateJoiningService $joinings,
         private readonly OfferLetterIssuanceService $letters,
         private readonly HumiqOutbox $humiq,
@@ -275,8 +279,6 @@ class OfferService
 
             OfferStatusChanged::dispatch($offer, $from, $to, $actor, $remarks);
 
-            $this->notifyStatusChange($offer, $to);
-
             return $offer;
         }));
     }
@@ -433,6 +435,8 @@ class OfferService
                 'revision' => $revision->revision, 'changed_terms' => OfferRevision::differences($inForce, OfferRevision::termsOf($revision->fresh())), 'reason' => $revision->reason, 'by_user_id' => $actor->id,
             ]);
 
+            OfferRevisionRequested::dispatch($offer->id, $revision->id, $actor->id);
+
             return $revision;
         });
     }
@@ -572,48 +576,6 @@ class OfferService
         return array_map(OfferStatus::from(...), self::ALLOWED_TRANSITIONS[$offer->status->value]);
     }
 
-    private function notifyStatusChange(Offer $offer, OfferStatus $to): void
-    {
-        $application = $offer->candidateApplication;
-        $recruiter = $application->recruiter;
-        $candidateName = $application->candidate->full_name;
-        $url = OfferResource::getUrl('edit', ['record' => $offer]);
-        // Phase 8.7: one alert per transition — a retried request never repeats it, while a later
-        // release of a revised offer (a new history row) still alerts.
-        $transition = $offer->statusHistory()->count();
-
-        match ($to) {
-            OfferStatus::Released => $this->notifications->alert(
-                $recruiter?->user,
-                'Offers',
-                'Offer released',
-                "The offer for {$candidateName} has been released and is awaiting a response.",
-                'info',
-                $url,
-                "offer-released-{$offer->id}-{$transition}",
-            ),
-            OfferStatus::Accepted => $this->notifications->alert(
-                $recruiter?->user,
-                'Offers',
-                'Offer accepted',
-                "{$candidateName} has accepted their offer.",
-                'success',
-                $url,
-                "offer-accepted-{$offer->id}-{$transition}",
-            ),
-            OfferStatus::Rejected => $this->notifications->alert(
-                $recruiter?->user,
-                'Offers',
-                'Offer rejected',
-                "{$candidateName} has rejected their offer.",
-                'danger',
-                $url,
-                "offer-rejected-{$offer->id}-{$transition}",
-            ),
-            default => null,
-        };
-    }
-
     private function syncApplicationStage(Offer $offer, OfferStatus $to, ?Employee $actor, ?RecruitmentRejectionReason $rejectionReason): void
     {
         $application = $offer->candidateApplication;
@@ -626,7 +588,7 @@ class OfferService
                 : null,
             OfferStatus::Released => $this->stageTransitions->transitionTo($application, CandidateStage::OfferReleased, $actor),
             OfferStatus::Accepted => $this->stageTransitions->transitionTo($application, CandidateStage::OfferAccepted, $actor),
-            OfferStatus::Rejected => $this->stageTransitions->reject($application, $rejectionReason, $actor, 'Offer rejected'),
+            OfferStatus::Rejected => $this->stageTransitions->reject($application, $rejectionReason, $actor, self::DECLINED_REMARK),
             default => null,
         };
     }

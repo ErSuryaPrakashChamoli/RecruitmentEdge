@@ -29,6 +29,7 @@ use App\Models\Interview;
 use App\Models\InterviewSchedulingInvitation;
 use App\Models\InterviewSlotBooking;
 use App\Services\Communication\CommunicationPreferenceService;
+use App\Services\Notices\StaffNotices;
 use App\Services\Tenancy\TenantStorage;
 use DomainException;
 use Illuminate\Http\UploadedFile;
@@ -318,6 +319,16 @@ class CandidatePortalService
                 related: ['interview' => $interview],
             );
 
+            DB::afterCommit(fn () => app(StaffNotices::class)->tell(
+                [$interview->candidateApplication->recruiter?->user],
+                'Interviews',
+                'Candidate confirmed the interview',
+                "{$interview->candidateApplication->candidate->full_name} confirmed the interview on {$interview->scheduled_at->format('d M Y, h:i A')}.",
+                'success',
+                $interview,
+                "interview-confirmed-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
+            ));
+
             return $interview;
         });
     }
@@ -355,6 +366,7 @@ class CandidatePortalService
             'warning',
             CandidateApplicationResource::getUrl('view', ['record' => $application]),
             "reschedule-request-{$interview->id}-".now()->toDateString(),
+            alsoByEmail: $interview->isSoon(),
         );
     }
 

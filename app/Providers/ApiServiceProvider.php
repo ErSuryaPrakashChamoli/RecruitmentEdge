@@ -8,6 +8,7 @@ use App\Events\RequisitionStatusChanged;
 use App\Http\Middleware\Api\AuthenticateApiCredential;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\CandidateJoining;
 use App\Services\Api\ApiPrincipal;
 use App\Services\Integrations\Connections\HumiqConnection;
@@ -17,6 +18,7 @@ use App\Services\Integrations\Handlers\ApplicationsSubmitHandler;
 use App\Services\Integrations\Http\DnsHostResolver;
 use App\Services\Integrations\Http\HostResolver;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqLifecycleHandler;
 use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Integrations\IntegrationRegistry;
@@ -100,6 +102,10 @@ class ApiServiceProvider extends ServiceProvider
 
         Candidate::updated(fn (Candidate $candidate) => $inTenant((int) $candidate->tenant_id, fn () => app(HumiqOutbox::class)->candidateSaved($candidate)));
         CandidateJoining::updated(fn (CandidateJoining $joining) => $inTenant((int) $joining->tenant_id, fn () => app(HumiqOutbox::class)->joiningSaved($joining)));
+
+        // The new copy of a file HumIQ sent back. Looking for it never stops the upload itself.
+        Candidate::updated(fn (Candidate $candidate) => $inTenant((int) $candidate->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->candidateSaved($candidate))));
+        CandidateDocument::saved(fn (CandidateDocument $document) => $inTenant((int) $document->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->documentSaved($document))));
     }
 
     /**

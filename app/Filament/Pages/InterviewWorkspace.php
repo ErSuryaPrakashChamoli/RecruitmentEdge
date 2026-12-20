@@ -89,10 +89,7 @@ class InterviewWorkspace extends Page
             ->whereDate('scheduled_at', MetricPeriod::now()->toDateString())
             ->get(['status']);
 
-        $feedbackPending = $this->scopedInterviews()
-            ->where('status', InterviewStatus::Completed)
-            ->whereNull('result')
-            ->count();
+        $feedbackPending = $this->scopedInterviews()->awaitingFeedback()->count();
 
         return [
             'today' => $todayInterviews->count(),

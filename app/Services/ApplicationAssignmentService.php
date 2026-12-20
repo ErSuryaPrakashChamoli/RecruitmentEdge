@@ -10,6 +10,7 @@ use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Enums\RequisitionStatus;
 use App\Enums\StageHistoryEvent;
+use App\Events\ApplicationAssigned;
 use App\Events\ApplicationMovedToRequisition;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
@@ -182,6 +183,8 @@ class ApplicationAssignmentService
             AuditLog::record($application, 'application_reassigned', ['recruiter_id' => $previous], [
                 'recruiter_id' => $recruiter->id, 'reason' => filled($reason) ? mb_substr(trim($reason), 0, 255) : null, 'by_user_id' => $actor->id,
             ]);
+
+            ApplicationAssigned::dispatch($application->id, $previous !== null ? (int) $previous : null, $actor->id, now()->getTimestamp());
 
             return $application->unsetRelation('recruiter');
         }));

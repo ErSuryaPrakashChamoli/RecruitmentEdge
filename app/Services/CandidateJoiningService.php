@@ -9,7 +9,6 @@ use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Events\CandidateJoined;
-use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
@@ -46,7 +45,6 @@ class CandidateJoiningService
     public function __construct(
         private readonly StageTransitionService $stageTransitions,
         private readonly RecruiterIncentiveCalculator $incentiveCalculator,
-        private readonly NotificationDispatchService $notifications,
         private readonly HierarchyService $hierarchy,
         private readonly RequisitionOpenings $openings,
     ) {}
@@ -192,16 +190,6 @@ class CandidateJoiningService
             LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Dropout, 'dropout_reason_id' => $reason->id])->save());
 
             $this->stageTransitions->dropout($joining->candidateApplication, $reason, $actor, 'Dropped out before joining');
-
-            $application = $joining->candidateApplication;
-            DB::afterCommit(fn () => $this->notifications->alert(
-                $application->recruiter?->user,
-                'Joining',
-                'Candidate dropout',
-                "{$application->candidate->full_name} dropped out before joining: {$reason->name}.",
-                'danger',
-                CandidateJoiningResource::getUrl('edit', ['record' => $joining]),
-            ));
 
             return $joining;
         });

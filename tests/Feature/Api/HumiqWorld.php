@@ -27,6 +27,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqSignature;
+use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\OfferService;
 use App\Services\Tenancy\TenantContext;
 use Closure;
@@ -276,6 +277,30 @@ final class HumiqWorld
             Str::createUuidsNormally();
             Str::createRandomStringsNormally();
         }
+    }
+
+    /**
+     * A login for the application's recruiter, who reports to $manager.
+     */
+    public static function recruiterOf(CandidateApplication $application, ?User $manager = null): User
+    {
+        LifecycleGuard::allow(fn () => $application->recruiter->update(['reports_to_id' => $manager?->employee_id]));
+
+        return User::factory()->create(['employee_id' => $application->recruiter_id])->assignRole('recruiter');
+    }
+
+    /**
+     * A further ID proof for the handed-over person, as anybody adds one in RMS.
+     */
+    public static function uploadIdProof(HumiqHandover $handover, string $content, DocumentStatus $status = DocumentStatus::Submitted): CandidateDocument
+    {
+        $path = 'humiq-fixture/id-proof-'.Str::lower(Str::random(8)).'.pdf';
+        Storage::disk('local')->put($path, $content);
+
+        return CandidateDocument::factory()->create([
+            'candidate_id' => $handover->candidate_id, 'candidate_joining_id' => $handover->candidate_joining_id,
+            'document_type' => DocumentType::IdProof, 'file_path' => $path, 'status' => $status,
+        ]);
     }
 
     /**

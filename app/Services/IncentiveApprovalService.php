@@ -7,8 +7,11 @@ use App\Enums\IncentiveCalculationStatus;
 use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
 use App\Models\Employee;
 use App\Models\RecruiterIncentiveCalculation;
+use App\Models\User;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Notices\StaffAudience;
+use App\Services\Notices\StaffNotices;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +33,8 @@ use Throwable;
  */
 class IncentiveApprovalService
 {
+    private const string CATEGORY = 'Incentives';
+
     /**
      * @var array<string, array<int, string>>
      */
@@ -43,7 +48,10 @@ class IncentiveApprovalService
         'reversed' => [],
     ];
 
-    public function __construct(private readonly NotificationDispatchService $notifications) {}
+    public function __construct(
+        private readonly StaffNotices $notices,
+        private readonly StaffAudience $audience,
+    ) {}
 
     /**
      * The plain status transition. Paid and Reversed carry their own financial records and are
@@ -159,7 +167,7 @@ class IncentiveApprovalService
                     : 'Recalculated: retention hold no longer applies',
             ]);
 
-            DB::afterCommit(fn () => $this->notifyStatusChange($calculation, $to));
+            DB::afterCommit(fn () => $this->notifyStatusChange($calculation, $to, $actor));
 
             return $calculation;
         });
@@ -192,51 +200,55 @@ class IncentiveApprovalService
                 'remarks' => $remarks,
             ]);
 
-            DB::afterCommit(fn () => $this->notifyStatusChange($calculation, $to));
+            DB::afterCommit(fn () => $this->notifyStatusChange($calculation, $to, $actor, $remarks));
 
             return $calculation;
         });
     }
 
-    private function notifyStatusChange(RecruiterIncentiveCalculation $calculation, IncentiveCalculationStatus $to): void
+    /**
+     * The earner hears of each decision on their incentive. Whoever approves or pays hears once a day that something is
+     * waiting, however many incentives there are.
+     */
+    private function notifyStatusChange(RecruiterIncentiveCalculation $calculation, IncentiveCalculationStatus $to, ?Employee $actor, ?string $remarks = null): void
     {
-        $url = RecruiterIncentiveCalculationResource::getUrl('view', ['record' => $calculation]);
+        $incentive = "Your incentive for {$calculation->candidate?->full_name}";
 
-        match ($to) {
-            IncentiveCalculationStatus::PendingVerification => $this->notifications->alert(
-                $calculation->employee?->user,
-                'Incentives',
-                'Incentive pending verification',
-                "Your incentive for {$calculation->candidate?->full_name} is ready for verification.",
-                'info',
-                $url,
-            ),
-            IncentiveCalculationStatus::Approved => $this->notifications->alert(
-                $calculation->employee?->user,
-                'Incentives',
-                'Incentive approved',
-                "Your incentive for {$calculation->candidate?->full_name} has been approved.",
-                'success',
-                $url,
-            ),
-            IncentiveCalculationStatus::Rejected => $this->notifications->alert(
-                $calculation->employee?->user,
-                'Incentives',
-                'Incentive rejected',
-                "Your incentive for {$calculation->candidate?->full_name} was rejected.",
-                'danger',
-                $url,
-            ),
-            IncentiveCalculationStatus::Paid => $this->notifications->alert(
-                $calculation->employee?->user,
-                'Incentives',
-                'Incentive paid',
-                "Your incentive for {$calculation->candidate?->full_name} has been paid.",
-                'success',
-                $url,
-            ),
+        $news = match ($to) {
+            IncentiveCalculationStatus::PendingVerification => ['Incentive pending verification', "{$incentive} is ready for verification.", 'info'],
+            IncentiveCalculationStatus::Approved => ['Incentive approved', "{$incentive} has been approved.", 'success'],
+            IncentiveCalculationStatus::Rejected => ['Incentive rejected', "{$incentive} was rejected.".StaffNotices::reason($remarks), 'danger'],
+            IncentiveCalculationStatus::Paid => ['Incentive paid', "{$incentive} has been paid.", 'success'],
+            IncentiveCalculationStatus::Reversed => ['Incentive reversed', "{$incentive} was reversed.".StaffNotices::reason($remarks), 'danger'],
             default => null,
         };
+
+        if ($news !== null) {
+            [$title, $body, $color] = $news;
+            $change = (int) $calculation->approvals()->reorder()->max('id');
+            $this->notices->tell([$calculation->employee?->user], self::CATEGORY, $title, $body, $color, $calculation, "incentive-{$calculation->id}-{$change}", $actor?->user?->id);
+        }
+
+        match ($to) {
+            IncentiveCalculationStatus::PendingVerification => $this->askToDecide($calculation, $to, 'incentives.approve', 'approve', 'Incentives waiting for your approval', 'Incentives became ready for approval today. Open the list to approve or reject them.', $actor),
+            IncentiveCalculationStatus::Payable => $this->askToDecide($calculation, $to, 'incentives.pay', 'pay', 'Incentives ready to be paid', 'Incentives became payable today. Open the list to record the payments.', $actor),
+            default => null,
+        };
+    }
+
+    private function askToDecide(RecruiterIncentiveCalculation $calculation, IncentiveCalculationStatus $status, string $permission, string $ability, string $title, string $body, ?Employee $actor): void
+    {
+        $this->notices->tell(
+            $this->audience->withPermission($permission)->filter(fn (User $user): bool => $user->can($ability, $calculation)),
+            self::CATEGORY,
+            $title,
+            $body,
+            'warning',
+            RecruiterIncentiveCalculationResource::getUrl('index', ['filters' => ['status' => ['value' => $status->value]]]),
+            "incentives-{$status->value}-".MetricPeriod::now()->toDateString(),
+            $actor?->user?->id,
+            alsoByEmail: true,
+        );
     }
 
     /**
@@ -301,12 +313,23 @@ class IncentiveApprovalService
             // Serialised with reverse(): a reversal always zeroes every adjustment committed before it.
             RowLock::fresh($calculation);
 
-            $calculation->adjustments()->create([
+            $adjustment = $calculation->adjustments()->create([
                 'adjustment_type' => IncentiveAdjustmentType::Correction,
                 'amount_delta' => $amountDelta,
                 'reason' => $reason,
                 'created_by' => $actor?->id,
             ]);
+
+            DB::afterCommit(fn () => $this->notices->tell(
+                [$calculation->employee?->user],
+                self::CATEGORY,
+                'Incentive adjusted',
+                "Your incentive for {$calculation->candidate?->full_name} was ".($amountDelta < 0 ? 'lowered' : 'raised').'.'.StaffNotices::reason($reason),
+                $amountDelta < 0 ? 'warning' : 'info',
+                $calculation,
+                "incentive-adjusted-{$adjustment->id}",
+                $actor?->user?->id,
+            ));
 
             return $calculation;
         });

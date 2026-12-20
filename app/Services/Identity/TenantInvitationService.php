@@ -20,6 +20,7 @@ use App\Services\Entitlements\EntitlementService;
 use App\Services\HierarchyService;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\NameCase;
+use App\Services\Notices\StaffNotices;
 use App\Services\Tenancy\TenantContext;
 use DomainException;
 use Illuminate\Database\Eloquent\Collection;
@@ -261,6 +262,7 @@ class TenantInvitationService
             if ($changed === 1) {
                 $expired++;
                 AuditLog::record($invitation, 'invitation_expired', ['status' => InvitationStatus::Pending->value], ['status' => InvitationStatus::Expired->value]);
+                $this->tellInviter($invitation, 'Invitation expired', ($invitation->name ?: $invitation->email).' did not use your invitation in time. Send it again if they still need access.', 'warning');
             }
         });
 
@@ -328,7 +330,10 @@ class TenantInvitationService
             // One identity's acceptances run one after the other (two invitations into one tenant).
             User::query()->whereKey($user->getKey())->lockForUpdate()->first();
 
-            return $this->join($locked, $user);
+            $membership = $this->join($locked, $user);
+            $this->tellInviter($locked, 'Invitation accepted', "{$user->name} accepted your invitation and can now sign in.", 'success');
+
+            return $membership;
         }));
     }
 
@@ -387,6 +392,10 @@ class TenantInvitationService
             Log::info('identity.identity_created', ['user_id' => $user->id, 'invitation_id' => $locked->id, 'password_set_by' => $administrator?->id]);
 
             $this->join($locked, $user);
+
+            if ($administrator === null) {
+                $this->tellInviter($locked, 'Invitation accepted', "{$user->name} accepted your invitation and can now sign in.", 'success');
+            }
 
             return $user;
         }));
@@ -491,6 +500,20 @@ class TenantInvitationService
         UserProvisioned::dispatch((int) $user->getKey(), $employee?->getKey(), $invitation->source, $invitation->invited_by);
 
         return $membership;
+    }
+
+    /**
+     * An invitation made by the platform has no inviter in this organisation, so nobody is told.
+     */
+    private function tellInviter(TenantInvitation $invitation, string $title, string $body, string $color): void
+    {
+        $inviter = $invitation->inviter;
+
+        if ($inviter === null || ! $inviter->memberships()->where('tenant_id', $invitation->tenant_id)->exists()) {
+            return;
+        }
+
+        DB::afterCommit(fn () => app(StaffNotices::class)->tell([$inviter], 'Team', $title, $body, $color, null, "invitation-{$invitation->id}-".str($title)->slug().'-'.$invitation->expires_at->getTimestamp()));
     }
 
     private function markAccepted(TenantInvitation $invitation, User $user): void

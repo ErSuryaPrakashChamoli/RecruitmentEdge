@@ -75,6 +75,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/StageTransitionService.php,app/Services/RequisitionApprovalService.php,app/Models/CandidateApplication.php,app/Models/RecruitmentRequisition.php | .ai/rules/models-models.md |
 | app/Models/CandidateJoining.php,app/Services/EmployeeConversionService.php, app/Models/*.php,app/Services/*.php | .ai/rules/models-services.md |
 | app/Services/HierarchyService.php,app/Observers/EmployeeObserver.php,app/Models/Employee.php | .ai/rules/models.md |
+| app/Services/Notices/**,app/Listeners/Notify*.php,app/Listeners/Concerns/TellsStaff.php,app/Console/Commands/DispatchRecruitmentAlerts.php,app/Services/NotificationDispatchService.php,app/Services/RecruitmentActionCenterService.php,app/Mail/StaffNoticeMail.php | .ai/rules/notices.md |
 | docker-compose.yml,config/queue.php,app/Services/QueueHealthService.php,app/Jobs/**,app/Notifications/**,app/Mail/** | .ai/rules/notifications-mail.md |
 | app/Services/HierarchyService.php,app/Services/HierarchyMemo.php,app/Observers/EmployeeObserver.php,app/Providers/AppServiceProvider.php | .ai/rules/observers-providers.md |
 | app/Services/OfferLetterRenderer.php,app/Services/WordToPdfConverter.php,app/Models/OfferLetterTemplate.php,app/Filament/Resources/OfferLetterTemplates/** | .ai/rules/offer-letter-templates.md |

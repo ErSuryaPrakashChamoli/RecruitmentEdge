@@ -3,10 +3,16 @@
 use App\Enums\CommunicationChannel;
 use App\Enums\CommunicationStatus;
 use App\Enums\PreferenceStatus;
+use App\Events\CommunicationFailed;
 use App\Models\Candidate;
+use App\Models\CandidateApplication;
 use App\Models\CandidateCommunication;
 use App\Models\CommunicationWebhookEvent;
+use App\Models\Employee;
+use App\Models\User;
 use App\Services\Communication\CommunicationPreferenceService;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Support\Facades\Event;
 
 beforeEach(function (): void {
     config(['services.whatsapp_cloud' => ['token' => 't', 'phone_number_id' => '1', 'app_secret' => 'app-secret', 'verify_token' => 'verify-me', 'api_version' => 'v20.0']]);
@@ -97,6 +103,25 @@ test('a Twilio status callback is authenticated with X-Twilio-Signature', functi
     $this->post($url, $params, ['X-Twilio-Signature' => $signature])->assertOk();
 
     expect($message->fresh()->status)->toBe(CommunicationStatus::Bounced)->and($message->fresh()->error)->toContain('30003');
+});
+
+test('a message the provider reports as undelivered reaches the recruiter and the automation rules, inside their own client', function (): void {
+    $recruiter = User::factory()->create(['employee_id' => Employee::factory()->create()->id]);
+    $application = CandidateApplication::factory()->create(['recruiter_id' => $recruiter->employee_id]);
+    $message = CandidateCommunication::factory()->create(['channel' => CommunicationChannel::Sms, 'candidate_id' => $application->candidate_id, 'candidate_application_id' => $application->id]);
+    $message->forceFill(['status' => CommunicationStatus::Sent, 'provider' => 'twilio', 'provider_message_id' => 'SM456'])->save();
+    $clients = [];
+    Event::listen(CommunicationFailed::class, function () use (&$clients): void {
+        $clients[] = TenantContext::current()->id();
+    });
+    $url = route('webhooks.communications', 'twilio');
+    $params = ['MessageSid' => 'SM456', 'MessageStatus' => 'undelivered'];
+    $signature = base64_encode(hash_hmac('sha1', $url.'MessageSidSM456MessageStatusundelivered', 'twilio-token', true));
+
+    $this->post($url, $params, ['X-Twilio-Signature' => $signature])->assertOk();
+
+    expect($clients)->toBe([$this->tenant->id])
+        ->and(array_keys(bellOf($recruiter)))->toBe(['Message did not reach the candidate']);
 });
 
 test('webhooks for unknown providers are not found', function (): void {

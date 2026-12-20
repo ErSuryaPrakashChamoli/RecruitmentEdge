@@ -13,7 +13,6 @@ use App\Events\InterviewConfirmed;
 use App\Events\InterviewMarkedNoShow;
 use App\Events\InterviewRescheduled;
 use App\Events\InterviewScheduled;
-use App\Filament\Resources\Interviews\InterviewResource;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Interview;
@@ -24,6 +23,7 @@ use App\Services\InformationSheets\InformationFormGate;
 use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Notices\StaffNotices;
 use App\Services\Openings\RequisitionOpenings;
 use Carbon\CarbonInterface;
 use DomainException;
@@ -41,7 +41,7 @@ class InterviewService
 {
     public function __construct(
         private readonly StageTransitionService $stageTransitions,
-        private readonly NotificationDispatchService $notifications,
+        private readonly StaffNotices $notices,
         private readonly InformationFormGate $informationForms,
         private readonly InterviewRatingService $ratings,
         private readonly RequisitionOpenings $openings,
@@ -121,8 +121,10 @@ class InterviewService
         $this->notifyParticipants(
             $interview,
             'Interview scheduled',
-            "Interview round {$interview->round_number} with {$application->candidate->full_name} is scheduled for {$interview->scheduled_at->format('d M Y, h:i A')}.",
+            "Interview round {$interview->round_number} with {$application->candidate->full_name} is scheduled for {$interview->scheduled_at->format('d M Y, h:i A')}.{$this->whereabouts($interview)}",
             'info',
+            "interview-scheduled-{$interview->id}",
+            $actor,
         );
 
         return $interview;
@@ -133,9 +135,14 @@ class InterviewService
      */
     public function reschedule(Interview $interview, CarbonInterface $scheduledAt, ?string $remarks = null, ?Employee $actor = null, array $changes = []): Interview
     {
-        DB::transaction(function () use ($interview, $scheduledAt, $remarks, $actor, $changes): void {
+        $previousInterviewerId = null;
+        $wasSoon = false;
+
+        DB::transaction(function () use ($interview, $scheduledAt, $remarks, $actor, $changes, &$previousInterviewerId, &$wasSoon): void {
             $this->lockFresh($interview);
             $this->ensureNotTerminal($interview, 'reschedule');
+            $previousInterviewerId = $interview->interviewer_id;
+            $wasSoon = $interview->isSoon();
 
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 ...array_filter(array_intersect_key($changes, array_flip(['interviewer_id', 'mode', 'location', 'meeting_link'])), fn ($value) => $value !== null),
@@ -150,10 +157,26 @@ class InterviewService
         $this->notifyParticipants(
             $interview,
             'Interview rescheduled',
-            "The interview for {$interview->candidateApplication->candidate->full_name} has been rescheduled to {$interview->scheduled_at->format('d M Y, h:i A')}.",
+            "The interview for {$interview->candidateApplication->candidate->full_name} has been rescheduled to {$interview->scheduled_at->format('d M Y, h:i A')}.{$this->whereabouts($interview)}",
             'warning',
             "interview-rescheduled-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
+            $actor,
+            alsoByEmail: $wasSoon || $interview->isSoon(),
         );
+
+        if ($previousInterviewerId !== null && (int) $previousInterviewerId !== (int) $interview->interviewer_id) {
+            $this->notices->tell(
+                [Employee::query()->find($previousInterviewerId)?->user],
+                'Interviews',
+                'Interview given to someone else',
+                "You no longer interview {$interview->candidateApplication->candidate->full_name}. The interview was moved and given to another interviewer.",
+                'info',
+                $interview,
+                "interview-released-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
+                $actor?->user?->id,
+                alsoByEmail: $wasSoon,
+            );
+        }
 
         return $interview;
     }
@@ -182,13 +205,18 @@ class InterviewService
             InterviewCancelled::dispatch($interview, $actor, $cause);
         });
 
-        $this->notifyParticipants(
-            $interview,
-            'Interview cancelled',
-            "The interview for {$interview->candidateApplication->candidate->full_name} on {$interview->scheduled_at->format('d M Y, h:i A')} was cancelled.",
-            'danger',
-            "interview-cancelled-{$interview->id}",
-        );
+        // When the application closed, its recruiter hears of that instead, and an interview that is past takes nobody's time.
+        if ($cause === null || $interview->scheduled_at->isFuture()) {
+            $this->notifyParticipants(
+                $interview,
+                'Interview cancelled',
+                "The interview for {$interview->candidateApplication->candidate->full_name} on {$interview->scheduled_at->format('d M Y, h:i A')} was cancelled.",
+                'danger',
+                "interview-cancelled-{$interview->id}",
+                $actor,
+                tellRecruiter: $cause === null,
+            );
+        }
 
         return $interview;
     }
@@ -208,6 +236,15 @@ class InterviewService
                 'remarks' => $this->appendRemarks($interview, 'On hold', $remarks, $actor),
             ])->save());
         });
+
+        $this->notifyParticipants(
+            $interview,
+            'Interview put on hold',
+            "The interview for {$interview->candidateApplication->candidate->full_name} on {$interview->scheduled_at->format('d M Y, h:i A')} is on hold and will not take place as planned.".StaffNotices::reason($remarks),
+            'warning',
+            "interview-hold-{$interview->id}-{$interview->updated_at->getTimestamp()}",
+            $actor,
+        );
 
         return $interview;
     }
@@ -233,14 +270,15 @@ class InterviewService
 
         $application = $interview->candidateApplication;
 
-        $this->notifications->alert(
-            $application->recruiter?->user,
+        $this->notices->tell(
+            [$application->recruiter?->user],
             'Interviews',
             'Candidate no-show',
             "{$application->candidate->full_name} did not show up for their interview.",
             'danger',
-            InterviewResource::getUrl('edit', ['record' => $interview]),
+            $interview,
             "interview-no-show-{$interview->id}",
+            $actor?->user?->id,
         );
 
         return $interview;
@@ -387,19 +425,34 @@ class InterviewService
     }
 
     /**
-     * Interviewer and recruiter are often the same person (a recruiter interviewing their own
-     * candidate) — de-duplicated so nobody gets the same alert twice.
+     * Tells the interviewer and the recruiter, once when they are the same person, and not the one who made the change.
+     * By email too when the interview is today or tomorrow: otherwise somebody may turn up for nothing, or not at all.
      */
-    private function notifyParticipants(Interview $interview, string $title, string $body, string $color, ?string $dedupeKey = null): void
+    private function notifyParticipants(Interview $interview, string $title, string $body, string $color, string $key, ?Employee $actor, bool $tellRecruiter = true, ?bool $alsoByEmail = null): void
     {
-        $url = InterviewResource::getUrl('edit', ['record' => $interview]);
+        $this->notices->tell(
+            [
+                $interview->interviewer?->user,
+                $tellRecruiter ? $interview->candidateApplication->recruiter?->user : null,
+            ],
+            'Interviews',
+            $title,
+            $body,
+            $color,
+            $interview,
+            $key,
+            $actor?->user?->id,
+            alsoByEmail: $alsoByEmail ?? $interview->isSoon(),
+        );
+    }
 
-        collect([
-            $interview->interviewer?->user,
-            $interview->candidateApplication->recruiter?->user,
-        ])
-            ->filter()
-            ->unique('id')
-            ->each(fn ($recipient) => $this->notifications->alert($recipient, 'Interviews', $title, $body, $color, $url, $dedupeKey));
+    /**
+     * How and where, in the notice itself: an interviewer who does not manage interviews cannot open the record.
+     */
+    private function whereabouts(Interview $interview): string
+    {
+        $place = $interview->mode === InterviewMode::VideoCall ? $interview->meeting_link : $interview->location;
+
+        return " {$interview->mode->label()}".(filled($place) ? ": {$place}" : '').'.';
     }
 }

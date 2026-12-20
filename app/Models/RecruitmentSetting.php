@@ -37,7 +37,7 @@ class RecruitmentSetting extends Model
      * falls back to. The single source of truth for the Recruitment Configuration page and
      * RecruitmentReferenceDataSeeder — keep a reader's fallback default and this entry in sync.
      *
-     * @var array<string, array{type: string, group: string, default: int|float|string, description: string}>
+     * @var array<string, array{type: string, group: string, default: int|float|string|bool, description: string}>
      */
     public const array DEFINITIONS = [
         'sla_days_application_to_screening' => ['type' => 'int', 'group' => 'sla', 'default' => 2, 'description' => 'SLA days: application to screening'],
@@ -66,6 +66,7 @@ class RecruitmentSetting extends Model
         'notification_offer_expiry_warning_days' => ['type' => 'int', 'group' => 'notifications', 'default' => 2, 'description' => 'Days before offer expiry to notify the recruiter'],
         'notification_recruiter_shortfall_percent' => ['type' => 'int', 'group' => 'notifications', 'default' => 70, 'description' => 'Achievement % below which a recruiter or team is underperforming'],
         'notification_recruiter_critical_shortfall_percent' => ['type' => 'int', 'group' => 'notifications', 'default' => 50, 'description' => 'Achievement % below which underperformance escalates to the manager'],
+        'notification_email_urgent' => ['type' => 'bool', 'group' => 'notifications', 'default' => true, 'description' => 'Urgent notices (approvals, HumIQ corrections, interviews changed at short notice) also go by email'],
     ];
 
     /**
