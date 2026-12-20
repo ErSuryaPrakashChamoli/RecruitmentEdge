@@ -69,6 +69,7 @@ final class TenantSchema
         'interview_calendar_events',
         'interview_feedback',
         'interview_scheduling_invitations',
+        'interview_scorecards',
         'interview_slot_bookings',
         'interviewers',
         'interviews',
@@ -404,6 +405,7 @@ final class TenantSchema
             'calendar_connection_id' => 'calendar_connections',
         ],
         'interview_feedback' => [
+            'scorecard_id' => 'interview_scorecards',
             'supersedes_id' => 'interview_feedback',
         ],
         'interview_scheduling_invitations' => [
@@ -418,6 +420,7 @@ final class TenantSchema
         'interviews' => [
             'created_by' => 'employees',
             'rejection_reason_id' => 'recruitment_rejection_reasons',
+            'scorecard_id' => 'interview_scorecards',
         ],
         'job_postings' => [
             'created_by' => 'employees',

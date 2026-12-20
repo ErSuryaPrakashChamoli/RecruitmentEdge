@@ -151,6 +151,10 @@ class RecruitmentSettingService
     {
         $value = fn (string $key) => $values[$key] ?? $this->storedValue($key) ?? (string) RecruitmentSetting::DEFINITIONS[$key]['default'];
 
+        if ((int) $value('interview_pass_percent') < 0 || (int) $value('interview_pass_percent') > 100) {
+            throw new DomainException('The interview pass mark must be between 0% (none) and 100%.');
+        }
+
         if ((int) $value('notification_recruiter_critical_shortfall_percent') >= (int) $value('notification_recruiter_shortfall_percent')) {
             throw new DomainException('The critical underperformance threshold must be below the underperformance threshold.');
         }

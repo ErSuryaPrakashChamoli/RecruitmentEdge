@@ -8,6 +8,7 @@ use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
 use App\Services\InterviewFeedbackService;
+use App\Services\InterviewRatings\InterviewRatingSummary;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -29,7 +30,7 @@ class FeedbackRelationManager extends RelationManager
 
     public function form(Schema $schema): Schema
     {
-        return $schema->components(InterviewsTable::feedbackSchema());
+        return $schema->components(InterviewsTable::feedbackSchema($this->interview()->ratingScorecard()->snapshot()));
     }
 
     public function table(Table $table): Table
@@ -40,7 +41,10 @@ class FeedbackRelationManager extends RelationManager
                 TextColumn::make('interviewer.first_name')
                     ->label('Interviewer')
                     ->formatStateUsing(fn ($record) => $record->interviewer->fullName()),
-                TextColumn::make('score'),
+                TextColumn::make('score_percent')
+                    ->label('Round rating')
+                    ->formatStateUsing(fn (string $state): string => InterviewRatingSummary::format((float) $state))
+                    ->placeholder('—'),
                 TextColumn::make('ratings')
                     ->label('Ratings')
                     ->state(fn (InterviewFeedback $record): string => $record->ratingsSummary() ?? '—')
@@ -64,7 +68,7 @@ class FeedbackRelationManager extends RelationManager
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->visible(fn (): bool => $this->interview()->status->isTerminal() === false
                         && app(InterviewFeedbackService::class)->canSubmit(auth()->user(), $this->interview()))
-                    ->schema(InterviewsTable::feedbackSchema())
+                    ->schema(fn (): array => InterviewsTable::feedbackSchema($this->interview()->ratingScorecard()->snapshot()))
                     ->action(function (array $data): void {
                         self::guarded('Feedback could not be recorded', fn () => app(InterviewFeedbackService::class)->submit($this->interview(), $data, auth()->user()));
                         Notification::make()->title('Feedback added')->success()->send();
@@ -75,9 +79,9 @@ class FeedbackRelationManager extends RelationManager
                     ->label('Correct')
                     ->icon('heroicon-o-pencil-square')
                     ->visible(fn (InterviewFeedback $record): bool => (bool) auth()->user()?->can('correct', $record))
-                    ->fillForm(fn (InterviewFeedback $record): array => ['ratings' => $record->ratings, 'score' => $record->score, 'recommendation' => $record->recommendation?->value, 'feedback' => $record->feedback])
-                    ->schema([
-                        ...InterviewsTable::feedbackSchema(),
+                    ->fillForm(fn (InterviewFeedback $record): array => ['ratings' => $record->ratings, 'recommendation' => $record->recommendation?->value, 'feedback' => $record->feedback])
+                    ->schema(fn (InterviewFeedback $record): array => [
+                        ...InterviewsTable::feedbackSchema($record->scorecardSnapshot()),
                         Textarea::make('correction_reason')->label('Reason for the correction')->required()->rows(2)->maxLength(255),
                     ])
                     ->modalDescription('Creates a corrected version. The original stays on record and the correction is audited.')

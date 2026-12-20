@@ -105,6 +105,7 @@ test('adding feedback from the workspace creates a real InterviewFeedback row', 
         ->callAction(TestAction::make('addFeedback')->arguments(['interviewId' => $interview->id]), data: [
             'recommendation' => 'recommend',
             'feedback' => 'Strong candidate.',
+            'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4],
         ]);
 
     expect(InterviewFeedback::query()->where('interview_id', $interview->id)->where('interviewer_id', $interviewer->id)->where('submitted_by', $user->id)->count())->toBe(1);

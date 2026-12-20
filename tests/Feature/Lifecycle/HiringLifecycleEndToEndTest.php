@@ -109,7 +109,7 @@ test('a requisition becomes an observed, retained hire end to end', function ():
     // The first interview waits for the candidate's information form.
     CandidateInformationSheet::factory()->received()->create(['candidate_id' => $application->candidate_id, 'recruiter_id' => $recruiterEmployee->id]);
     $interview = app(InterviewService::class)->schedule($application->fresh(), ['interviewer_id' => $interviewerEmployee->id, 'scheduled_at' => now()->addDay(), 'mode' => 'video_call', 'round_number' => 1], $recruiterEmployee);
-    app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Strong closer.', 'ratings' => ['technical' => 4]], $interviewer);
+    app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Strong closer.', 'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4]], $interviewer);
     app(InterviewService::class)->complete($interview->fresh(), InterviewResult::Selected, $recruiterEmployee);
     app(InterviewService::class)->selectCandidate($interview->fresh(), $recruiterEmployee);
 

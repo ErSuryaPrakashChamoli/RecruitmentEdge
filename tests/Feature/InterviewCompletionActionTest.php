@@ -60,6 +60,7 @@ test('feedback can be added from the interviews table so completion is not a dea
             'interviewer_id' => $interviewer->id,
             'recommendation' => 'recommend',
             'feedback' => 'Strong candidate.',
+            'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4],
         ]);
 
     expect(InterviewFeedback::query()->where('interview_id', $this->interview->id)->count())->toBe(1);

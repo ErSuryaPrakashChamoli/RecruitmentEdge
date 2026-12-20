@@ -17,6 +17,7 @@ use App\Models\Interview;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RequisitionPipelineStage;
 use App\Services\InformationSheets\InformationFormGate;
+use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\ApplicationClosureCascade;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
@@ -60,6 +61,10 @@ use Illuminate\Support\Facades\DB;
  * The offer stages follow the offer (owner, 2026-12-19): OfferService sets them when the offer is raised,
  * released and accepted, nobody sets them by hand, and nobody goes past them without an accepted offer: see
  * waitsForOffer(). Not even an override passes it; an answer given on paper is recorded on the offer.
+ *
+ * Nobody moves ahead, and nobody becomes Selected by any path, on an interview rating below the pass mark
+ * (InterviewRatingService). An override does not lift this by itself: someone with pipeline.override first allows the
+ * candidate to go ahead, with a written reason (owner, 2026-12-20), see allowLowRating().
  */
 class StageTransitionService
 {
@@ -67,6 +72,7 @@ class StageTransitionService
         private readonly PipelineTemplateService $pipelines,
         private readonly StageConfigurationService $stageConfiguration,
         private readonly InformationFormGate $informationForms,
+        private readonly InterviewRatingService $interviewRatings,
     ) {}
 
     /**
@@ -84,6 +90,10 @@ class StageTransitionService
 
             if ($stage->order() < $application->current_stage->order()) {
                 throw new DomainException("Cannot move an application backward from {$application->current_stage->label()} to {$stage->label()}.");
+            }
+
+            if ($stage->order() >= CandidateStage::Selected->order()) {
+                $this->guardInterviewRating($application, $stage);
             }
 
             $pipelineStage = $this->pipelineStageFor($application, $stage);
@@ -118,6 +128,10 @@ class StageTransitionService
 
                 $this->ensureInformationForm($application, $stage);
                 $this->ensureInterviewFeedback($application);
+
+                if ($application->status === ApplicationStatus::Active) {
+                    $this->guardInterviewRating($application, $stage);
+                }
 
                 $this->ensureOfferAnswered($application, $stage);
 
@@ -176,6 +190,8 @@ class StageTransitionService
                 $this->guardConfiguredMove($application, $current, $target, $remarks);
             }
 
+            $this->guardInterviewRating($application, $target->milestone);
+
             $round = $target->isInterviewRound() ? $this->roundToHoldAt($application, $target->milestone) : null;
 
             return $this->awaitRound($this->writeMove($application, $target->milestone, $target, $actor, $remarks, $override), $round);
@@ -194,6 +210,7 @@ class StageTransitionService
             }
 
             $this->ensureInterviewFeedback($application);
+            $this->guardInterviewRating($application, $application->current_stage);
 
             $round = $this->extraRoundOnOffer($application)
                 ?? throw new DomainException("No further interview round can be added at {$application->current_stage->label()}.");
@@ -209,6 +226,45 @@ class StageTransitionService
             ]);
 
             return $this->awaitRound($application, $round);
+        });
+    }
+
+    /**
+     * The permission of an authorised person, with their reason, to go ahead on the ratings given so far although they
+     * are below the pass mark. The stage stays as it is; from here on every normal step is open again.
+     */
+    public function allowLowRating(CandidateApplication $application, ?Employee $actor, string $reason): CandidateApplication
+    {
+        $reason = trim($reason);
+
+        return $this->locked($application, function () use ($application, $actor, $reason): CandidateApplication {
+            if (! $this->canOverride($actor)) {
+                throw new DomainException('You are not allowed to let a candidate go ahead on a low rating.');
+            }
+
+            if ($reason === '') {
+                throw new DomainException('A reason is required to let a candidate go ahead on a low rating.');
+            }
+
+            if ($this->interviewRatings->awaitingPermission($application) === null) {
+                throw new DomainException('This candidate does not need permission: no interview rating is holding them back.');
+            }
+
+            $summary = $this->interviewRatings->summary($application);
+
+            $application->stageHistory()->create([
+                'previous_stage' => $application->current_stage,
+                'new_stage' => $application->current_stage,
+                'event' => StageHistoryEvent::LowRatingAllowed,
+                'previous_pipeline_stage_id' => $application->pipeline_stage_id,
+                'new_pipeline_stage_id' => $application->pipeline_stage_id,
+                'changed_by' => $actor->id,
+                'remarks' => $reason,
+                'is_override' => true,
+            ]);
+            AuditLog::record($application, 'low_rating_allowed', null, ['rating_percent' => $summary->percent(), 'pass_percent' => $summary->passPercent], $reason);
+
+            return $application;
         });
     }
 
@@ -473,6 +529,17 @@ class StageTransitionService
     }
 
     /**
+     * Why the interview rating keeps the application from its next stage, or null. Where several stages can be chosen
+     * the nearest one decides, as it asks for the least.
+     */
+    public function nextStageRatingBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application)->first();
+
+        return $next !== null ? $this->interviewRatings->stageBlocker($application, $next) : null;
+    }
+
+    /**
      * Every later stage an override may reach (forward-only on the canonical milestone order, and never past an offer
      * that is not accepted).
      *
@@ -604,6 +671,15 @@ class StageTransitionService
 
             return $change();
         });
+    }
+
+    private function guardInterviewRating(CandidateApplication $application, CandidateStage $stage): void
+    {
+        $blocker = $this->interviewRatings->stageBlocker($application, $stage);
+
+        if ($blocker !== null) {
+            throw new DomainException($blocker);
+        }
     }
 
     private function guardConfiguredMove(CandidateApplication $application, ?RequisitionPipelineStage $current, RequisitionPipelineStage $target, ?string $remarks): void

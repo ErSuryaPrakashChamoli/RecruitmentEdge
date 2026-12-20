@@ -13,10 +13,15 @@ use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\InterviewExporter;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
+use App\Filament\Support\InterviewRatings;
+use App\Models\CandidateApplication;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
+use App\Models\InterviewScorecard;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\InterviewFeedbackService;
+use App\Services\InterviewRatings\InterviewRatingService;
+use App\Services\InterviewRatings\InterviewRatingSummary;
 use App\Services\InterviewService;
 use DomainException;
 use Filament\Actions\Action;
@@ -27,11 +32,11 @@ use Filament\Actions\ExportAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
@@ -41,7 +46,11 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 
+/**
+ * @phpstan-import-type Snapshot from InterviewScorecard
+ */
 class InterviewsTable
 {
     use GuardsDomainExceptions;
@@ -57,7 +66,8 @@ class InterviewsTable
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
                 'interviewer',
-                'candidateApplication' => ['candidate', 'recruiter', 'requisition.designation', 'interviews'],
+                'feedback',
+                'candidateApplication' => ['candidate', 'recruiter', 'requisition.designation', 'interviews.feedback'],
             ]))
             ->columns([
                 TextColumn::make('candidateApplication.candidate.full_name')
@@ -74,7 +84,10 @@ class InterviewsTable
                 TextColumn::make('round_number')
                     ->label('Round')
                     ->formatStateUsing(fn (int $state): string => self::roundLabel($state))
-                    ->description(fn (Interview $record): ?string => self::nextBookedRoundNote($record))
+                    ->description(fn (Interview $record): HtmlString => new HtmlString(collect([$record->round_name, self::nextBookedRoundNote($record)])
+                        ->filter()
+                        ->map(fn (string $line): string => e($line))
+                        ->implode('<br>')))
                     ->sortable(),
                 TextColumn::make('interviewer.first_name')
                     ->label('Interviewer')
@@ -89,7 +102,8 @@ class InterviewsTable
                 TextColumn::make('status')
                     ->badge()
                     ->formatStateUsing(fn (InterviewStatus $state) => $state->label())
-                    ->color(fn (InterviewStatus $state) => $state->color()),
+                    ->color(fn (InterviewStatus $state) => $state->color())
+                    ->description(fn (Interview $record): ?string => $record->ratingPercent() !== null ? 'Rated '.InterviewRatingSummary::format($record->ratingPercent()) : null),
                 TextColumn::make('result')
                     ->badge()
                     ->formatStateUsing(fn (?InterviewResult $state) => $state?->label() ?? '—')
@@ -113,6 +127,7 @@ class InterviewsTable
                 self::rescheduleAction(),
                 self::holdAction(),
                 self::addFeedbackAction(),
+                InterviewRatings::action(),
                 self::completeAction(),
                 self::selectCandidateAction(),
                 self::scheduleNextRoundAction(),
@@ -239,7 +254,10 @@ class InterviewsTable
             ->modalHeading(fn (Interview $record): string => 'Schedule an interview for '.$record->candidateApplication->candidate->full_name)
             ->modalSubmitActionLabel('Schedule interview')
             ->fillForm(fn (Interview $record): array => ['round_number' => self::roundToSchedule($record)?->value])
-            ->schema([Grid::make(2)->schema(InterviewForm::schedulingFields())])
+            ->schema(fn (Interview $record): array => [
+                InterviewRatings::nextRoundNotice($record->candidateApplication, self::roundToSchedule($record)->value ?? $record->round_number),
+                Grid::make(2)->schema(InterviewForm::schedulingFields()),
+            ])
             ->action(fn (Interview $record, array $data) => self::performScheduleNextRound($record, $data));
     }
 
@@ -354,19 +372,37 @@ class InterviewsTable
             ->icon('heroicon-o-check-circle')
             ->modalDescription('At least one feedback entry must be recorded before an interview can be completed.')
             ->visible(fn (Interview $record) => ! $record->status->isTerminal())
-            ->schema([
-                Select::make('result')
-                    ->options(collect(InterviewResult::cases())->mapWithKeys(fn (InterviewResult $r) => [$r->value => $r->label()]))
-                    ->live()
-                    ->required(),
-                Select::make('rejection_reason_id')
-                    ->label('Rejection Reason')
-                    ->options(fn (): array => RecruitmentRejectionReason::groupedActiveOptions())
-                    ->searchable()
-                    ->required(fn (Get $get) => $get('result') === InterviewResult::Rejected->value)
-                    ->visible(fn (Get $get) => $get('result') === InterviewResult::Rejected->value),
-            ])
+            ->schema(fn (Interview $record): array => self::completeSchema($record))
             ->action(fn (Interview $record, array $data) => self::performComplete($record, $data));
+    }
+
+    /**
+     * "Selected" cannot be chosen while the rating is too low to go ahead (InterviewService refuses it too).
+     *
+     * @return array<int, Component>
+     */
+    public static function completeSchema(Interview $record): array
+    {
+        $ratings = app(InterviewRatingService::class);
+        $blocker = $ratings->completionBlocker($record);
+        $percent = $ratings->summary($record->candidateApplication, (int) $record->round_number)->percent();
+
+        return [
+            InterviewRatings::notice($record->candidateApplication, $blocker),
+            Text::make('Interview rating so far: '.InterviewRatingSummary::format($percent ?? 0).($ratings->passPercent() > 0 ? ". Pass mark: {$ratings->passPercent()}%." : '.'))
+                ->visible($percent !== null && $blocker === null),
+            Select::make('result')
+                ->options(collect(InterviewResult::cases())->mapWithKeys(fn (InterviewResult $r) => [$r->value => $r->label()]))
+                ->disableOptionWhen(fn (string $value): bool => $blocker !== null && $value === InterviewResult::Selected->value)
+                ->live()
+                ->required(),
+            Select::make('rejection_reason_id')
+                ->label('Rejection Reason')
+                ->options(fn (): array => RecruitmentRejectionReason::groupedActiveOptions())
+                ->searchable()
+                ->required(fn (Get $get) => $get('result') === InterviewResult::Rejected->value)
+                ->visible(fn (Get $get) => $get('result') === InterviewResult::Rejected->value),
+        ];
     }
 
     /**
@@ -401,9 +437,19 @@ class InterviewsTable
             ->color('success')
             ->icon('heroicon-o-trophy')
             ->requiresConfirmation()
-            ->modalDescription('Moves the application to the Selected stage.')
+            ->modalDescription(fn (Interview $record): ?string => self::selectionBlocker($record->candidateApplication) === null ? 'Moves the application to the Selected stage.' : null)
+            ->schema(fn (Interview $record): array => [InterviewRatings::notice($record->candidateApplication, self::selectionBlocker($record->candidateApplication))])
+            ->modalSubmitAction(fn (Interview $record): ?bool => self::selectionBlocker($record->candidateApplication) !== null ? false : null)
             ->visible(fn (Interview $record): bool => self::canSelectCandidate($record))
             ->action(fn (Interview $record) => self::performSelectCandidate($record));
+    }
+
+    /**
+     * Why the candidate cannot be selected on their interview rating, or null.
+     */
+    public static function selectionBlocker(CandidateApplication $application): ?string
+    {
+        return app(InterviewRatingService::class)->stageBlocker($application, CandidateStage::Selected);
     }
 
     public static function canSelectCandidate(Interview $record): bool
@@ -441,17 +487,18 @@ class InterviewsTable
             ->visible(fn (Interview $record): bool => ! $record->status->isTerminal()
                 && auth()->user() !== null
                 && app(InterviewFeedbackService::class)->canSubmit(auth()->user(), $record))
-            ->schema(self::feedbackSchema())
+            ->schema(fn (Interview $record): array => self::feedbackSchema($record->ratingScorecard()->snapshot()))
             ->action(fn (Interview $record, array $data) => self::performAddFeedback($record, $data));
     }
 
     /**
+     * @param  Snapshot  $scorecard  the round type's factors, or for a correction the ones first rated
      * @return array<int, Component>
      */
-    public static function feedbackSchema(): array
+    public static function feedbackSchema(array $scorecard): array
     {
         return [
-            ...self::ratingFields(),
+            ...self::ratingFields($scorecard),
             Select::make('recommendation')
                 ->options(collect(FeedbackRecommendation::cases())->mapWithKeys(fn (FeedbackRecommendation $r) => [$r->value => $r->label()]))
                 ->required(),
@@ -461,30 +508,41 @@ class InterviewsTable
     }
 
     /**
-     * Per-criterion 1–5 ratings plus the overall score, which InterviewFeedback defaults to the
-     * scaled criteria average when left blank.
+     * One 1–5 rating per factor, and the round's rating they add up to, which is never typed.
      *
+     * @param  Snapshot  $scorecard
      * @return array<int, Component>
      */
-    public static function ratingFields(): array
+    private static function ratingFields(array $scorecard): array
     {
         return [
-            Fieldset::make('Ratings (1–5)')
+            Fieldset::make("{$scorecard['name']}: ratings (1–5)")
                 ->columns(2)
                 ->columnSpanFull()
-                ->schema(collect(InterviewFeedback::RATING_CRITERIA)
-                    ->map(fn (string $label, string $key) => Select::make("ratings.{$key}")
-                        ->label($label)
-                        ->options(InterviewFeedback::ratingOptions()))
-                    ->values()
-                    ->all()),
-            TextInput::make('score')
-                ->label('Overall Score (1–10)')
-                ->numeric()
-                ->minValue(1)
-                ->maxValue(InterviewFeedback::SCORE_MAX)
-                ->helperText('Leave blank to use the average of the ratings.'),
+                ->schema(array_map(fn (array $factor): Select => Select::make("ratings.{$factor['key']}")
+                    ->label($factor['name'])
+                    ->hint("Weightage {$factor['weight']}%")
+                    ->helperText($factor['description'] ?? null)
+                    ->options(InterviewFeedback::ratingOptions())
+                    ->live()
+                    ->required(), $scorecard['factors'])),
+            Text::make(fn (Get $get): string => self::roundRatingNote($scorecard, $get('ratings')))
+                ->columnSpanFull(),
         ];
+    }
+
+    /**
+     * @param  Snapshot  $scorecard
+     * @param  array<string, mixed>|null  $ratings
+     */
+    private static function roundRatingNote(array $scorecard, ?array $ratings): string
+    {
+        $percent = InterviewFeedback::percentFrom($scorecard['factors'], $ratings);
+        $minimum = $scorecard['pass_percent'] !== null ? " This round needs at least {$scorecard['pass_percent']}%." : '';
+
+        return ($percent === null
+            ? 'The round rating is worked out from the ratings above and their weightage.'
+            : 'Round rating: '.InterviewRatingSummary::format($percent).'.').$minimum;
     }
 
     /**

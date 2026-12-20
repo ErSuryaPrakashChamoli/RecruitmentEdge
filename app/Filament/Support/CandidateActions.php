@@ -57,6 +57,8 @@ class CandidateActions
                 [CandidateApplicationsTable::advanceStageAction(), 'Move to next stage', 'advance progress shortlist screening pipeline stage', 'pipeline.transition'],
                 [ApplicationActions::scheduleInterview(), 'Schedule interview', 'book new create interview round meeting', 'interviews.manage'],
                 [ApplicationActions::inviteToSelfSchedule(), 'Invite to self-schedule an interview', 'slot link candidate picks time', 'interview-slots.manage'],
+                [InterviewRatings::action(), 'See interview ratings', 'score factors weightage pass mark rounds feedback review', 'interviews.manage'],
+                [InterviewRatings::allowAction(), 'Let a low-rated candidate go ahead', 'allow permission override exception rating pass mark', 'pipeline.override'],
                 [ApplicationActions::selectCandidate(), 'Select candidate', 'final choose hire selected', 'pipeline.transition'],
                 [CandidateApplicationsTable::raiseOfferAction(), 'Raise offer', 'new create make offer letter salary ctc', 'offers.manage'],
                 [ApplicationActions::addFollowup(), 'Add follow-up', 'new create reminder call task callback', 'followups.manage'],

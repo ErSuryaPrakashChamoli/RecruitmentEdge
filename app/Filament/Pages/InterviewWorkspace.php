@@ -2,14 +2,12 @@
 
 namespace App\Filament\Pages;
 
-use App\Enums\InterviewResult;
 use App\Enums\InterviewStatus;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
-use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\HierarchyService;
@@ -19,11 +17,9 @@ use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -171,18 +167,7 @@ class InterviewWorkspace extends Page
             ->color('success')
             ->icon('heroicon-o-check-circle')
             ->modalDescription('At least one feedback entry must be recorded before an interview can be completed.')
-            ->schema([
-                Select::make('result')
-                    ->options(collect(InterviewResult::cases())->mapWithKeys(fn ($r) => [$r->value => $r->label()]))
-                    ->live()
-                    ->required(),
-                Select::make('rejection_reason_id')
-                    ->label('Rejection Reason')
-                    ->options(fn (): array => RecruitmentRejectionReason::groupedActiveOptions())
-                    ->searchable()
-                    ->required(fn (Get $get) => $get('result') === InterviewResult::Rejected->value)
-                    ->visible(fn (Get $get) => $get('result') === InterviewResult::Rejected->value),
-            ])
+            ->schema(fn (array $arguments): array => InterviewsTable::completeSchema($this->resolveInterview($arguments['record'])))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performComplete($this->resolveInterview($arguments['record']), $data));
     }
 
@@ -201,7 +186,7 @@ class InterviewWorkspace extends Page
         return Action::make('addFeedback')
             ->label('Add Feedback')
             ->icon('heroicon-o-chat-bubble-left-right')
-            ->schema(InterviewsTable::feedbackSchema())
+            ->schema(fn (array $arguments): array => InterviewsTable::feedbackSchema($this->resolveInterview($arguments['interviewId'])->ratingScorecard()->snapshot()))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performAddFeedback(
                 $this->resolveInterview($arguments['interviewId']),
                 $data,

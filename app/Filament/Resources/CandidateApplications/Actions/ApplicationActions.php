@@ -7,10 +7,12 @@ use App\Enums\FollowupType;
 use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
+use App\Filament\Support\InterviewRatings;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
+use App\Models\InterviewScorecard;
 use App\Models\RecruitmentFollowup;
 use App\Services\Intelligence\EvidenceLookup;
 use App\Services\Intelligence\TalentSignalService;
@@ -82,7 +84,7 @@ class ApplicationActions
                     ->options(fn (): array => Interviewer::selectOptions())
                     ->placeholder('Any interviewer')
                     ->searchable(),
-                TextInput::make('round_name')->maxLength(255),
+                TextInput::make('round_name')->label('Round type')->datalist(fn (): array => array_values(InterviewScorecard::options()))->maxLength(255),
             ],
             run: function (CandidateApplication $record, array $data): void {
                 $scheduling = app(InterviewSchedulingService::class);
@@ -132,7 +134,9 @@ class ApplicationActions
             ->icon('heroicon-o-trophy')
             ->requiresConfirmation()
             ->modalHeading(fn (CandidateApplication $record): string => 'Select '.self::candidateName($record))
-            ->modalDescription('Moves the application to the Selected stage based on its latest completed interview.')
+            ->modalDescription(fn (CandidateApplication $record): ?string => InterviewsTable::selectionBlocker($record) === null ? 'Moves the application to the Selected stage based on its latest completed interview.' : null)
+            ->schema(fn (CandidateApplication $record): array => [InterviewRatings::notice($record, InterviewsTable::selectionBlocker($record))])
+            ->modalSubmitAction(fn (CandidateApplication $record): ?bool => InterviewsTable::selectionBlocker($record) !== null ? false : null)
             ->visible(function (CandidateApplication $record): bool {
                 $interview = self::latestSelectableInterview($record);
 

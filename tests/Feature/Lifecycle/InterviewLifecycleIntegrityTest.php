@@ -35,11 +35,11 @@ beforeEach(function (): void {
 });
 
 /**
- * @return array<string, string>
+ * @return array<string, mixed>
  */
 function interviewLifecycleFeedback(string $text = 'Clear communicator, strong SQL.'): array
 {
-    return ['recommendation' => 'recommend', 'feedback' => $text, 'ratings' => ['technical' => 4]];
+    return ['recommendation' => 'recommend', 'feedback' => $text, 'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4]];
 }
 
 test('an interview\'s status, time and interviewer cannot be written outside InterviewService', function (string $attribute, Closure $value): void {
@@ -116,7 +116,7 @@ test('completing the interview locks its feedback; later changes are audited cor
         ->and(fn () => $original->fresh()->update(['feedback' => 'rewritten']))->toThrow(LogicException::class, 'InterviewFeedbackService')
         ->and(fn () => $this->feedback->correct($original->fresh(), interviewLifecycleFeedback(), ' ', $this->managerUser))->toThrow(DomainException::class, 'reason');
 
-    $correction = $this->feedback->correct($original->fresh(), ['recommendation' => 'neutral', 'feedback' => 'Recorded against the wrong round'], 'Wrong round', $this->managerUser);
+    $correction = $this->feedback->correct($original->fresh(), [...interviewLifecycleFeedback('Recorded against the wrong round'), 'recommendation' => 'neutral'], 'Wrong round', $this->managerUser);
     $audit = AuditLog::query()->where('action', 'interview_feedback_corrected')->sole();
 
     expect($correction->version)->toBe(2)

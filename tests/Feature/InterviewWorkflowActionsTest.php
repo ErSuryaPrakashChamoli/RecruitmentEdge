@@ -3,7 +3,6 @@
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\InterviewResult;
-use App\Enums\InterviewRoundName;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
 use App\Filament\Resources\CandidateApplications\Pages\ViewCandidateApplication;
@@ -18,6 +17,7 @@ use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\InterviewFeedback;
+use App\Models\InterviewScorecard;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
@@ -54,20 +54,23 @@ test('the create interview page schedules through the service and advances the s
         ->and($application->refresh()->current_stage)->toBe(CandidateStage::InterviewScheduled);
 });
 
-test('the create interview page offers fixed round number and round name options', function (): void {
+test('the create interview page offers fixed round numbers and the active round types', function (): void {
+    $hrRound = InterviewScorecard::factory()->create(['name' => 'HR Round']);
+    InterviewScorecard::factory()->create(['name' => 'Old Round', 'is_active' => false]);
+
     Livewire::test(CreateInterview::class)
         ->assertFormFieldExists('round_number', fn (Select $field): bool => $field->getOptions() === [1 => 'First', 2 => 'Second', 3 => 'Third', 4 => 'Fourth', 5 => 'Final'])
-        ->assertFormFieldExists('round_name', fn (Select $field): bool => array_values($field->getOptions()) === ['HR Round', 'Sales Round', 'Operations Round', 'Final Round']);
+        ->assertFormFieldExists('scorecard_id', fn (Select $field): bool => $field->getOptions() === [$hrRound->id => 'HR Round']);
 });
 
-test('the create interview page saves the selected round number and round name', function (): void {
+test('the create interview page saves the selected round number and round type', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Screened]);
 
     Livewire::test(CreateInterview::class)
         ->fillForm([
             'candidate_application_id' => $application->id,
             'round_number' => InterviewRoundNumber::Final->value,
-            'round_name' => InterviewRoundName::HrRound->value,
+            'scorecard_id' => InterviewScorecard::factory()->create(['name' => 'HR Round'])->id,
             'interviewer_id' => Interviewer::factory()->create()->employee_id,
             'scheduled_at' => now()->addDay(),
             'mode' => 'in_person',

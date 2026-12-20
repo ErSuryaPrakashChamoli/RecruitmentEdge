@@ -223,8 +223,8 @@ class TalentSignalCalculator
         $feedback = $candidate->applications->flatMap(fn (CandidateApplication $a) => $a->interviews->flatMap->feedback);
 
         if ($feedback->isNotEmpty()) {
-            $criteria = collect(InterviewFeedback::RATING_CRITERIA)->except(RoleDnaBuilder::EXCLUDED_CRITERIA);
-            $averages = $criteria->mapWithKeys(fn (string $label, string $key) => [$label => $feedback->map(fn (InterviewFeedback $f) => $f->ratings[$key] ?? null)->filter()->avg()])->filter();
+            $usable = fn (InterviewFeedback $entry) => $entry->factorRatings()->reject(fn (array $factor): bool => RoleDnaBuilder::excludesCriterion($factor['key'], $factor['name']));
+            $averages = $feedback->flatMap($usable)->groupBy('name')->map(fn ($factors) => $factors->avg('rating'));
             $positive = $feedback->filter(fn (InterviewFeedback $f) => in_array($f->recommendation, [FeedbackRecommendation::Recommend, FeedbackRecommendation::StronglyRecommend], true))->count();
 
             $components['interviews'] = [
@@ -234,7 +234,7 @@ class TalentSignalCalculator
             ];
 
             foreach ($feedback->take(5) as $entry) {
-                $evidence[] = EvidenceItem::interviewer('interviews', 'Interview feedback', trim(($entry->recommendation?->label() ?? 'No recommendation').' · '.collect($entry->ratings ?? [])->except(RoleDnaBuilder::EXCLUDED_CRITERIA)->map(fn ($v, $k) => "{$k} {$v}/5")->implode(', ')), $entry, $entry->score !== null ? (float) $entry->score : null);
+                $evidence[] = EvidenceItem::interviewer('interviews', 'Interview feedback', trim(($entry->recommendation?->label() ?? 'No recommendation').' · '.$usable($entry)->map(fn (array $factor): string => "{$factor['name']} {$factor['rating']}/5")->implode(', ')), $entry, $entry->score !== null ? (float) $entry->score : null);
             }
         }
 

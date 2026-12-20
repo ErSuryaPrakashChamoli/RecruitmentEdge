@@ -5,6 +5,7 @@ namespace App\Filament\Resources\InterviewAvailabilitySlots\Schemas;
 use App\Enums\InterviewMode;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Models\Interviewer;
+use App\Models\InterviewScorecard;
 use App\Services\Metrics\MetricPeriod;
 use DateTimeZone;
 use Filament\Forms\Components\DateTimePicker;
@@ -38,7 +39,7 @@ class InterviewAvailabilitySlotForm
                             ->helperText('Leave empty to offer the slot for any position.')
                             ->options(fn (): array => RecruitmentRequisitionResource::applicationTargetQuery()->pluck('code', 'id')->all())
                             ->searchable(),
-                        TextInput::make('round_name')->maxLength(255),
+                        TextInput::make('round_name')->label('Round type')->datalist(fn (): array => array_values(InterviewScorecard::options()))->maxLength(255),
                         Select::make('timezone')
                             ->options(fn (): array => array_combine(DateTimeZone::listIdentifiers(), DateTimeZone::listIdentifiers()))
                             ->default(fn (): string => MetricPeriod::timezone())

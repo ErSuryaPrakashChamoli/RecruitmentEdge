@@ -23,6 +23,7 @@ use App\Filament\Resources\EmployeeReferrals\EmployeeReferralResource;
 use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Resources\Interviewers\InterviewerResource;
 use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\InterviewScorecards\InterviewScorecardResource;
 use App\Filament\Resources\JobPostings\JobPostingResource;
 use App\Filament\Resources\Locations\LocationResource;
 use App\Filament\Resources\OfferLetterTemplates\OfferLetterTemplateResource;
@@ -146,7 +147,7 @@ class PageGuide
             'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class],
             'More ways to find people' => [InformationSheetResource::class, JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
             'Targets and incentives' => [RecruitmentDailyTargetResource::class, RecruitmentIncentiveRuleResource::class, RecruiterIncentiveCalculationResource::class, RecruiterIncentivePaymentResource::class],
-            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, UserResource::class],
+            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, UserResource::class],
         ];
     }
 
@@ -377,6 +378,11 @@ class PageGuide
             InterviewerResource::class => [
                 'purpose' => 'The people who may be chosen as interviewers.',
                 'steps' => ['Add an employee as interviewer.', 'They can now be picked when you schedule an interview.'],
+                'next' => InterviewResource::class,
+            ],
+            InterviewScorecardResource::class => [
+                'purpose' => 'What each kind of interview round is rated on, and the rating a candidate needs to go ahead.',
+                'steps' => ['Open a round type, such as the HR Round, and set its factors and their weightage. Together they make 100%.', 'Say how much the round counts in the final rating, and a minimum of its own if it needs one.', 'Set the pass mark. Below it, a candidate cannot go to the next round or be selected, unless someone with override permission allows it with a reason.', 'Choose the round type when you schedule an interview. The interviewer then rates exactly those factors.'],
                 'next' => InterviewResource::class,
             ],
             CandidateSourceResource::class => [

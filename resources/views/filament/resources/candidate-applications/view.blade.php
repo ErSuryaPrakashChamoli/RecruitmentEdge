@@ -106,6 +106,13 @@
         @endif
     </div>
 
+    {{-- Interview ratings --}}
+    @if (\App\Filament\Support\InterviewRatings::canView($record))
+        <x-filament::section heading="Interview Ratings" description="Every round's ratings and how they add up" class="mt-6" collapsible>
+            @include('filament.components.interview-ratings', ['summary' => \App\Filament\Support\InterviewRatings::summary($record)])
+        </x-filament::section>
+    @endif
+
     {{-- Timeline --}}
     <x-filament::section heading="Recruitment Timeline" description="Every event on this application, most recent first" class="mt-6">
         <x-recruitment.timeline :events="$this->getTimeline()" />

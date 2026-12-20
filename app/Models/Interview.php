@@ -9,6 +9,7 @@ use App\Enums\MeetingProvider;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
+use App\Models\Concerns\ReferencesActiveMasterData;
 use Database\Factories\InterviewFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'candidate_application_id',
     'round_number',
     'round_name',
+    'scorecard_id',
     'interviewer_id',
     'scheduled_at',
     'mode',
@@ -37,7 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class Interview extends Model
 {
-    use Auditable, BelongsToTenant, GuardsLifecycleAttributes;
+    use Auditable, BelongsToTenant, GuardsLifecycleAttributes, ReferencesActiveMasterData;
 
     /** @use HasFactory<InterviewFactory> */
     use HasFactory;
@@ -56,6 +58,24 @@ class Interview extends Model
     public function lifecycleOwner(): string
     {
         return 'InterviewService';
+    }
+
+    /**
+     * @return array<string, class-string<Model>>
+     */
+    public function activeMasterDataReferences(): array
+    {
+        return ['scorecard_id' => InterviewScorecard::class];
+    }
+
+    protected static function booted(): void
+    {
+        // The name follows the chosen round type, so everything that shows round_name reads the same.
+        static::saving(function (self $interview): void {
+            if ($interview->isDirty('scorecard_id')) {
+                $interview->round_name = $interview->scorecard_id !== null ? $interview->scorecard()->first()?->name : ($interview->exists ? null : $interview->round_name);
+            }
+        });
     }
 
     protected function casts(): array
@@ -97,6 +117,33 @@ class Interview extends Model
         // Phase 8.4: a deleted employee's records keep their attribution (and stay visible to the
         // managers above them) — historical ownership is never silently dropped.
         return $this->belongsTo(Employee::class, 'interviewer_id')->withTrashed();
+    }
+
+    /**
+     * @return BelongsTo<InterviewScorecard, $this>
+     */
+    public function scorecard(): BelongsTo
+    {
+        return $this->belongsTo(InterviewScorecard::class, 'scorecard_id')->withTrashed();
+    }
+
+    /**
+     * What this round is rated on: its round type, or the organisation's default one.
+     */
+    public function ratingScorecard(): InterviewScorecard
+    {
+        return $this->scorecard ?? InterviewScorecard::fallback();
+    }
+
+    /**
+     * The round's rating as a percentage, or null while it has none. More than one current entry (older data) counts
+     * as their average.
+     */
+    public function ratingPercent(): ?float
+    {
+        $average = $this->feedback->whereNotNull('score_percent')->avg(fn (InterviewFeedback $feedback): float => (float) $feedback->score_percent);
+
+        return $average === null ? null : (float) $average;
     }
 
     /**

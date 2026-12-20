@@ -26,6 +26,8 @@ enum StageHistoryEvent: string
     case PipelineRemapped = 'pipeline_remapped';
     // The recruiter asked for one more interview round before the final; the stage is unchanged.
     case InterviewRoundAdded = 'interview_round_added';
+    // An authorised person let the candidate go ahead on ratings below the pass mark; the stage is unchanged.
+    case LowRatingAllowed = 'low_rating_allowed';
 
     public function label(): string
     {
@@ -39,6 +41,7 @@ enum StageHistoryEvent: string
             self::StageCorrected => 'Stage corrected',
             self::PipelineRemapped => 'Pipeline re-applied',
             self::InterviewRoundAdded => 'Interview round added',
+            self::LowRatingAllowed => 'Allowed to go ahead despite a low rating',
         };
     }
 

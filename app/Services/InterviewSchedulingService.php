@@ -21,6 +21,7 @@ use App\Models\InterviewSlotBooking;
 use App\Models\RecruitmentSetting;
 use App\Services\InformationSheets\InformationFormGate;
 use App\Services\Integrations\Calendar\CalendarSyncService;
+use App\Services\InterviewRatings\InterviewRatingService;
 use Carbon\CarbonInterface;
 use DateTimeZone;
 use DomainException;
@@ -53,6 +54,7 @@ class InterviewSchedulingService
         private readonly CandidateTimelineService $timeline,
         private readonly CalendarSyncService $calendarSync,
         private readonly InformationFormGate $informationForms,
+        private readonly InterviewRatingService $ratings,
     ) {}
 
     /**
@@ -150,6 +152,11 @@ class InterviewSchedulingService
         }
 
         $this->informationForms->ensureNotMissing($application);
+
+        // Booking would be refused (InterviewService::schedule), so the candidate is not sent a link that cannot work.
+        if (($blocker = $this->ratings->nextRoundBlocker($application, $this->interviews->nextRoundNumber($application))) !== null) {
+            throw new DomainException($blocker);
+        }
 
         $days = $validDays ?? (int) RecruitmentSetting::get('self_scheduling_invitation_days', 7);
 

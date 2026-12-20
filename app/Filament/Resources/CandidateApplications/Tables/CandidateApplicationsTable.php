@@ -15,6 +15,7 @@ use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Filament\Support\CandidateActions;
+use App\Filament\Support\InterviewRatings;
 use App\Models\CandidateApplication;
 use App\Models\CandidateStageHistory;
 use App\Models\Employee;
@@ -196,7 +197,8 @@ class CandidateApplicationsTable
         $transitions = app(StageTransitionService::class);
         $needsForm = $transitions->informationFormBlocker($record) !== null;
         $blocker = $transitions->interviewFeedbackBlocker($record);
-        $offerBlocker = $blocker === null ? $transitions->offerStageBlocker($record) : null;
+        $ratingBlocker = $transitions->nextStageRatingBlocker($record);
+        $offerBlocker = $blocker === null && $ratingBlocker === null ? $transitions->offerStageBlocker($record) : null;
         $offer = $offerBlocker !== null ? $record->offers()->latest('id')->first() : null;
         $choices = self::nextChoices($record);
         $journey = View::make('filament.components.stage-stepper')->viewData([
@@ -205,6 +207,7 @@ class CandidateApplicationsTable
             'waitsFor' => match (true) {
                 $needsForm => 'the candidate\'s information form is received',
                 $blocker !== null => 'the interview feedback is submitted',
+                $ratingBlocker !== null => 'the interview rating is high enough',
                 $offerBlocker !== null => match ($offer?->status) {
                     OfferStatus::Released => 'the candidate accepts the offer',
                     OfferStatus::Draft, OfferStatus::Initiated => 'the offer is released to the candidate',
@@ -223,8 +226,13 @@ class CandidateApplicationsTable
             return [
                 $journey,
                 self::interviewFeedbackNotice($record, $blocker),
-                ...(self::canOverrideStageMove($record) ? self::pipelineStageFields($record, mustOverride: true) : []),
+                ...($ratingBlocker === null && self::canOverrideStageMove($record) ? self::pipelineStageFields($record, mustOverride: true) : []),
             ];
+        }
+
+        // Nor for this one: someone authorised allows it first, which the notice leads to.
+        if ($ratingBlocker !== null) {
+            return [$journey, InterviewRatings::notice($record, $ratingBlocker)];
         }
 
         // No override for this one either: the offer itself moves the candidate on.
@@ -308,14 +316,15 @@ class CandidateApplicationsTable
     }
 
     /**
-     * False when the move waits for the information form, the offer, or interview feedback this person cannot override,
-     * so there is nothing to save.
+     * False when the move waits for the information form, a higher interview rating, the offer, or interview feedback
+     * this person cannot override, so there is nothing to save.
      */
     public static function canSubmitStageMove(CandidateApplication $record): bool
     {
         $transitions = app(StageTransitionService::class);
 
         return $transitions->informationFormBlocker($record) === null
+            && $transitions->nextStageRatingBlocker($record) === null
             && $transitions->offerStageBlocker($record) === null
             && (self::canOverrideStageMove($record) || $transitions->interviewFeedbackBlocker($record) === null);
     }

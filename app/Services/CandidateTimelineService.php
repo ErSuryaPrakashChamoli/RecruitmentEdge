@@ -15,6 +15,7 @@ use App\Models\CandidateStageHistory;
 use App\Models\CandidateTimelineEvent;
 use App\Models\Interview;
 use App\Models\Offer;
+use App\Services\InterviewRatings\InterviewRatingSummary;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -189,7 +190,7 @@ class CandidateTimelineService
             $events->push($this->entry(
                 icon: $history->is_override ? 'heroicon-o-shield-exclamation' : 'heroicon-o-arrow-right-circle',
                 color: $history->is_override ? 'warning' : $history->new_stage->color(),
-                title: $history->event === StageHistoryEvent::InterviewRoundAdded
+                title: in_array($history->event, [StageHistoryEvent::InterviewRoundAdded, StageHistoryEvent::LowRatingAllowed], true)
                     ? $history->event->label()
                     : 'Stage: '.$history->newStageLabel().($history->is_override ? ' (override)' : ''),
                 subtitle: 'by '.($history->changedBy?->fullName() ?? 'System'),
@@ -218,7 +219,7 @@ class CandidateTimelineService
                     subtitle: 'by '.($feedback->interviewer?->fullName() ?? '—'),
                     meta: collect([
                         $feedback->recommendation->label(),
-                        $feedback->score !== null ? "Score {$feedback->score}" : null,
+                        $feedback->score_percent !== null ? 'Rated '.InterviewRatingSummary::format((float) $feedback->score_percent) : null,
                         $feedback->ratingsSummary(),
                         $feedback->feedback,
                     ])->filter()->implode(' — '),

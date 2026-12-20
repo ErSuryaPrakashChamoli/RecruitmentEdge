@@ -18,8 +18,10 @@ use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
+use App\Models\InterviewScorecard;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\InformationSheets\InformationFormGate;
+use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use Carbon\CarbonInterface;
@@ -40,6 +42,7 @@ class InterviewService
         private readonly StageTransitionService $stageTransitions,
         private readonly NotificationDispatchService $notifications,
         private readonly InformationFormGate $informationForms,
+        private readonly InterviewRatingService $ratings,
     ) {}
 
     /**
@@ -47,9 +50,10 @@ class InterviewService
      * Interview Scheduled when it hasn't reached that stage yet (an application already past it —
      * e.g. scheduling round 2 after Interview 1 — keeps its stage), then notifies the interviewer
      * and the application's recruiter. The first interview is refused until the candidate's
-     * information form is received.
+     * information form is received. The round type is given as scorecard_id, or by its
+     * name in round_name. A further round is refused while the rounds before it are rated below the pass mark.
      *
-     * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
+     * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, scorecard_id?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
      */
     public function schedule(CandidateApplication $application, array $data, ?Employee $actor = null): Interview
     {
@@ -77,11 +81,16 @@ class InterviewService
         $interview = DB::transaction(function () use ($application, $data, $mode, $actor): Interview {
             $roundNumber = filled($data['round_number'] ?? null)
                 ? (int) $data['round_number']
-                : $this->stageTransitions->roundToBook($application)->value ?? $application->interviews()->count() + 1;
+                : $this->nextRoundNumber($application);
+
+            if (($blocker = $this->ratings->nextRoundBlocker($application, $roundNumber)) !== null) {
+                throw new DomainException($blocker);
+            }
 
             $interview = $application->interviews()->create([
                 'round_number' => $roundNumber,
                 'round_name' => $data['round_name'] ?? null,
+                'scorecard_id' => $data['scorecard_id'] ?? InterviewScorecard::findByName($data['round_name'] ?? null)?->id,
                 'interviewer_id' => $data['interviewer_id'],
                 'scheduled_at' => Carbon::parse($data['scheduled_at']),
                 'mode' => $mode,
@@ -272,6 +281,10 @@ class InterviewService
                 throw new DomainException("Cannot complete an interview that is already {$interview->status->label()}.");
             }
 
+            if ($result === InterviewResult::Selected && ($blocker = $this->ratings->completionBlocker($interview)) !== null) {
+                throw new DomainException($blocker.' Complete this round as On Hold or Rejected.');
+            }
+
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 'status' => InterviewStatus::Completed,
                 'result' => $result,
@@ -312,6 +325,14 @@ class InterviewService
             $this->stageTransitions->ensureInterviewFeedback($application);
             $this->stageTransitions->transitionTo($application, CandidateStage::Selected, $actor, 'Selected after interview round '.$interview->round_number);
         });
+    }
+
+    /**
+     * The round a new interview is when nobody says which: the one chosen for the candidate, else the next number.
+     */
+    public function nextRoundNumber(CandidateApplication $application): int
+    {
+        return $this->stageTransitions->roundToBook($application)->value ?? $application->interviews()->count() + 1;
     }
 
     public function canSelectCandidateFrom(Interview $interview): bool

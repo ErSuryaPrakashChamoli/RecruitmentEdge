@@ -4,18 +4,19 @@ namespace App\Filament\Resources\Interviews\Schemas;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\InterviewMode;
-use App\Enums\InterviewRoundName;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\MeetingProvider;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
+use App\Filament\Support\InterviewRatings;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
 use App\Models\Interviewer;
+use App\Models\InterviewScorecard;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\InformationSheets\InformationFormGate;
-use App\Services\StageTransitionService;
+use App\Services\InterviewService;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -55,23 +56,27 @@ class InterviewForm
     public static function schedulingFields(?CandidateApplication $application = null): array
     {
         return [
+            ...($application !== null ? [InterviewRatings::nextRoundNotice($application, app(InterviewService::class)->nextRoundNumber($application))] : []),
             Select::make('round_number')
                 ->options(collect(InterviewRoundNumber::cases())->mapWithKeys(fn (InterviewRoundNumber $round) => [$round->value => $round->label()]))
                 ->default(fn (): ?int => $application !== null
-                    ? (app(StageTransitionService::class)->roundToBook($application) ?? InterviewRoundNumber::tryFrom($application->interviews()->count() + 1))?->value
+                    ? InterviewRoundNumber::tryFrom(app(InterviewService::class)->nextRoundNumber($application))?->value
                     : null)
                 ->placeholder('Next round')
                 ->helperText('Leave blank to use the next round number.')
                 ->required(fn (?string $operation): bool => $operation === 'edit')
                 ->disabled(fn (?string $operation): bool => $operation === 'edit'),
-            Select::make('round_name')
-                ->options(collect(InterviewRoundName::cases())->mapWithKeys(fn (InterviewRoundName $round) => [$round->value => $round->label()])),
+            Select::make('scorecard_id')
+                ->label('Round type')
+                // Like the interviewer below: only the interview's own pages keep one that is no longer in use.
+                ->options(fn (?Model $record, ?string $operation): array => InterviewScorecard::options(self::ownInterview($record, $operation)?->scorecard_id))
+                ->placeholder(fn (?Model $record, ?string $operation): string => self::ownInterview($record, $operation)->round_name ?? InterviewScorecard::fallback()->name)
+                ->helperText('Decides what the interviewer rates. Set up under Templates & Setup → Interview Ratings.')
+                ->disabled(fn (?Model $record, ?string $operation): bool => (bool) self::ownInterview($record, $operation)?->feedback()->exists()),
             Select::make('interviewer_id')
                 ->label('Interviewer')
                 // Only the interview's own pages keep a since-removed interviewer selectable; a new round needs an active one.
-                ->options(fn (?Model $record, ?string $operation): array => Interviewer::selectOptions(
-                    $record instanceof Interview && in_array($operation, ['edit', 'view'], true) ? $record->interviewer_id : null,
-                ))
+                ->options(fn (?Model $record, ?string $operation): array => Interviewer::selectOptions(self::ownInterview($record, $operation)?->interviewer_id))
                 ->helperText(fn (?string $operation): string => $operation === 'edit'
                     ? 'Use "Reschedule" to change the interviewer or time — the candidate and calendar are updated.'
                     : 'Only employees on the interviewer list (Templates & Setup → Interviewers) are shown.')
@@ -122,6 +127,14 @@ class InterviewForm
         } elseif (! $isInPerson && $get('location') === self::DEFAULT_VENUE) {
             $set('location', null);
         }
+    }
+
+    /**
+     * The interview whose own edit or view page this is, or null when a new one is being scheduled.
+     */
+    private static function ownInterview(?Model $record, ?string $operation): ?Interview
+    {
+        return $record instanceof Interview && in_array($operation, ['edit', 'view'], true) ? $record : null;
     }
 
     private static function modeOf(mixed $mode): ?InterviewMode
