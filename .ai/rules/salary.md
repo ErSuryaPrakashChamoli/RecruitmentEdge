@@ -14,17 +14,18 @@ paths:
 - What the law asks for and was left out is said as a warning (`SalaryBreakup::warnings`), never blocked, and never shown to the candidate.
 
 ## RMS calculates as HumIQ does, and HumIQ is never changed for it
-2026-12-20 (owner: HumIQ is built and tested, RMS follows its configuration). RMS sends only the CTC, HumIQ splits it again for payroll, so the same structure must give the same amounts in both.
+2026-12-20 (owner: HumIQ is built and tested, RMS follows its configuration). What was changed in HumIQ the same day the owner asked for: all the company pays by law is part of the CTC there too, the PF charges, ESI and the welfare fund included (`payroll-2.6`, months from December 2026). RMS sends only the CTC, HumIQ splits it again for payroll, so the same structure must give the same amounts in both.
 
 - `SalaryMonth` is HumIQ's settling of a month and `ComponentFormulas` the formula HumIQ's builder writes for each component. Change neither on your own reasoning: `SalaryMatchesHumiqTest` compares them with salaries HumIQ's own code worked out (`tests/Fixtures/humiq/salary-breakups.json`). Never edit those figures by hand; they change only when HumIQ's do, worked out by HumIQ again.
 - A month is a twelfth of the whole CTC in whole rupees, a year is twelve months, so a year can miss the CTC by a few rupees. Parts that come to more than the CTC are paid in full and said as a warning, never cut.
 - PF, ESI and gratuity each have their own wages: Basic and DA, what the structure counts in full (`pf_wages`) or not at all (`esi_exempt`), and at least half of the pay.
 
 ## What is part of the CTC
-2026-12-20 (owner): the company's PF, ESI and labour welfare fund are always part of the CTC, like what is taken off the pay (PF, ESI, PT, LWF of the employee). The administrator chooses for gratuity and for the variable pay, per structure: `statutory.gratuity.in_ctc` and `statutory.variable.in_ctc` (both over the CTC unless chosen, as in HumIQ's Standard structure). Never offer the choice for another item (`StatutoryItem::hasCtcChoice()`). The PF administration charges and the statutory bonus stay over the CTC, as in HumIQ.
+2026-12-20 (owner: "everything would be part of ctc"): all the company pays each month by law, which is PF, the PF administration and insurance (EDLI) charges, ESI and the labour welfare fund, is always part of the CTC, like what is taken off the pay (PF, ESI, PT, LWF of the employee). The administrator chooses for gratuity and for the variable pay, per structure: `statutory.gratuity.in_ctc` and `statutory.variable.in_ctc` (both over the CTC unless chosen, as in HumIQ's Standard structure). Never offer the choice for another item (`StatutoryItem::hasCtcChoice()`). Only the statutory bonus stays over the CTC (HumIQ's breakup has none). Offers released before that day keep the breakup they were released with, PF charges over the CTC.
 
 - Split or added up, the same parts count. `fixed_salary` is the CTC less the variable pay that is part of it (`SalaryBreakup::fixedPay()`). `gross_monthly` is before the variable pay is taken out.
-- The welfare fund is the one place where RMS differs from HumIQ, which pays it on top of the CTC: the rest component is less by at most ₹70 a month. It is given to `SalaryMonth` from outside and set aside monthly; `lwf_employer` is not a name administrators can use in formulas.
+- The charges and whatever else the formula of the rest does not name come off that component (`SalaryMonth`), as in HumIQ. `pf_charges` is not a name administrators can use either.
+- The company's welfare fund works as in HumIQ: a twelfth of the year's share in the state, rounded up to a whole rupee so that nothing is left over the CTC (₹1 to ₹70 a month), comes off the component that takes the rest, or the only one there is; where the CTC is added up it is added. No formula names it: `lwf_employer` is not a name administrators can use. Its row says what is set aside (twelve months of it), its note what is paid and when.
 - The variable pay can never be more than the CTC: HumIQ refuses such an offer.
 
 ## The administrator decides the split, never the code

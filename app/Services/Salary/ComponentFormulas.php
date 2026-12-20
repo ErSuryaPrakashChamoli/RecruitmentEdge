@@ -4,7 +4,6 @@ namespace App\Services\Salary;
 
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentType;
-use App\Enums\StatutoryItem;
 
 /**
  * The formula each component of a salary structure runs, for the amount of a month, written as HumIQ's structure builder
@@ -39,8 +38,8 @@ final class ComponentFormulas
     }
 
     /**
-     * What is left of the CTC after every other part of it and the company's shares. The gratuity comes off this amount
-     * afterwards (SalaryMonth), as in HumIQ. Only the welfare fund is RMS's own: HumIQ pays it on top of the CTC.
+     * What is left of the CTC after every other part of it and the company's shares. The gratuity, the PF
+     * charges and the company's welfare fund come off this amount afterwards (SalaryMonth), as in HumIQ.
      *
      * @param  array<string, mixed>  $component
      * @param  array<string, array<string, mixed>>  $parts
@@ -55,7 +54,6 @@ final class ComponentFormulas
             ...array_values(array_diff(array_keys($parts), [$component['key']])),
             ...(array_any($earnings, SalaryStructureDefinition::countsForPf(...)) ? ['pf_employer'] : []),
             ...(array_any($earnings, SalaryStructureDefinition::countsForEsi(...)) ? ['esi_employer'] : []),
-            ...(($statutory[StatutoryItem::LabourWelfareFund->value]['on'] ?? false) ? [SalaryMonth::WELFARE_FUND] : []),
             ...(SalaryStructureDefinition::variableIsInsideCtc($statutory) ? ['variable_target_annual / 12'] : []),
         ]).')';
     }

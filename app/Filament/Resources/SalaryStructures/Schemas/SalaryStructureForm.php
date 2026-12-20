@@ -485,7 +485,7 @@ class SalaryStructureForm
             ->live();
 
         return Section::make('Part of the CTC, or not')
-            ->description(fn (): ?string => $isIndia() ? 'PF, ESI, professional tax and the labour welfare fund are always part of the CTC: the company\'s share and the employee\'s.' : null)
+            ->description(fn (): ?string => $isIndia() ? 'PF with its administration and insurance charges, ESI, professional tax and the labour welfare fund are always part of the CTC: the company\'s share and the employee\'s.' : null)
             ->columns(['default' => 1, 'md' => 2])
             ->schema([
                 $choice(StatutoryItem::Gratuity->value, 'Over the CTC')
@@ -533,7 +533,7 @@ class SalaryStructureForm
     private static function explanation(StatutoryItem $item): string
     {
         return match ($item) {
-            StatutoryItem::ProvidentFund => 'All over India. The company and the employee each pay a share.',
+            StatutoryItem::ProvidentFund => 'All over India. The company and the employee each pay a share, and the company pays the administration and insurance charges.',
             StatutoryItem::StateInsurance => 'All over India, up to a limit of wages. Above it nothing is taken.',
             StatutoryItem::Gratuity => 'All over India. Set aside monthly, paid on leaving.',
             StatutoryItem::StatutoryBonus => 'All over India, up to a limit of wages. Paid once a year, over the CTC.',

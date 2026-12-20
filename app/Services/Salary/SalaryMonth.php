@@ -15,25 +15,29 @@ use DomainException;
  *
  * - A month is a twelfth of the whole CTC. The variable pay comes off the monthly pay only where a formula takes it off.
  * - Every component is a whole rupee, read by the ones after it. None is cut down when the CTC does not stretch to it.
- * - The company's PF, ESI and gratuity depend on the pay and the pay on them, so all are worked out in turns until none
- *   changes. Where rounding makes ESI or gratuity take turns for ever, the higher amount stays.
- * - ESI inside the CTC is worked out as if due, and dropped when the pay that leaves is above its limit.
- *
- * One thing is not HumIQ's: the company's welfare fund, which the owner wants part of the CTC (2026-12-20) and HumIQ pays
- * on top of it. It is given from outside and is nothing for a state without one.
+ * - All the company pays by law comes out of the CTC: PF, the PF administration and insurance charges, ESI and the welfare
+ *   fund. What the formula of the component that takes the rest does not name itself comes off that component.
+ * - These amounts and the gratuity depend on the pay and the pay on them, so all are worked out in turns until none changes.
+ *   Where rounding makes one take turns for ever, the higher amount stays, so the CTC is never exceeded. One that stayed
+ *   while the others still moved goes back to what is due when the month holds with it.
+ * - ESI is worked out as if due, and dropped when the pay that leaves is above its limit.
+ * - The welfare fund is given from outside (SalaryCalculator::settled). It is nothing for a state without one.
  */
 final class SalaryMonth
 {
-    /** What the formula of the rest calls the welfare fund. Not offered to administrators: HumIQ does not know it. */
-    public const string WELFARE_FUND = 'lwf_employer';
+    private const int TURNS = 60;
 
-    private const int TURNS = 20;
+    /** What the company pays by law each month, with its name in formulas. The charges have none administrators can use. */
+    private const array SHARES = ['pf' => 'pf_employer', 'charges' => 'pf_charges', 'esi' => 'esi_employer'];
 
     /** @var array<string, float> what each component comes to, by key; the deductions too */
     public private(set) array $amounts = [];
 
     /** The company's share of PF. */
     public private(set) float $pf = 0.0;
+
+    /** The PF administration and insurance (EDLI) charges. */
+    public private(set) float $pfCharges = 0.0;
 
     public private(set) float $pfWages = 0.0;
 
@@ -71,7 +75,10 @@ final class SalaryMonth
     private readonly array $formulas;
 
     /** The component the gratuity inside the CTC comes off. */
-    private readonly ?string $gives;
+    private readonly ?string $givesGratuity;
+
+    /** The component that gives up what the company pays by law. */
+    private readonly ?string $givesShares;
 
     private readonly ?StatutoryRule $wagesRule;
 
@@ -91,7 +98,8 @@ final class SalaryMonth
 
         $this->gratuityInside = $terms->gives(StatutoryItem::Gratuity) && $terms->isInsideCtc(StatutoryItem::Gratuity);
         $this->gratuityComesOff = $this->gratuityInside && ! $this->addsUp;
-        $this->gives = $this->gratuityComesOff ? $this->givesForGratuity() : null;
+        $this->givesGratuity = $this->gratuityComesOff ? $this->takesTheRest() : null;
+        $this->givesShares = $this->addsUp ? null : $this->takesTheRest() ?? $this->onlyFromTheCtc();
 
         $this->settle();
     }
@@ -111,130 +119,162 @@ final class SalaryMonth
 
     private function settle(): void
     {
-        // Employer ESI comes out of the gross pay wherever a formula takes it out.
-        $esiCounts = array_any($this->formulas, fn (?string $formula): bool => $formula !== null && in_array('esi_employer', SalaryFormula::names($formula), true));
-        $gratuity = 0.0;
-        $gratuityTried = [];
-        $gratuityStays = false;
-        $pf = null;
-        $esi = null;
+        $taken = ['pf' => null, 'charges' => null, 'esi' => null, 'gratuity' => 0.0];
         $esiAssumed = true;
-        $esiTried = [];
-        $esiStays = false;
+        $tried = [];
+        $stays = [];
 
         for ($turn = 0; $turn < self::TURNS; $turn++) {
-            $run = $this->run($gratuity, $pf, $esi, $esiAssumed, $esiCounts);
-            $settled = $this->gratuityOn($run['amounts']);
+            $run = $this->run($taken, $esiAssumed);
+            $used = $run['used'];
+            $open = array_filter($run['due'], fn (float $due, string $share): bool => $used[$share] !== null && (isset($stays[$share]) ? $due > $used[$share] : $due !== $used[$share]), ARRAY_FILTER_USE_BOTH);
 
-            if (($this->wagesRule === null && $run['used']['gross'] === null || $run['used']['pf'] === null || abs($run['used']['pf'] - $run['pf']) < 0.005)
-                && (! $this->gratuityComesOff || $gratuityStays || abs($settled - $gratuity) < 0.01)
-                && ($run['used']['esi'] === null || $esiStays || abs($run['used']['esi'] - $run['esiTarget']) < 0.005)) {
-                if ($run['used']['esi'] !== null && $esiAssumed && ! $run['esi']['covered']) {
-                    [$esiAssumed, $esi, $esiStays] = [false, 0.0, false];
-
-                    continue;
+            if ($open === []) {
+                if ($used['esi'] === null || ! $esiAssumed || $run['esi']['covered']) {
+                    break;
                 }
 
-                break;
+                // Nothing is due above the limit, so the others are worked out afresh on the pay that has it back.
+                [$taken['esi'], $esiAssumed, $tried, $stays] = [0.0, false, [], []];
+
+                continue;
             }
 
-            if (($this->wagesRule !== null || $run['used']['gross'] !== null) && $run['used']['pf'] !== null) {
-                $pf = $run['pf'];
-            }
-
-            if ($this->gratuityComesOff && ! $gratuityStays) {
-                if (in_array($settled, $gratuityTried, true)) {
-                    [$gratuity, $gratuityStays] = [max($gratuity, $settled), true];
-                } else {
-                    $gratuityTried[] = $gratuity;
-                    $gratuity = $settled;
+            foreach ($open as $share => $due) {
+                if (isset($stays[$share]) || in_array($due, $tried[$share] ?? [], true)) {
+                    $stays[$share] = true;
+                    $due = max($due, $used[$share]);
                 }
-            }
 
-            if ($run['used']['esi'] !== null && ! $esiStays) {
-                if (in_array($run['esiTarget'], $esiTried, true)) {
-                    [$esi, $esiStays] = [max($run['esiTarget'], $run['used']['esi']), true];
-                } else {
-                    $esiTried[] = $run['used']['esi'];
-                    $esi = $run['esiTarget'];
-                }
+                $tried[$share][] = $used[$share];
+                $taken[$share] = $due;
             }
         }
 
+        $run = $this->givenBack($run, $taken, $esiAssumed);
+        $used = $run['used'];
         $this->amounts = $run['amounts'];
-        $this->pf = $run['pf'];
+        $this->pf = $used['pf'] ?? $run['due']['pf'];
+        $this->pfCharges = $used['charges'] ?? $run['due']['charges'];
         $this->pfWages = $this->pfWagesOf($run['amounts']);
         $this->esiWages = $this->esiWagesOf($run['amounts']);
-        $this->esiEmployer = $esiCounts ? $run['used']['esi'] ?? 0.0 : $run['esi']['employer'];
+        $this->esiEmployer = $used['esi'] ?? $run['esi']['employer'];
         $this->esiEmployee = $run['esi']['employee'];
         $this->hasEsi = $run['esi']['covered'];
         $this->wages = $this->wagesOf($run['amounts'], array_keys($this->earnings), $this->core());
-        $this->gratuity = $gratuityStays ? $gratuity : $settled;
-        $this->amounts += $this->deductions($run['used']['pf'] ?? $run['pf'], $esiCounts ? $this->esiEmployer : null);
+        $this->gratuity = $used['gratuity'] ?? $run['due']['gratuity'];
+        $this->amounts += $this->deductions();
     }
 
     /**
-     * Every component once, with the company's shares as known so far. The first time they are worked out on the components
-     * above the one that asks for them.
+     * The month with every amount that stayed too high put back to what is due, one at a time, unless that asks for more.
      *
-     * @return array{amounts: array<string, float>, used: array{pf: float|null, esi: float|null, gross: float|null}, pf: float, esi: array{covered: bool, employee: float, employer: float}, esiTarget: float}
+     * @param  array<string, mixed>  $run  see run()
+     * @param  array{pf: float|null, charges: float|null, esi: float|null, gratuity: float}  $taken
+     * @return array<string, mixed>
      */
-    private function run(float $gratuity, ?float $pf, ?float $esi, bool $esiAssumed, bool $esiCounts): array
+    private function givenBack(array $run, array $taken, bool $esiAssumed): array
+    {
+        do {
+            $isGivenBack = false;
+
+            foreach (array_keys($run['due']) as $share) {
+                if ($run['used'][$share] === null || $run['due'][$share] >= $run['used'][$share]) {
+                    continue;
+                }
+
+                $less = [...$taken, $share => $run['due'][$share]];
+                $trial = $this->run($less, $esiAssumed);
+
+                if ($trial['esi']['covered'] === $run['esi']['covered'] && ! array_any($trial['due'], fn (float $due, string $share): bool => $trial['used'][$share] !== null && $due > $trial['used'][$share])) {
+                    [$run, $taken, $isGivenBack] = [$trial, $less, true];
+                }
+            }
+        } while ($isGivenBack);
+
+        return $run;
+    }
+
+    /**
+     * Every component once, with what the company pays as known so far. The first time it is worked out on the components
+     * above the one that asks for it.
+     *
+     * @param  array{pf: float|null, charges: float|null, esi: float|null, gratuity: float}  $taken
+     * @return array{amounts: array<string, float>, used: array{pf: float|null, charges: float|null, esi: float|null, gratuity: float|null}, due: array{pf: float, charges: float, esi: float, gratuity: float}, esi: array{covered: bool, employee: float, employer: float}}
+     */
+    private function run(array $taken, bool $esiAssumed): array
     {
         $amounts = [];
-        $used = ['pf' => null, 'esi' => null, 'gross' => null];
-        $known = $this->known($amounts, $used, $gratuity, $pf, $esi, $esiCounts);
+        $used = array_fill_keys(array_keys(self::SHARES), null);
+        $share = function (string $share) use (&$amounts, &$used, $taken): float {
+            return $used[$share] = $taken[$share] ?? $this->dueOn($amounts)[$share];
+        };
+        $known = $this->known($amounts, $share, $taken['gratuity']);
 
         foreach ($this->parts as $key => $component) {
             $formula = $this->formulas[$key];
             $amount = self::whole($formula !== null ? SalaryFormula::evaluate([...$component, 'formula' => $formula], $known) : (float) ($this->terms->amounts[$key] ?? 0));
+            $names = SalaryFormula::names((string) $formula);
 
-            if ($key === $this->gives && array_intersect(['gratuity_ctc', 'gross_monthly'], SalaryFormula::names((string) $formula)) === []) {
-                $amount = self::whole($amount - $gratuity);
+            if ($key === $this->givesGratuity && array_intersect(['gratuity_ctc', 'gross_monthly'], $names) === []) {
+                $amount = self::whole($amount - $taken['gratuity']);
+            }
+
+            if ($key === $this->givesShares && ! in_array('gross_monthly', $names, true)) {
+                $amount = self::whole($amount - array_sum(array_map($share, array_keys(array_diff(self::SHARES, $names)))) - $this->fund);
             }
 
             $amounts[$key] = $amount;
         }
 
+        $due = $this->dueOn($amounts);
+
         return [
             'amounts' => $amounts,
-            'used' => $used,
-            'pf' => $this->pfOn($amounts),
+            'used' => [...$used, 'gratuity' => $this->gratuityComesOff ? $taken['gratuity'] : null],
+            'due' => [...$due, 'esi' => $esiAssumed ? $due['esi'] : 0.0, 'gratuity' => $this->gratuityOn($amounts)],
             'esi' => $this->esiOn($amounts, assumed: false),
-            'esiTarget' => $esiAssumed ? $this->esiOn($amounts, assumed: true)['employer'] : 0.0,
         ];
     }
 
     /**
-     * What a formula can ask for, and a note of which of the company's shares it was given.
+     * What the company pays by law on these components, ESI as if the pay were within its limit.
+     *
+     * @param  array<string, float>  $amounts
+     * @return array{pf: float, charges: float, esi: float}
+     */
+    private function dueOn(array $amounts): array
+    {
+        $fund = $this->terms->gives(StatutoryItem::ProvidentFund)
+            ? StatutoryMath::providentFund($this->pfWagesOf($amounts), $this->rules->countryRule(StatutoryItem::ProvidentFund, $this->terms->on), $this->terms->pfStopsAtCeiling())
+            : ['employer' => 0.0, 'charges' => 0.0];
+
+        return ['pf' => $fund['employer'], 'charges' => $fund['charges'], 'esi' => $this->esiOn($amounts, assumed: true)['employer']];
+    }
+
+    /**
+     * What a formula can ask for.
      *
      * @param  array<string, float>  $amounts  the components worked out so far
-     * @param  array{pf: float|null, esi: float|null, gross: float|null}  $used
+     * @param  Closure(string): float  $share  one of SHARES
      */
-    private function known(array &$amounts, array &$used, float $gratuity, ?float $pf, ?float $esi, bool $esiCounts): Closure
+    private function known(array &$amounts, Closure $share, float $gratuity): Closure
     {
         $position = SalaryFormula::position($this->terms->position);
-        $fund = function () use (&$amounts, &$used, $pf): float {
-            return $used['pf'] = $pf ?? $this->pfOn($amounts);
-        };
-        $insurance = function () use (&$amounts, &$used, $esi): float {
-            return $used['esi'] = $esi ?? $this->esiOn($amounts, assumed: true)['employer'];
-        };
         $inside = $this->gratuityComesOff ? $gratuity : 0.0;
 
-        return function (string $name) use (&$amounts, &$used, $fund, $insurance, $inside, $esiCounts, $position): float|string|null {
+        return function (string $name) use (&$amounts, $share, $inside, $position): float|string|null {
             return match (true) {
                 array_key_exists($name, $amounts) => $amounts[$name],
                 $name === 'ctc_annual' => $this->terms->ctc,
                 $name === 'ctc_monthly' => $this->month,
-                $name === 'gross_monthly' => $used['gross'] = $this->addsUp
+                $name === 'gross_monthly' => $this->addsUp
                     ? (float) array_sum(array_intersect_key($amounts, $this->earnings))
-                    : round($this->month - $fund() - ($esiCounts ? $insurance() : 0.0) - $this->fund - $inside, 2),
+                    : round($this->month - array_sum(array_map($share, array_keys(self::SHARES))) - $this->fund - $inside, 2),
                 $name === 'variable_target_annual' => $this->terms->variable,
-                $name === 'pf_employer' => $fund(),
-                $name === 'esi_employer' => $insurance(),
+                $name === 'pf_employer' => $share('pf'),
+                $name === 'esi_employer' => $share('esi'),
                 $name === 'gratuity_ctc' => $inside,
-                $name === self::WELFARE_FUND => $this->fund,
                 default => $position[$name] ?? null,
             };
         };
@@ -245,11 +285,11 @@ final class SalaryMonth
      *
      * @return array<string, float>
      */
-    private function deductions(float $pf, ?float $esi): array
+    private function deductions(): array
     {
         $amounts = $this->amounts;
-        $used = ['pf' => null, 'esi' => null, 'gross' => null];
-        $known = $this->known($amounts, $used, $this->gratuity, $pf, $esi, $esi !== null);
+        $paid = ['pf' => $this->pf, 'charges' => $this->pfCharges, 'esi' => $this->esiEmployer];
+        $known = $this->known($amounts, fn (string $share): float => $paid[$share], $this->gratuity);
         $deductions = [];
 
         foreach ($this->terms->components as $component) {
@@ -302,13 +342,23 @@ final class SalaryMonth
     /**
      * The last monthly component worked out from the CTC less other components; null when there is none.
      */
-    private function givesForGratuity(): ?string
+    private function takesTheRest(): ?string
     {
         return array_find_key(array_reverse($this->earnings, true), function (array $component, string $key): bool {
             $uses = $this->formulas[$key] !== null ? SalaryFormula::names($this->formulas[$key]) : [];
 
             return array_intersect($uses, ['ctc_monthly', 'ctc_annual', 'gross_monthly']) !== [] && array_intersect($uses, array_diff(array_keys($this->parts), [$key])) !== [];
         });
+    }
+
+    /**
+     * The only monthly component, when it is worked out from the CTC: all that is left of the CTC is that one.
+     */
+    private function onlyFromTheCtc(): ?string
+    {
+        $key = count($this->earnings) === 1 ? array_key_first($this->earnings) : null;
+
+        return $key !== null && $this->formulas[$key] !== null && array_intersect(SalaryFormula::names($this->formulas[$key]), ['ctc_monthly', 'ctc_annual', 'gross_monthly']) !== [] ? $key : null;
     }
 
     /**
@@ -357,16 +407,6 @@ final class SalaryMonth
         $counted = array_keys(array_filter($this->earnings, SalaryStructureDefinition::countsForEsi(...)));
 
         return $this->wagesOf($amounts, $counted, array_intersect($counted, $this->core()));
-    }
-
-    /**
-     * @param  array<string, float>  $amounts
-     */
-    private function pfOn(array $amounts): float
-    {
-        return $this->terms->gives(StatutoryItem::ProvidentFund)
-            ? StatutoryMath::providentFund($this->pfWagesOf($amounts), $this->rules->countryRule(StatutoryItem::ProvidentFund, $this->terms->on), $this->terms->pfStopsAtCeiling())['employer']
-            : 0.0;
     }
 
     /**

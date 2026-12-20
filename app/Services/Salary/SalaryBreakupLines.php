@@ -27,6 +27,7 @@ final class SalaryBreakupLines
     {
         $company = $breakup->rowsOf(SalaryBreakup::COMPANY);
         $deductions = $breakup->rowsOf(SalaryBreakup::DEDUCTION);
+        // Breakups frozen before 20 December 2026 have the PF charges over the CTC, where only the company sees them.
         $over = array_filter($breakup->rowsOf(SalaryBreakup::OVER_CTC), fn (array $row): bool => ! $forCandidate || $row['key'] !== 'pf_charges');
         $variable = self::amounts($breakup->rowsOf(SalaryBreakup::VARIABLE));
         $lines = [
@@ -77,13 +78,13 @@ final class SalaryBreakupLines
 
     /**
      * Whether the rows of a year miss the CTC by no more than what rounding twelve months makes: half a rupee a month either
-     * way for the pay and as much for the welfare fund, and a rupee less where ESI and the pay follow each other.
+     * way, and up to a rupee more where the company's shares and the pay follow each other.
      */
     private static function isRounded(SalaryBreakup $breakup): bool
     {
         $missing = $breakup->ctc - $breakup->fixed()['yearly'] - ($breakup->variableInCtc ? $breakup->variable : 0);
 
-        return abs($missing) >= 0.5 && $missing >= -12 && $missing <= 24;
+        return abs($missing) >= 0.5 && $missing >= -12 && $missing <= 18;
     }
 
     public static function money(float $amount): string

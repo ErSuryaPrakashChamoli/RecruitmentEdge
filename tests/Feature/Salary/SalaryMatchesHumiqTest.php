@@ -25,7 +25,7 @@ function humiqSalaries(): array
  */
 function asInRms(array $structure, array $choice = []): array
 {
-    $given = ['pf' => $choice['pf'] ?? true, 'esi' => $choice['esi'] ?? true, 'gratuity' => $choice['gratuity'] ?? true];
+    $given = ['pf' => $choice['pf'] ?? true, 'esi' => $choice['esi'] ?? true, 'gratuity' => $choice['gratuity'] ?? true, 'lwf' => true];
 
     return [
         'components' => SalaryStructureDefinition::components($structure['components']),
@@ -51,7 +51,7 @@ test('every salary comes to what HumIQ works out', function (string $name): void
             'ctc' => (float) $case['ctc'],
             'variable' => (float) $case['variable'],
             ...asInRms(humiqSalaries()['structures'][$name], $case['choice']),
-            'state' => null,
+            'state' => $case['state'],
             'on' => '2027-01-04',
             'amounts' => array_map(floatval(...), $case['amounts']),
             'withDisability' => $case['choice']['disability'] ?? false,
@@ -62,7 +62,7 @@ test('every salary comes to what HumIQ works out', function (string $name): void
         $ours = [
             ...array_map(fn (string $key): float => $monthly[$key] ?? 0.0, array_combine(array_keys($humiq['components']), array_keys($humiq['components']))),
             'gross' => $breakup->gross()['monthly'],
-            ...array_map(fn (string $key): float => $monthly[$key] ?? 0.0, array_combine($shares = ['pf_employer', 'pf_employee', 'esi_employer', 'esi_employee', 'gratuity'], $shares)),
+            ...array_map(fn (string $key): float => $monthly[$key] ?? 0.0, array_combine($shares = ['pf_employer', 'pf_charges', 'pf_employee', 'esi_employer', 'esi_employee', 'gratuity', 'lwf_employer'], $shares)),
             'too_much' => array_any($breakup->warnings, fn (string $warning): bool => str_contains($warning, 'more than the CTC')),
         ];
 
@@ -74,7 +74,7 @@ test('every salary comes to what HumIQ works out', function (string $name): void
         $theirs = [...$humiq['components'], ...array_intersect_key($humiq, $ours)];
 
         if ($ours != $theirs) {
-            $different[] = ['ctc' => $case['ctc'], 'choice' => $case['choice'], 'ours' => array_diff_assoc($ours, $theirs), 'humiq' => array_diff_assoc($theirs, $ours)];
+            $different[] = ['ctc' => $case['ctc'], 'state' => $case['state'], 'choice' => $case['choice'], 'ours' => array_diff_assoc($ours, $theirs), 'humiq' => array_diff_assoc($theirs, $ours)];
         }
     }
 
@@ -92,7 +92,8 @@ test('every component runs the formula HumIQ\'s builder writes for it', function
 })->with('structures of both systems');
 
 /**
- * Owner, 2026-12-20: PF, ESI and the welfare fund are always part of the CTC; only gratuity and the variable pay are a choice.
+ * Owner, 2026-12-20: PF with its charges, ESI and the welfare fund are always part of the CTC; only gratuity and the variable
+ * pay are a choice.
  */
 test('only gratuity and the variable pay can be put in the CTC or over it', function (bool $inCtc, array $inside): void {
     $statutory = SalaryStructureDefinition::statutory(array_fill_keys([...array_column(StatutoryItem::cases(), 'value'), 'variable'], ['on' => true, 'in_ctc' => $inCtc]));

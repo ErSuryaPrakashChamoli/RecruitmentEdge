@@ -55,11 +55,11 @@ test('an offer gets its breakup from the CTC alone', function (): void {
 
     expect($breakup->structure)->toBe('Standard')
         ->and($breakup->state)->toBe('MH')
-        // Twelve whole-rupee months, 13 of each set aside for the 150 a year the company pays into the welfare fund.
-        ->and($breakup->fixed()['yearly'])->toEqual(599994)
+        // Twelve months, 13 of each set aside for what the company pays into the welfare fund.
+        ->and($breakup->fixed()['yearly'])->toEqual(600000)
         ->and($breakup->row('variable')['yearly'])->toEqual(60000)
-        // 12% of half of the 47,158 a month: by law at least half of the pay counts as wages, and Basic is less than that.
-        ->and($breakup->row('pf_employee')['monthly'])->toEqual(2829)
+        // 12% of half of the 46,937 a month: by law at least half of the pay counts as wages, and Basic is less than that.
+        ->and($breakup->row('pf_employee')['monthly'])->toEqual(2816)
         ->and($breakup->row('pt'))->not->toBeNull();
 });
 
@@ -156,7 +156,7 @@ test('a statutory item that is not optional stays, whatever a browser sends', fu
     $this->structure->update(['statutory' => array_replace_recursive($this->structure->statutory, ['pf' => ['optional' => false]])]);
     $offer = offerWithSalary(['salary_options' => ['given' => ['pf' => false]]]);
 
-    expect($offer->breakup()->row('pf_employee')['monthly'])->toEqual(2829)
+    expect($offer->breakup()->row('pf_employee')['monthly'])->toEqual(2816)
         ->and($offer->salary_options)->toBeNull();
 });
 

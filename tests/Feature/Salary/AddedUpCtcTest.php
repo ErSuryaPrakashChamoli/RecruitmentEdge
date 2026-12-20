@@ -23,7 +23,7 @@ use Livewire\Livewire;
  * Structures in which the amounts are given and the CTC is added up from them.
  *
  * Basic 30,000 and special allowance 8,000 typed, HRA 40% of Basic: 50,000 a month. The company's PF is 12% of the 25,000
- * limit (3,000), so the CTC is 53,000 a month and 6,36,000 a year. Gratuity (15 days of 26 for a year of Basic: 1,442) and
+ * limit (3,000) and its charges twice 0.5% of it (250), so the CTC is 53,250 a month and 6,39,000 a year. Gratuity (15 days of 26 for a year of Basic: 1,442) and
  * variable pay come on top of it unless the structure has them in it.
  */
 beforeEach(function (): void {
@@ -70,18 +70,19 @@ test('the CTC of an offer is the sum of its amounts and the company\'s share', f
     $breakup = $offer->breakup();
 
     expect($offer)
-        ->offered_ctc->toEqual('636000.00')
-        ->fixed_salary->toEqual('636000.00')
-        ->and($breakup->ctc)->toEqual(636000)
+        ->offered_ctc->toEqual('639000.00')
+        ->fixed_salary->toEqual('639000.00')
+        ->and($breakup->ctc)->toEqual(639000)
         ->and($breakup->gross())->toEqual(['monthly' => 50000, 'yearly' => 600000])
         ->and($breakup->row('house_rent_allowance')['monthly'])->toEqual(12000)
         ->and($breakup->row('pf_employer')['monthly'])->toEqual(3000)
+        ->and($breakup->row('pf_charges')['monthly'])->toEqual(250)
         ->and($breakup->row('gratuity'))->toMatchArray(['group' => 'over_ctc', 'monthly' => 1442.0])
         ->and($breakup->warnings)->not->toContain('Basic is typed on each offer and has no amount yet.');
 });
 
 test('a CTC that was typed does not count', function (): void {
-    expect(offerOfAmounts(with: ['offered_ctc' => 100]))->offered_ctc->toEqual('636000.00');
+    expect(offerOfAmounts(with: ['offered_ctc' => 100]))->offered_ctc->toEqual('639000.00');
 });
 
 test('gratuity and typed variable pay are added to the CTC where the structure has them in it', function (array $inside, string $ctc, string $fixed, string $gratuity): void {
@@ -95,21 +96,21 @@ test('gratuity and typed variable pay are added to the CTC where the structure h
         ->and($offer->breakup()->row('gratuity')['group'])->toBe($gratuity)
         ->and($offer->breakup()->row('special_allowance')['monthly'])->toEqual(8000);
 })->with([
-    'neither' => [[], '636000.00', '636000.00', 'over_ctc'],
-    'gratuity' => [['gratuity'], '653304.00', '653304.00', 'company'],
-    'variable pay' => [['variable'], '686000.00', '636000.00', 'over_ctc'],
-    'both' => [['gratuity', 'variable'], '703304.00', '653304.00', 'company'],
+    'neither' => [[], '639000.00', '639000.00', 'over_ctc'],
+    'gratuity' => [['gratuity'], '656304.00', '656304.00', 'company'],
+    'variable pay' => [['variable'], '689000.00', '639000.00', 'over_ctc'],
+    'both' => [['gratuity', 'variable'], '706304.00', '656304.00', 'company'],
 ]);
 
-test('the company\'s PF, ESI and welfare fund are always added to the CTC', function (): void {
+test('the company\'s PF with its charges, ESI and welfare fund are always added to the CTC', function (): void {
     $this->location->update(['state' => 'Maharashtra']);
 
-    // 10,000 + 4,000 + 3,000 a month; PF 12% and ESI 3.25% of Basic, which is more than half of the pay; 150 a year for the fund.
+    // 10,000 + 4,000 + 3,000 a month; PF 12%, its charges twice 0.5% and ESI 3.25% of Basic, which is more than half of the pay; 13 for the fund.
     $breakup = offerOfAmounts(['basic' => 10000, 'special_allowance' => 3000])->breakup();
 
     expect($breakup->gross()['monthly'])->toEqual(17000)
-        ->and(array_column($breakup->rowsOf('company'), 'yearly', 'key'))->toEqual(['pf_employer' => 14400, 'esi_employer' => 3900, 'lwf_employer' => 150])
-        ->and($breakup->ctc)->toEqual(222450);
+        ->and(array_column($breakup->rowsOf('company'), 'yearly', 'key'))->toEqual(['pf_employer' => 14400, 'pf_charges' => 1200, 'esi_employer' => 3900, 'lwf_employer' => 156])
+        ->and($breakup->ctc)->toEqual(223656);
 });
 
 test('an offer without amounts has no CTC yet and is not released, and one with only a CTC is refused', function (): void {
@@ -130,8 +131,8 @@ test('the release adds the CTC up once more, and then it stays', function (): vo
     $this->offers->updateTerms($offer, ['remarks' => 'Called the candidate']);
 
     // 3,000 more HRA a month.
-    expect($offer->refresh())->offered_ctc->toEqual('672000.00')->fixed_salary->toEqual('672000.00')
-        ->and($offer->breakup()->ctc)->toEqual(672000);
+    expect($offer->refresh())->offered_ctc->toEqual('675000.00')->fixed_salary->toEqual('675000.00')
+        ->and($offer->breakup()->ctc)->toEqual(675000);
 });
 
 test('a revision with another amount has its own CTC, and one without keeps it', function (): void {
@@ -144,9 +145,9 @@ test('a revision with another amount has its own CTC, and one without keeps it',
 
     $revision = $offer->revisions()->where('revision', 2)->sole();
 
-    expect($revision->offered_ctc)->toEqual('648000.00')
-        ->and($revision->breakup()->ctc)->toEqual(648000)
-        ->and($offer->refresh()->offered_ctc)->toEqual('636000.00');
+    expect($revision->offered_ctc)->toEqual('651000.00')
+        ->and($revision->breakup()->ctc)->toEqual(651000)
+        ->and($offer->refresh()->offered_ctc)->toEqual('639000.00');
 });
 
 test('an offer released with a typed CTC can be extended after the administrator went over to amounts', function (): void {
@@ -187,13 +188,13 @@ test('the offer form asks for the amounts and shows the CTC they add up to', fun
         ->set('data.salary_options.amounts.basic', '30,000')
         ->set('data.salary_options.amounts.special_allowance', '8,000')
         ->assertDontSee('has no amount yet')
-        ->assertSee(OfferCompensation::describe(636000))
+        ->assertSee(OfferCompensation::describe(639000))
         ->set('data.variable_salary', '50,000')
-        ->assertSee([OfferCompensation::describe(636000), 'Outside the CTC: paid on performance, on top of it.'])
+        ->assertSee([OfferCompensation::describe(639000), 'Outside the CTC: paid on performance, on top of it.'])
         ->call('create')
         ->assertHasNoFormErrors();
 
-    expect(Offer::query()->sole())->offered_ctc->toEqual('636000.00')->variable_salary->toEqual('50000.00');
+    expect(Offer::query()->sole())->offered_ctc->toEqual('639000.00')->variable_salary->toEqual('50000.00');
 });
 
 test('the offer form adds the variable pay to the CTC where it is part of it', function (): void {
@@ -204,7 +205,7 @@ test('the offer form adds the variable pay to the CTC where it is part of it', f
         ->set('data.salary_options.amounts.basic', '30,000')
         ->set('data.salary_options.amounts.special_allowance', '8,000')
         ->set('data.variable_salary', '50,000')
-        ->assertSee([OfferCompensation::describe(686000), 'The part of the CTC paid on performance.', 'Worked out: the CTC less the variable pay.', OfferCompensation::money(636000)]);
+        ->assertSee([OfferCompensation::describe(689000), 'The part of the CTC paid on performance.', 'Worked out: the CTC less the variable pay.', OfferCompensation::money(639000)]);
 });
 
 test('nothing in such a structure can be taken from the CTC', function (array $component): void {
@@ -227,5 +228,5 @@ test('a benefit can be taken from the gross pay the amounts add up to', function
     ]]);
 
     // 2% of 50,000.
-    expect(offerOfAmounts()->offered_ctc)->toEqual('648000.00');
+    expect(offerOfAmounts()->offered_ctc)->toEqual('651000.00');
 });

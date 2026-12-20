@@ -17,8 +17,9 @@ use DomainException;
  * split is decided here. The amounts of a month are HumIQ's (SalaryMonth), so the offer and the payroll agree; a year is
  * twelve such months. Because every amount is a whole rupee, the year can differ from the CTC by a few rupees, as there.
  *
- * What is part of the CTC (owner, 2026-12-20): the pay, the benefits and the company's PF, ESI and welfare fund always;
- * gratuity and the variable pay where the structure says so; the PF charges and the statutory bonus never.
+ * What is part of the CTC (owner, 2026-12-20): the pay, the benefits and all the company pays each month by law, which is PF
+ * with its administration and insurance charges, ESI and the welfare fund, always; gratuity and the variable pay where the
+ * structure says so; the statutory bonus never.
  *
  * A structure in which no component takes the rest goes the other way (SalaryStructureDefinition::addsUp): the earnings are
  * what the administrator and the person who makes the offer say, and the CTC is the sum of all its parts.
@@ -146,8 +147,9 @@ final class SalaryCalculator
     }
 
     /**
-     * The month with the company's share of the welfare fund taken out of the CTC. In some states the share follows the pay,
-     * which is less by it, so it is worked out again until the CTC has enough set aside for it.
+     * The month with the company's share of the welfare fund taken out of the CTC: a twelfth of the year's, rounded up so that
+     * twelve months cover it, as in HumIQ. In some states the share follows the pay, which is less by it, so it is worked out
+     * again until the CTC has enough set aside for it.
      *
      * @return array{0: SalaryMonth, 1: array<int, array{employee: float, employer: float}>, 2: float} the month, the fund month by month (empty without one), and what is set aside of it each month
      */
@@ -159,7 +161,7 @@ final class SalaryCalculator
             $setAside = $needed;
             $month = new SalaryMonth($terms, $this->rules, $setAside);
             $fund = $fundRule !== null ? StatutoryMath::labourWelfareFund($month->gross(), $fundRule) : [];
-            $needed = SalaryMonth::whole(array_sum(array_column($fund, 'employer')) / 12);
+            $needed = ceil(round(array_sum(array_column($fund, 'employer')) / 12, 4));
         } while ($needed > $setAside);
 
         return [$month, $fund, $setAside];
@@ -180,7 +182,7 @@ final class SalaryCalculator
             $rule = $this->rules->countryRule(StatutoryItem::ProvidentFund, $terms->on);
             $share = StatutoryMath::providentFund($month->pfWages, $rule, $terms->pfStopsAtCeiling());
             $rows[] = $this->row(SalaryBreakup::COMPANY, 'pf_employer', 'PF, company\'s share', $month->pf, self::percent($rule->number('employer_rate')).' of '.self::money($share['base']));
-            $rows[] = $this->row(SalaryBreakup::OVER_CTC, 'pf_charges', 'PF administration and insurance', $share['charges']);
+            $rows[] = $this->row(SalaryBreakup::COMPANY, 'pf_charges', 'PF administration and insurance', $month->pfCharges);
         }
 
         // Just above the limit HumIQ can have taken it out of the CTC already, without anything due from the person.
@@ -196,7 +198,7 @@ final class SalaryCalculator
 
         if ($fund !== []) {
             $share = $this->byMonth(SalaryBreakup::COMPANY, 'lwf_employer', 'Labour welfare fund, company\'s share', array_map(fn (array $share): float => $share['employer'], $fund));
-            $rows[] = [...$share, 'monthly' => $setAside > 0 ? $setAside : null, 'note' => $share['note'] !== null ? "Set aside monthly: {$share['note']}" : null];
+            $rows[] = [...$share, 'monthly' => $setAside > 0 ? $setAside : null, 'yearly' => $setAside * 12, 'note' => $share['note'] !== null ? "Set aside monthly: {$share['note']}" : null];
         }
 
         if ($terms->gives(StatutoryItem::StatutoryBonus) && $month->wages <= ($rule = $this->rules->countryRule(StatutoryItem::StatutoryBonus, $terms->on))->number('eligibility_ceiling')) {

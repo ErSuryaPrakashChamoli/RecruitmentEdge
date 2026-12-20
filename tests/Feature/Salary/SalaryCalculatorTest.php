@@ -38,9 +38,11 @@ function breakupOf(float $ctc, string $preset = 'standard', array $with = [], ar
 }
 
 /**
- * The three examples of the company's own workbook (Salary-breakup-calculator-Standard-structure.xlsx, sheet "Many CTCs").
+ * The three examples of the company's own workbook (Salary-breakup-calculator-Standard-structure.xlsx, sheet "Many CTCs"),
+ * less the PF administration and insurance charges, which the workbook leaves out: twice 0.5% of 25,000 a month. Owner,
+ * 2026-12-20: they are part of the CTC.
  */
-test('a CTC comes to the same salary as in the company\'s workbook', function (float $ctc, bool $pf, array $expected): void {
+test('a CTC comes to the salary of the company\'s workbook, less the PF charges', function (float $ctc, bool $pf, array $expected): void {
     $breakup = breakupOf($ctc, 'minimum_basic', ['leftOut' => $pf ? [] : ['pf']]);
     $monthly = monthlyOf($breakup);
 
@@ -56,8 +58,8 @@ test('a CTC comes to the same salary as in the company\'s workbook', function (f
     ])->toEqual($expected);
 })->with([
     '4,17,828 without PF' => [417828, false, [25000, 8617, 0, 33617, 0, 1202, 0, 33617]],
-    '6,00,000 with PF' => [600000, true, [25000, 12500, 8298, 45798, 3000, 1202, 3000, 42798]],
-    '12,00,000 with PF' => [1200000, true, [50000, 25000, 19596, 94596, 3000, 2404, 3000, 91596]],
+    '6,00,000 with PF' => [600000, true, [25000, 12500, 8048, 45548, 3000, 1202, 3000, 42548]],
+    '12,00,000 with PF' => [1200000, true, [50000, 25000, 19346, 94346, 3000, 2404, 3000, 91346]],
 ]);
 
 /**
@@ -102,22 +104,36 @@ test('gratuity is part of the CTC or over it, as the structure says', function (
     $inside = breakupOf(1200000, statutory: ['gratuity' => ['in_ctc' => true]]);
 
     // 4.81% of half of the pay: the pay is less by what is set aside for it.
-    expect($over->row('gratuity'))->toMatchArray(['group' => 'over_ctc', 'monthly' => 2332.0])
-        ->and($over->gross()['monthly'])->toBe(97000.0)
+    expect($over->row('gratuity'))->toMatchArray(['group' => 'over_ctc', 'monthly' => 2326.0])
+        ->and($over->gross()['monthly'])->toBe(96750.0)
         ->and($inside->row('gratuity')['group'])->toBe('company')
-        ->and($inside->gross()['monthly'])->toBe(97000.0 - $inside->row('gratuity')['monthly'])
+        ->and($inside->gross()['monthly'])->toBe(96750.0 - $inside->row('gratuity')['monthly'])
         ->and($inside->fixed()['monthly'])->toBe(100000.0);
 });
 
-test('PF, ESI and the welfare fund are always part of the CTC, the company\'s share and the employee\'s', function (): void {
+test('all that PF, ESI and the welfare fund cost is always part of the CTC, the company\'s share and the employee\'s', function (): void {
     $over = array_fill_keys(['pf', 'esi', 'lwf'], ['in_ctc' => false]);
     $breakup = breakupOf(216000, with: ['state' => 'MH'], statutory: $over);
     $groups = array_column($breakup->rows, 'group', 'key');
 
-    expect(array_intersect_key($groups, array_flip(['pf_employer', 'esi_employer', 'lwf_employer'])))->toBe(['pf_employer' => 'company', 'esi_employer' => 'company', 'lwf_employer' => 'company'])
+    expect(array_intersect_key($groups, array_flip(['pf_employer', 'pf_charges', 'esi_employer', 'lwf_employer'])))->toBe(['pf_employer' => 'company', 'pf_charges' => 'company', 'esi_employer' => 'company', 'lwf_employer' => 'company'])
         ->and(array_intersect_key($groups, array_flip(['pf_employee', 'esi_employee', 'pt', 'lwf_employee'])))->each->toBe('deduction')
-        ->and(array_keys($groups, 'over_ctc', true))->toBe(['pf_charges', 'gratuity'])
+        ->and(array_keys($groups, 'over_ctc', true))->toBe(['gratuity'])
         ->and($breakup->fixed()['monthly'])->toEqualWithDelta(18000, 1);
+});
+
+/**
+ * Offers released before the owner put the charges into the CTC (2026-12-20) keep the breakup they were released with.
+ */
+test('the candidate reads the PF charges as part of the CTC, and not at all where an older offer has them over it', function (): void {
+    $breakup = breakupOf(1200000);
+    $older = SalaryBreakup::fromArray([...$breakup->toArray(), 'rows' => array_map(fn (array $row): array => $row['key'] === 'pf_charges' ? [...$row, 'group' => SalaryBreakup::OVER_CTC] : $row, $breakup->rows)]);
+    $labels = fn (SalaryBreakup $breakup, bool $forCandidate): array => array_column(SalaryBreakupLines::of($breakup, $forCandidate), 'label');
+
+    expect(array_slice($labels($breakup, true), array_search('Paid by the company, part of the CTC', $labels($breakup, true), true), 4))
+        ->toBe(['Paid by the company, part of the CTC', 'PF, company\'s share', 'PF administration and insurance', 'CTC'])
+        ->and($labels($older, true))->not->toContain('PF administration and insurance')
+        ->and($labels($older, false))->toContain('PF administration and insurance');
 });
 
 test('what the company pays into the welfare fund is set aside monthly out of the CTC', function (string $state, float $monthly, float $yearly, ?string $note): void {
@@ -125,10 +141,12 @@ test('what the company pays into the welfare fund is set aside monthly out of th
 
     expect($breakup->row('lwf_employer'))->toMatchArray(['monthly' => $monthly, 'yearly' => $yearly, 'note' => $note])
         ->and($breakup->fixed()['monthly'])->toBe(100000.0)
-        ->and($breakup->gross()['monthly'])->toBe(97000.0 - $monthly);
+        ->and($breakup->gross()['monthly'])->toBe(96750.0 - $monthly);
 })->with([
-    'twice a year' => ['MH', 13, 150, 'Set aside monthly: ₹75 in June and December'],
-    'once a year' => ['KA', 8, 100, 'Set aside monthly: ₹100 in December'],
+    // Rounded up to a rupee a month, so that twelve months cover what is paid.
+    'twice a year' => ['MH', 13, 156, 'Set aside monthly: ₹75 in June and December'],
+    'once a year' => ['KA', 9, 108, 'Set aside monthly: ₹100 in December'],
+    'less than a rupee a month' => ['TG', 1, 12, 'Set aside monthly: ₹5 in December'],
     'a share of the pay, every month' => ['HR', 70, 840, null],
 ]);
 
