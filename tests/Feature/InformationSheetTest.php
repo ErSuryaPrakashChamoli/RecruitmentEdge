@@ -564,3 +564,127 @@ describe('who sees it', function (): void {
         Livewire::test(ListInformationSheets::class)->mountAction('myFormLink')->assertSchemaStateSet(['link' => informationSheetLink($user->employee)]);
     });
 });
+
+describe('names', function (): void {
+    test('are kept with a capital on every word, however they were typed', function (): void {
+        $this->postJson(informationSheetLink(Employee::factory()->create()), informationSheetAnswers([
+            'full_name' => 'ASHA  kumari verma',
+            'family' => ['father' => ['name' => 'ramesh CHAND verma', 'occupation' => 'Retired'], 'mother' => ['name' => 'SUNITA VERMA', 'occupation' => 'Homemaker']],
+            'relatives' => [['relation' => InformationSheetFields::OTHER_RELATIONS[0], 'name' => 'rohan verma', 'occupation' => 'Business']],
+            'references' => [['name' => 'meera NAIR', 'relationship' => 'Reporting manager', 'company' => 'TCS', 'mobile' => '9810000012']],
+            'position_other' => 'travel consultant',
+            'address' => ['present' => ['line' => '12 residency road', 'city' => 'BENGALURU', 'state' => 'Karnataka', 'pin' => '560025']],
+        ]))->assertCreated();
+
+        $sheet = CandidateInformationSheet::query()->sole();
+        $details = $sheet->details();
+
+        expect($sheet->full_name)->toBe('Asha Kumari Verma')
+            ->and($sheet->candidate->full_name)->toBe('Asha Kumari Verma')
+            ->and(array_column($details['family'], 'name'))->toBe(['Ramesh Chand Verma', 'Sunita Verma', 'Rohan Verma'])
+            ->and($details['references'][0])->toMatchArray(['name' => 'Meera Nair', 'company' => 'TCS'])
+            ->and($details['job']['position'])->toBe('Travel Consultant')
+            ->and($details['address']['present'])->toMatchArray(['line' => '12 Residency Road', 'city' => 'Bengaluru']);
+    });
+});
+
+describe('the code texted to the mobile number', function (): void {
+    beforeEach(function (): void {
+        config(['services.twilio' => ['sid' => 'AC1', 'token' => 'tok', 'from' => '+15550001111']]);
+        Http::preventStrayRequests();
+        $this->link = informationSheetLink(Employee::factory()->create());
+    });
+
+    function informationSheetTexts(int $status = 201): void
+    {
+        Http::fake(['api.twilio.com/*' => Http::response(['sid' => 'SM1', 'status' => 'queued'], $status)]);
+    }
+
+    function informationSheetCode(): string
+    {
+        preg_match('/^\d{6}/', Http::recorded()->last()[0]['Body'], $code);
+
+        return $code[0];
+    }
+
+    test('is needed to send the form, and the recruiter reads that the number was verified', function (): void {
+        informationSheetTexts();
+        $this->get($this->link)->assertOk()->assertSee('data-mobile-code', false);
+        $this->postJson($this->link, informationSheetAnswers())->assertUnprocessable()->assertJsonValidationErrors(['mobile' => 'Please verify this number']);
+
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '98100 00011'])->assertOk()->assertExactJson(['sent' => true, 'proof' => null]);
+        Http::assertSent(fn ($request): bool => $request['To'] === '+919810000011');
+        $proof = $this->postJson("{$this->link}/mobile-code/check", ['mobile' => '+91 98100 00011', 'code' => informationSheetCode()])->assertOk()->json('proof');
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => $proof]))->assertCreated();
+
+        $sheet = CandidateInformationSheet::query()->sole();
+        expect($sheet->details()['personal']['mobile_verified_at'])->not->toBeNull()
+            ->and(AuditLog::query()->where('action', 'information_sheet_submitted')->sole()->changes)->toMatchArray(['mobile_verified' => true]);
+        $this->view('filament.components.information-sheet', ['sheet' => $sheet])->assertSee('9810000011 (verified by code on');
+    });
+
+    test('proves that one number only, and nothing made up is taken for it', function (): void {
+        informationSheetTexts();
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk();
+        $proof = $this->postJson("{$this->link}/mobile-code/check", ['mobile' => '9810000011', 'code' => informationSheetCode()])->assertOk()->json('proof');
+
+        $this->postJson($this->link, informationSheetAnswers(['mobile' => '9810000099', 'mobile_proof' => $proof]))->assertJsonValidationErrors('mobile');
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => 'verified']))->assertJsonValidationErrors('mobile');
+        $this->travel(4)->days();
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => $proof]))->assertJsonValidationErrors('mobile');
+        expect(CandidateInformationSheet::query()->count())->toBe(0);
+    });
+
+    test('works once, for ten minutes and five tries', function (Closure $spoil): void {
+        informationSheetTexts();
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk();
+        $code = informationSheetCode();
+        $check = fn (string $typed) => $this->postJson("{$this->link}/mobile-code/check", ['mobile' => '9810000011', 'code' => $typed]);
+
+        $spoil->call($this, $check, $code);
+
+        $check($code)->assertUnprocessable()->assertJsonPath('message', 'That code is not right, or it is no longer valid. Check it, or ask for a new one.');
+    })->with([
+        'already used' => [function (Closure $check, string $code): void {
+            $check($code)->assertOk();
+        }],
+        'too late' => [function (): void {
+            $this->travel(11)->minutes();
+        }],
+        'guessed' => [function (Closure $check, string $code): void {
+            foreach (range(1, 5) as $try) {
+                $check($code === '000000' ? '000001' : '000000')->assertUnprocessable();
+            }
+        }],
+    ]);
+
+    test('is sent three times at most, to a whole mobile number only', function (): void {
+        informationSheetTexts();
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '98100'])->assertJsonValidationErrors(['mobile' => 'Enter a 10-digit mobile number.']);
+        foreach (range(1, 3) as $time) {
+            $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk();
+        }
+
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertTooManyRequests()->assertJsonPath('message', fn (string $message): bool => str_starts_with($message, 'Too many codes were sent to this number.'));
+        Http::assertSentCount(3);
+    });
+
+    test('that cannot be sent keeps nobody from applying, and the number counts as not verified', function (): void {
+        informationSheetTexts(503);
+
+        $proof = $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk()->assertJsonPath('sent', false)->json('proof');
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => $proof]))->assertCreated();
+
+        $sheet = CandidateInformationSheet::query()->sole();
+        expect($sheet->details()['personal']['mobile_verified_at'])->toBeNull();
+        $this->view('filament.components.information-sheet', ['sheet' => $sheet])->assertSee('9810000011 (not verified by code)');
+    });
+
+    test('is not asked for while text messages are not set up', function (): void {
+        config(['services.twilio' => ['sid' => null, 'token' => null, 'from' => null]]);
+
+        $this->get($this->link)->assertOk()->assertDontSee('data-mobile-code', false);
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertNotFound();
+        $this->postJson($this->link, informationSheetAnswers())->assertCreated();
+    });
+});

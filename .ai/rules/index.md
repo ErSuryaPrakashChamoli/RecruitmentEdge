@@ -56,6 +56,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Integrations/Humiq/** | .ai/rules/humiq.md |
 | app/Models/User.php,app/Filament/**,app/Services/Identity/**,app/Console/Commands/** | .ai/rules/identity-console-commands.md |
 | app/Services/Identity/** | .ai/rules/identity.md |
+| app/Services/InformationSheets/**,app/Models/CandidateInformationSheet.php,app/Filament/Resources/InformationSheets/**,app/Http/Controllers/Portal/InformationSheetController.php,app/Http/Requests/Portal/SubmitInformationSheetRequest.php,app/Http/Middleware/ResolveInformationSheetForm.php,resources/views/portal/form/**,resources/js/information-form.js | .ai/rules/information-sheets.md |
 | app/Services/Integrations/IntegrationConnectionService.php | .ai/rules/integrations.md |
 | app/Filament/Resources/Candidates/Schemas/CandidatePicker.php,app/Filament/Resources/CandidateApplications/**,app/Filament/Resources/Candidates/RelationManagers/**,app/Services/Intelligence/TalentRediscoveryService.php,app/Services/RecruitmentActivityService.php | .ai/rules/intelligence-services.md |
 | app/Services/AI/Tools/IntelligenceTools/** | .ai/rules/intelligence-tools.md |

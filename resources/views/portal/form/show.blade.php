@@ -6,10 +6,12 @@
     use App\Services\Distribution\CareerApplicationService;
     use App\Services\InformationSheets\InformationSheetFields as Fields;
     use App\Services\InformationSheets\InformationSheetForm;
+    use App\Services\InformationSheets\MobileVerification;
     use App\Services\Metrics\MetricPeriod;
 
     $sheet = $form->sheet;
     $year = MetricPeriod::now()->year;
+    $verifiesMobile = app(MobileVerification::class)->isAvailable();
     $occupations = Fields::OCCUPATIONS;
     $states = ProfileOptionLists::statesIn(ProfileOptionLists::HOME_COUNTRY);
     $stateOf = array_filter(array_combine(ProfileOptionSelect::cities(), array_map(ProfileOptionLists::stateOf(...), ProfileOptionSelect::cities())), fn (?string $state): bool => in_array($state, $states, true));
@@ -42,8 +44,11 @@
                 <h1 data-heading tabindex="-1" class="text-2xl font-semibold outline-none">About you</h1>
                 <p class="text-base text-ink-muted">This takes about five minutes. Your answers stay on this phone until you send them.</p>
             </div>
-            @include('portal.form.field', ['name' => 'full_name', 'label' => 'Full name, as on your Aadhaar card', 'type' => 'text', 'value' => $sheet?->full_name, 'autocomplete' => 'name'])
-            @include('portal.form.field', ['name' => 'mobile', 'label' => 'Mobile number', 'type' => 'tel', 'check' => 'mobile', 'value' => $sheet?->mobile, 'autocomplete' => 'tel-national'])
+            @include('portal.form.field', ['name' => 'full_name', 'label' => 'Full name, as on your Aadhaar card', 'type' => 'text', 'case' => 'person', 'value' => $sheet?->full_name, 'autocomplete' => 'name'])
+            @include('portal.form.field', ['name' => 'mobile', 'label' => 'Mobile number', 'type' => 'tel', 'check' => $verifiesMobile ? 'own-mobile' : 'mobile', 'value' => $sheet?->mobile, 'autocomplete' => 'tel-national'])
+            @if ($verifiesMobile)
+                @include('portal.form.mobile-code')
+            @endif
             @include('portal.form.field', ['name' => 'alternate_mobile', 'label' => 'Another mobile number', 'type' => 'tel', 'check' => 'other-mobile', 'required' => false, 'help' => 'Of a family member or friend, if we cannot reach you.'])
             @include('portal.form.field', ['name' => 'email', 'label' => 'Email address', 'type' => 'email', 'check' => 'email', 'value' => $sheet?->email, 'autocomplete' => 'email'])
 
@@ -69,7 +74,7 @@
             @if ($form->asksPosition())
                 @include('portal.form.field', ['name' => 'position', 'label' => 'Position you are applying for', 'type' => 'select', 'options' => [...$form->positions(), Fields::OTHER_POSITION => $form->positions() === [] ? 'I will write it' : 'Another position']])
                 <fieldset data-show="position={{ Fields::OTHER_POSITION }}" class="min-w-0">
-                    @include('portal.form.field', ['name' => 'position_other', 'label' => 'Which position?', 'type' => 'text', 'placeholder' => 'e.g. Sales Executive'])
+                    @include('portal.form.field', ['name' => 'position_other', 'label' => 'Which position?', 'type' => 'text', 'case' => 'words', 'placeholder' => 'e.g. Sales Executive'])
                 </fieldset>
             @else
                 <p class="text-base">You are applying for <strong>{{ InformationSheetForm::positionLabel($sheet->requisition) }}</strong>.</p>
@@ -107,7 +112,7 @@
                     @isset (Fields::COURSES[$level])
                         @include('portal.form.field', ['name' => "education[{$level}][course]", 'label' => $level === '12th' ? 'Stream' : 'Course', 'type' => 'select', 'options' => $choices(Fields::COURSES[$level])])
                     @endisset
-                    @include('portal.form.field', ['name' => "education[{$level}][institute]", 'label' => in_array($level, ['10th', '12th'], true) ? 'School' : 'College or institute', 'type' => 'text'])
+                    @include('portal.form.field', ['name' => "education[{$level}][institute]", 'label' => in_array($level, ['10th', '12th'], true) ? 'School' : 'College or institute', 'type' => 'text', 'case' => 'words'])
                     <div class="grid grid-cols-2 items-start gap-3">
                         @include('portal.form.field', ['name' => "education[{$level}][year]", 'label' => 'Year of passing', 'type' => 'select', 'options' => collect(range($year + (in_array($level, ['10th', '12th'], true) ? 0 : 5), 1965))->mapWithKeys(fn (int $each): array => [$each => $each > $year ? "{$each} (studying)" : (string) $each])->all()])
                         @include('portal.form.field', ['name' => "education[{$level}][marks]", 'label' => '% or CGPA', 'type' => 'marks', 'check' => 'marks', 'placeholder' => 'e.g. 72'])

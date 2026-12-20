@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Users\Actions;
 
 use App\Enums\Entitlement;
 use App\Filament\Resources\Users\Schemas\UserForm;
+use App\Filament\Support\NameInput;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Entitlements\EntitlementService;
@@ -40,9 +41,8 @@ class InviteMemberAction
                     ->email()
                     ->required()
                     ->maxLength(255),
-                TextInput::make('name')
-                    ->label('Name (optional)')
-                    ->maxLength(255),
+                NameInput::make('name')
+                    ->label('Name (optional)'),
                 Select::make('employee_id')
                     ->label('Link to employee record')
                     ->options(fn (): array => UserForm::employeeOptions(null))

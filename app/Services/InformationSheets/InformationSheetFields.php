@@ -162,6 +162,7 @@ final class InformationSheetFields
             'personal' => [
                 'full_name' => $answers['full_name'],
                 'mobile' => $answers['mobile'],
+                'mobile_verified_at' => $answers['mobile_verified_at'] ?? null,
                 'alternate_mobile' => $answers['alternate_mobile'] ?? null,
                 'email' => $answers['email'],
                 'date_of_birth' => $answers['date_of_birth'],

@@ -6,9 +6,13 @@ use App\Filament\Resources\Candidates\Schemas\CandidateForm;
 use App\Filament\Support\ProfileOptionLists;
 use App\Models\CandidateSource;
 use App\Models\RecruitmentRequisition;
+use App\Rules\MobileNumber;
 use App\Services\InformationSheets\InformationSheetFields;
 use App\Services\InformationSheets\InformationSheetForm;
+use App\Services\InformationSheets\MobileVerification;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\NameCase;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
@@ -21,9 +25,6 @@ use Illuminate\Validation\Rules\File;
  */
 class SubmitInformationSheetRequest extends FormRequest
 {
-    /** Ten digits, as Indian mobile numbers are; a number from abroad needs its country code. */
-    public const string MOBILE = '/^([6-9]\d{9}|\+(?!91)\d{8,15})$/';
-
     public function authorize(): bool
     {
         return true;
@@ -40,16 +41,18 @@ class SubmitInformationSheetRequest extends FormRequest
             'date_of_birth' => $date,
             'mobile' => self::mobile($this->input('mobile')),
             'alternate_mobile' => self::mobile($this->input('alternate_mobile')),
+            ...$this->names(),
             'email' => is_string($this->input('email')) ? mb_strtolower(trim($this->input('email'))) : null,
             'expected_salary' => self::amount($this->input('expected_salary')),
             'jobs' => array_map(fn (mixed $job): mixed => is_array($job) ? [
                 ...$job,
+                ...self::words($job, 'company', 'designation'),
                 'from' => self::month($job['from'] ?? null),
                 'to' => self::month($job['to'] ?? null),
                 'salary' => self::amount($job['salary'] ?? null),
             ] : $job, Arr::wrap($this->input('jobs', []))),
-            'education' => array_map(fn (mixed $row): mixed => is_array($row) ? [...$row, 'marks' => self::marks($row['marks'] ?? null)] : $row, Arr::wrap($this->input('education', []))),
-            'references' => array_map(fn (mixed $reference): mixed => is_array($reference) ? [...$reference, 'mobile' => self::mobile($reference['mobile'] ?? null)] : $reference, Arr::wrap($this->input('references', []))),
+            'education' => array_map(fn (mixed $row): mixed => is_array($row) ? [...$row, ...self::words($row, 'institute'), 'marks' => self::marks($row['marks'] ?? null)] : $row, Arr::wrap($this->input('education', []))),
+            'references' => array_map(fn (mixed $reference): mixed => is_array($reference) ? [...$reference, ...self::person($reference), ...self::words($reference, 'company'), 'mobile' => self::mobile($reference['mobile'] ?? null)] : $reference, Arr::wrap($this->input('references', []))),
         ]);
     }
 
@@ -67,8 +70,9 @@ class SubmitInformationSheetRequest extends FormRequest
             'submission_key' => ['required', 'uuid'],
             'website' => ['prohibited'],
             'full_name' => ['required', ...$name],
-            'mobile' => ['required', 'regex:'.self::MOBILE],
-            'alternate_mobile' => ['nullable', 'regex:'.self::MOBILE, 'different:mobile'],
+            'mobile' => ['bail', 'required', new MobileNumber, $this->verifiedMobile()],
+            'mobile_proof' => ['nullable', 'string', 'max:2000'],
+            'alternate_mobile' => ['nullable', new MobileNumber, 'different:mobile'],
             'email' => ['required', 'email', 'max:255'],
             'date_of_birth' => ['required', 'date_format:Y-m-d', 'after:1940-01-01', 'before:'.$today->subYears(15)->toDateString()],
             'marital_status' => ['required', Rule::in(InformationSheetFields::MARITAL_STATUSES)],
@@ -111,7 +115,7 @@ class SubmitInformationSheetRequest extends FormRequest
                 'references.*.name' => ['required', ...$name],
                 'references.*.relationship' => ['required', Rule::in(InformationSheetFields::REFERENCE_RELATIONS)],
                 'references.*.company' => ['required', ...$name],
-                'references.*.mobile' => ['required', 'regex:'.self::MOBILE],
+                'references.*.mobile' => ['required', new MobileNumber],
             ];
         }
 
@@ -182,13 +186,14 @@ class SubmitInformationSheetRequest extends FormRequest
      */
     public function answers(): array
     {
-        $answers = $this->safe()->except(['photo', 'signature', 'resume', 'submission_key', 'website', 'privacy_consent']);
+        $answers = $this->safe()->except(['photo', 'signature', 'resume', 'submission_key', 'website', 'privacy_consent', 'mobile_proof']);
         $form = $this->form();
         $listed = $form->asksPosition() && $answers['position'] !== InformationSheetFields::OTHER_POSITION;
         $requisition = $form->sheet?->requisition ?? ($listed ? RecruitmentRequisition::query()->where('code', $answers['position'])->first() : null);
 
         return [
             ...$answers,
+            'mobile_verified_at' => app(MobileVerification::class)->verifiedAt($answers['mobile'], $this->mobileProof())?->toIso8601String(),
             'requisition_id' => $requisition?->id,
             'position_title' => $requisition !== null ? InformationSheetForm::positionLabel($requisition) : ($answers['position_other'] ?? null),
             'source_id' => $form->asksSource() ? CandidateSource::activeByCode($answers['source'])?->id : null,
@@ -201,6 +206,43 @@ class SubmitInformationSheetRequest extends FormRequest
     }
 
     /**
+     * Names as they are written, however they were typed (NameCase).
+     *
+     * @return array<string, mixed>
+     */
+    private function names(): array
+    {
+        $people = fn (mixed $rows): mixed => is_array($rows) ? array_map(fn (mixed $row): mixed => is_array($row) ? [...$row, ...self::person($row)] : $row, $rows) : $rows;
+        $address = $this->input('address');
+
+        return [
+            ...self::person($this->only('full_name'), 'full_name'),
+            ...self::words($this->only('position_other'), 'position_other'),
+            ...($this->has('family') ? ['family' => $people($this->input('family'))] : []),
+            ...($this->has('relatives') ? ['relatives' => $people($this->input('relatives'))] : []),
+            ...(is_array($address) ? ['address' => array_map(fn (mixed $each): mixed => is_array($each) ? [...$each, ...self::words($each, 'line'), ...self::person($each, 'city')] : $each, $address)] : []),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, ?string> those of $fields that hold text
+     */
+    private static function person(array $values, string ...$fields): array
+    {
+        return array_map(NameCase::person(...), array_filter(Arr::only($values, $fields ?: ['name']), is_string(...)));
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, ?string> those of $fields that hold text
+     */
+    private static function words(array $values, string ...$fields): array
+    {
+        return array_map(NameCase::words(...), array_filter(Arr::only($values, $fields), is_string(...)));
+    }
+
+    /**
      * Spaces, dashes and the +91 or 0 in front are how people write a number, not part of it.
      */
     public static function mobile(mixed $value): ?string
@@ -208,6 +250,23 @@ class SubmitInformationSheetRequest extends FormRequest
         $number = preg_replace('/[^\d+]/', '', is_scalar($value) ? (string) $value : '') ?? '';
 
         return $number === '' ? null : (string) preg_replace('/^(\+?91|0)(?=[6-9]\d{9}$)/', '', $number);
+    }
+
+    /**
+     * The candidate has shown that this number is theirs.
+     */
+    private function verifiedMobile(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            if (! app(MobileVerification::class)->accepts((string) $value, $this->mobileProof())) {
+                $fail(MobileVerification::MESSAGE);
+            }
+        };
+    }
+
+    private function mobileProof(): ?string
+    {
+        return is_string($this->input('mobile_proof')) ? $this->input('mobile_proof') : null;
     }
 
     private static function amount(mixed $value): ?string

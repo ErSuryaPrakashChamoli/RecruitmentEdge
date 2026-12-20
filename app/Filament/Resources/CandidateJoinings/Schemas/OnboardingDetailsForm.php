@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CandidateJoinings\Schemas;
 
 use App\Enums\EmployeeStatus;
 use App\Filament\Resources\Offers\Schemas\HumiqPlacementFields;
+use App\Filament\Support\NameInput;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\Shift;
@@ -104,12 +105,21 @@ class OnboardingDetailsForm
                 'select' => Select::make($name)->options($options)->searchable(),
                 'date' => DatePicker::make($name),
                 'checkbox' => Checkbox::make($name)->inline(false),
-                default => TextInput::make($name)->datalist(isset($definition['options']) ? fn (): array => array_values($options()) : null),
+                default => self::text($name)->datalist(isset($definition['options']) ? fn (): array => array_values($options()) : null),
             };
 
             $fields[] = $field->label($definition['label'])->markAsRequired($definition['required'] ?? false)->helperText($definition['help'] ?? null);
         }
 
         return $fields;
+    }
+
+    private static function text(string $name): TextInput
+    {
+        return match (OnboardingSections::nameKind($name)) {
+            'person' => NameInput::make($name),
+            'words' => NameInput::make($name)->words(),
+            default => TextInput::make($name),
+        };
     }
 }

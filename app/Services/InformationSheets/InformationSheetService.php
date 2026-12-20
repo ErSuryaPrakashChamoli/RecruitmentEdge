@@ -154,7 +154,7 @@ class InformationSheetService
                 ])->save();
 
                 $notice = CareerApplicationService::privacyNotice();
-                AuditLog::record($sheet, 'information_sheet_submitted', null, ['recruiter_id' => $sheet->recruiter_id, 'matched_candidate_id' => $sheet->matched_candidate_id, 'notice' => $notice, 'notice_sha256' => hash('sha256', $notice)]);
+                AuditLog::record($sheet, 'information_sheet_submitted', null, ['recruiter_id' => $sheet->recruiter_id, 'matched_candidate_id' => $sheet->matched_candidate_id, 'mobile_verified' => filled($answers['mobile_verified_at'] ?? null), 'notice' => $notice, 'notice_sha256' => hash('sha256', $notice)]);
 
                 if ($sheet->matched_candidate_id === null) {
                     $this->accept($sheet, $known ?? $this->createCandidate($sheet));

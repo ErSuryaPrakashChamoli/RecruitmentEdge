@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DocumentType;
 use App\Models\Candidate;
+use App\Rules\MobileNumber;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use Closure;
 use Illuminate\Validation\Rule;
@@ -62,7 +63,22 @@ final class OnboardingSections
         'qualification' => [],
     ];
 
+    /** Names put right as they are kept (NameCase): of people and places, or with the capitals they are spelled with. */
+    private const array NAMES = [
+        'name' => 'person', 'city' => 'person', 'nationality' => 'person',
+        'address_line_1' => 'words', 'address_line_2' => 'words', 'state' => 'words', 'occupation' => 'words', 'relation' => 'words', 'specialisation' => 'words',
+        'institution' => 'words', 'board_or_university' => 'words', 'employer' => 'words', 'designation' => 'words', 'location' => 'words',
+    ];
+
     private const string PHONE = 'regex:/^\+?[0-9 ()\-.]{6,32}$/';
+
+    /**
+     * How a name in this field is written: 'person', 'words' (NameCase), or null for anything else.
+     */
+    public static function nameKind(string $field): ?string
+    {
+        return self::NAMES[$field] ?? null;
+    }
 
     /**
      * The fields of a section (of one row, where it has rows; of each address).
@@ -206,6 +222,7 @@ final class OnboardingSections
             'number' => ['integer'],
             'checkbox' => ['boolean'],
             'email' => ['email'],
+            'tel' => ['string', new MobileNumber(orLandline: true)],
             // A list of suggestions (qualifications) takes any text.
             'select' => [Rule::in(array_keys(self::options((string) $definition['options'])))],
             default => ['string'],
@@ -336,6 +353,8 @@ final class OnboardingSections
                 $definition['type'] === 'checkbox' => filter_var($value, FILTER_VALIDATE_BOOLEAN),
                 $value === null || $value === '' => null,
                 $definition['type'] === 'number' && is_numeric($value) => (int) $value,
+                $definition['type'] === 'text' && isset(self::NAMES[$field]) && is_string($value) => self::NAMES[$field] === 'person' ? NameCase::person($value) : NameCase::words($value),
+                $definition['type'] === 'tel' && PhoneNumber::isMobile((string) $value) => PhoneNumber::stored((string) $value),
                 in_array($field, ['pan', 'uan', 'aadhaar_reference'], true) && is_scalar($value) => strtoupper((string) preg_replace('/\s+/', '', (string) $value)),
                 default => $value,
             };

@@ -171,6 +171,13 @@ describe('career site applications', function (): void {
         Event::assertDispatched(CandidateAppliedOnline::class);
     });
 
+    test('an applicant\'s names are put right and the number kept as ten digits, a shorter one is refused', function (): void {
+        $this->post(route('careers.apply', $this->posting->public_slug), applicationPayload(['mobile' => '98100']))->assertSessionHasErrors('mobile');
+        $this->post(route('careers.apply', $this->posting->public_slug), applicationPayload(['full_name' => 'ASHA kumari VERMA', 'mobile' => '+91 98100 00011', 'current_city' => 'new DELHI', 'current_company' => 'sample tours']))->assertSessionHasNoErrors();
+
+        expect(Candidate::query()->sole())->full_name->toBe('Asha Kumari Verma')->mobile->toBe('9810000011')->current_city->toBe('New Delhi')->current_company->toBe('Sample Tours');
+    });
+
     // Phase 8.8 containment (SEC-88-01): a contact match is not proof of identity, so a public
     // submission matching an existing candidate is held for the recruiter instead of being attached.
     test('an applicant matching an existing candidate by email is held, never attached to that candidate', function (): void {

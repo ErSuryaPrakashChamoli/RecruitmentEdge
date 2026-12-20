@@ -295,6 +295,8 @@ class AppServiceProvider extends ServiceProvider
         // The information form: generous, as candidates waiting in one office share its connection's address.
         RateLimiter::for('information-form', fn (Request $request) => Limit::perMinute(120)->by('information-form:'.$request->ip()));
         RateLimiter::for('information-form-submit', fn (Request $request) => [Limit::perMinute(20)->by('information-form-submit:'.$request->ip()), Limit::perHour(120)->by('information-form-hour:'.$request->ip())]);
+        // Text messages cost money: bounded per connection, and per recruiter's link however many connections are used.
+        RateLimiter::for('information-form-code', fn (Request $request) => [Limit::perMinute(10)->by('information-form-code:'.$request->ip()), Limit::perHour(60)->by('information-form-code-hour:'.$request->ip()), Limit::perDay(300)->by('information-form-code-link:'.$request->route('code'))]);
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
         RateLimiter::for('portal-actions', fn (Request $request) => Limit::perMinute(60)->by($request->user('candidate')?->getAuthIdentifier() ?? $request->ip()));
         // Phase 8.9 (P89-SEC-010): per signed-in staff user — the private-file links and the calendar

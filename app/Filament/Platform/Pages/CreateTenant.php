@@ -4,6 +4,7 @@ namespace App\Filament\Platform\Pages;
 
 use App\Enums\PlatformCapability;
 use App\Filament\Platform\Concerns\InteractsWithPlatform;
+use App\Filament\Support\NameInput;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Platform\PlatformDirectory;
@@ -107,7 +108,7 @@ class CreateTenant extends Page implements HasForms
                         ->description('Invited as the tenant\'s owner and CHRO')
                         ->columns(2)
                         ->schema([
-                            TextInput::make('owner_name')->label('Owner name')->required()->maxLength(255),
+                            NameInput::make('owner_name')->label('Owner name')->required(),
                             TextInput::make('owner_email')->label('Owner email')->email()->required()->maxLength(255)
                                 ->helperText('They receive an invitation and set their own password. An existing login is invited, never duplicated.'),
                         ]),

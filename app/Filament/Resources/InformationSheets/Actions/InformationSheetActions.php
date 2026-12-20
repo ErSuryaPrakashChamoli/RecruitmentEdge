@@ -9,7 +9,8 @@ use App\Filament\Resources\CandidateApplications\Pages\CreateCandidateApplicatio
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
-use App\Http\Requests\Portal\SubmitInformationSheetRequest;
+use App\Filament\Support\MobileInput;
+use App\Filament\Support\NameInput;
 use App\Models\Candidate;
 use App\Models\CandidateInformationSheet;
 use App\Models\CandidateSource;
@@ -18,7 +19,6 @@ use App\Services\CandidateDuplicateDetector;
 use App\Services\DuplicateCandidateMatch;
 use App\Services\InformationSheets\InformationSheetLinks;
 use App\Services\InformationSheets\InformationSheetService;
-use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
@@ -58,17 +58,11 @@ class InformationSheetActions
                 'channels' => [CommunicationChannel::Email->value],
             ])
             ->schema([
-                TextInput::make('full_name')->label('Name')->required()->maxLength(255)->hidden($candidate !== null),
+                NameInput::make('full_name')->label('Name')->required()->hidden($candidate !== null),
                 Grid::make(2)->schema([
-                    TextInput::make('mobile')->label('Mobile number')->tel()->maxLength(20)
+                    MobileInput::make('mobile')->label('Mobile number')
                         ->requiredWithout('email')
-                        ->validationMessages(['required_without' => 'Enter a mobile number or an email address.'])
-                        ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                            if (preg_match(SubmitInformationSheetRequest::MOBILE, (string) SubmitInformationSheetRequest::mobile($value)) !== 1) {
-                                $fail('Enter a 10-digit mobile number.');
-                            }
-                        })
-                        ->dehydrateStateUsing(fn (?string $state): ?string => SubmitInformationSheetRequest::mobile($state)),
+                        ->validationMessages(['required_without' => 'Enter a mobile number or an email address.']),
                     TextInput::make('email')->label('Email address')->email()->maxLength(255),
                 ])->hidden($candidate !== null),
                 Select::make('requisition_id')

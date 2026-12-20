@@ -19,6 +19,7 @@ use App\Services\Entitlements\EntitlementDenied;
 use App\Services\Entitlements\EntitlementService;
 use App\Services\HierarchyService;
 use App\Services\Lifecycle\LifecycleGuard;
+use App\Services\NameCase;
 use App\Services\Tenancy\TenantContext;
 use DomainException;
 use Illuminate\Database\Eloquent\Collection;
@@ -272,7 +273,7 @@ class TenantInvitationService
     public function acceptAsNewIdentity(TenantInvitation $invitation, string $name, string $password): User
     {
         CredentialService::assertAcceptablePassword($password);
-        $name = trim($name);
+        $name = (string) NameCase::person($name);
 
         if ($name === '') {
             throw new DomainException('Enter your name.');
@@ -448,7 +449,7 @@ class TenantInvitationService
 
             $invitation = TenantInvitation::query()->create([
                 'email' => $email,
-                'name' => filled($name) ? mb_substr(trim((string) $name), 0, 255) : null,
+                'name' => filled($name) ? mb_substr((string) NameCase::person($name), 0, 255) : null,
                 'role_ids' => $roles->pluck('id')->map(fn (mixed $id): int => (int) $id)->sort()->values()->all(),
                 'employee_id' => $employee?->getKey(),
                 'source' => $source,

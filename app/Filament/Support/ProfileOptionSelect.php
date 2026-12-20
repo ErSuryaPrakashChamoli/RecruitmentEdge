@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Services\NameCase;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -152,6 +153,8 @@ class ProfileOptionSelect
         $isListed = $candidates->contains(fn (array $pair): bool => self::normalise($pair[0]) === $needle);
 
         if (! $isListed && mb_strlen($typed) >= 2 && mb_strlen($typed) <= 255 && ($results === [] || $alwaysOfferTyped)) {
+            // Only a city is offered beside its matches, and it is a name.
+            $typed = $alwaysOfferTyped ? (string) NameCase::person($typed) : $typed;
             $results[$typed] = "Use \"{$typed}\"";
         }
 

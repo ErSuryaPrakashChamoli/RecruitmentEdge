@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Schemas;
 
 use App\Enums\EmployeeStatus;
+use App\Filament\Support\NameInput;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
@@ -27,9 +28,8 @@ class UserForm
     {
         return $schema
             ->components([
-                TextInput::make('name')
+                NameInput::make('name')
                     ->required()
-                    ->maxLength(255)
                     ->disabled(fn (?User $record): bool => ! self::managesCredentialsOf($record)),
                 // SaaS-2 (S1-01): no uniqueness check here — it would answer "already taken" for any
                 // address on the platform. CredentialService handles a taken address silently.

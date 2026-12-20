@@ -5,6 +5,7 @@ use App\Http\Controllers\Portal\AuthController;
 use App\Http\Controllers\Portal\DashboardController;
 use App\Http\Controllers\Portal\DocumentController;
 use App\Http\Controllers\Portal\InformationSheetController;
+use App\Http\Controllers\Portal\InformationSheetMobileController;
 use App\Http\Controllers\Portal\PasswordController;
 use App\Http\Controllers\Portal\PreboardingController;
 use App\Http\Controllers\Portal\ProfileController;
@@ -45,6 +46,8 @@ Route::middleware(['signed', 'throttle:portal-auth'])->group(function (): void {
 Route::middleware(ResolveInformationSheetForm::class)->prefix('form/{code}')->where(['code' => '[a-z0-9]{8}'])->name('form.')->group(function (): void {
     Route::get('/', [InformationSheetController::class, 'show'])->middleware('throttle:information-form')->name('show');
     Route::post('/', [InformationSheetController::class, 'submit'])->middleware('throttle:information-form-submit')->name('submit');
+    Route::post('mobile-code', [InformationSheetMobileController::class, 'send'])->middleware('throttle:information-form-code')->name('mobile-code');
+    Route::post('mobile-code/check', [InformationSheetMobileController::class, 'check'])->middleware('throttle:information-form')->name('mobile-code.check');
     Route::get('done', [InformationSheetController::class, 'done'])->middleware('throttle:information-form')->name('done');
 });
 

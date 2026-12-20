@@ -5,6 +5,8 @@
  * tab costs nothing. The server checks everything again (SubmitInformationSheetRequest).
  */
 
+import { nameCase } from './name-case';
+
 const form = document.getElementById('information-form');
 
 if (form) start();
@@ -104,6 +106,8 @@ function start() {
     const amount = (text) => Number(text.replace(/[₹,\s]/g, ''));
     const checks = {
         mobile: (text) => (isMobile(text) ? '' : 'Enter a 10-digit mobile number.'),
+        // The candidate's own: verified by the code texted to it.
+        'own-mobile': (text) => (!isMobile(text) ? 'Enter a 10-digit mobile number.' : mobileCode.isDone() ? '' : mobileCode.message),
         'other-mobile': (text) => (!isMobile(text) ? 'Enter a 10-digit mobile number.' : bareMobile(text) === bareMobile(value('mobile')) ? 'Enter a number other than your own, or leave this empty.' : ''),
         email: (text) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text) ? '' : 'Enter a valid email address, like name@example.com.'),
         rupees: (text) => (amount(text) >= 1000 && amount(text) < 10000000 ? '' : 'Enter the amount per month, for example 25,000.'),
@@ -127,6 +131,116 @@ function start() {
             return end > currentIndex ? 'This month has not come yet.' : begin !== null && end < begin ? 'The end cannot be before the start.' : '';
         },
     };
+    /* The code texted to the mobile number (MobileVerification). What it proves is kept with the draft, for that number only. */
+
+    const mobileCode = (() => {
+        const box = $('[data-mobile-code]');
+        if (!box) return { isDone: () => true, follow: () => {}, forget: () => {} };
+        const [proof, sendButton, codeBox, code, checkButton, status] = ['[name="mobile_proof"]', '[data-send-code]', '[data-code-box]', '[data-code]', '[data-check-code]', '[data-code-status]'].map((selector) => $(selector, box));
+        const number = () => bareMobile(value('mobile'));
+        const field = () => $('[data-field="mobile"]');
+        let provenNumber = null;
+        let sentTo = null;
+        let waiting = null;
+
+        const isDone = () => (proof.value !== '' && provenNumber === number()) || (box.dataset.verified !== '' && bareMobile(box.dataset.verified) === number());
+        const tell = (text, state = null) => {
+            status.textContent = text;
+            status.toggleAttribute('data-done', state === 'done');
+            status.toggleAttribute('data-wrong', state === 'wrong');
+        };
+        const prove = (note, text, state) => {
+            proof.value = note;
+            provenNumber = number();
+            sentTo = null;
+            draw();
+            tell(text, state);
+            say(field(), '');
+            saveDraft();
+        };
+        // What belongs to the number as it is now: nothing to do, a code to type, or a code to ask for.
+        const draw = () => {
+            codeBox.hidden = isDone() || sentTo !== number();
+            sendButton.hidden = isDone() || !isMobile(value('mobile'));
+            if (waiting === null) sendButton.textContent = codeBox.hidden ? 'Send code' : 'Send a new code';
+        };
+        const follow = () => {
+            if (proof.value !== '' && provenNumber === null) provenNumber = number();
+            if (provenNumber !== null && provenNumber !== number()) {
+                proof.value = '';
+                provenNumber = null;
+            }
+            draw();
+            tell(isDone() ? 'This number is verified.' : codeBox.hidden ? '' : status.textContent, isDone() ? 'done' : null);
+        };
+        // A new code can be asked for after half a minute; most messages are there by then.
+        const pause = (seconds) => {
+            clearTimeout(waiting);
+            waiting = seconds > 0 ? setTimeout(() => pause(seconds - 1), 1000) : null;
+            sendButton.disabled = seconds > 0;
+            if (seconds > 0) sendButton.textContent = `Send a new code (${seconds})`; else draw();
+        };
+        const ask = async (url, answers) => {
+            const data = new FormData();
+            data.set('mobile', value('mobile'));
+            Object.entries(answers).forEach(([name, answer]) => data.set(name, answer));
+            const response = await post(url, data);
+
+            return { ok: response.ok, status: response.status, ...(await response.json().catch(() => ({}))) };
+        };
+        const failed = (answer) => tell(answer.errors ? Object.values(answer.errors)[0][0] : (answer.status === 429 && !/code/i.test(answer.message ?? '') ? 'Please wait a minute and try again.' : answer.message) || 'This did not work. Please try again.', 'wrong');
+
+        sendButton.addEventListener('click', async () => {
+            const to = number();
+            sendButton.disabled = true;
+            tell('Sending the code…');
+            try {
+                const answer = await ask(box.dataset.send, {});
+                if (to !== number()) { sendButton.disabled = false; follow(); return; }
+                if (!answer.ok) { sendButton.disabled = false; failed(answer); return; }
+                if (!answer.sent) {
+                    sendButton.disabled = false;
+                    prove(answer.proof, 'We cannot text this number just now. If it is right, carry on: your recruiter will check it with you.', null);
+
+                    return;
+                }
+                sentTo = to;
+                code.value = '';
+                draw();
+                pause(30);
+                tell('We sent a code by text message. It works for 10 minutes.');
+                say(field(), '');
+                code.focus();
+            } catch {
+                sendButton.disabled = false;
+                tell('No connection. Please try again.', 'wrong');
+            }
+        });
+        const check = async () => {
+            if (checkButton.disabled) return;
+            if (!/^\d{6}$/.test(code.value)) { tell('Enter the 6 digits from the text message.', 'wrong'); return; }
+            checkButton.disabled = true;
+            try {
+                const answer = await ask(box.dataset.check, { code: code.value });
+                if (answer.ok) { clearTimeout(waiting); waiting = null; sendButton.disabled = false; prove(answer.proof, 'This number is verified.', 'done'); } else failed(answer);
+            } catch {
+                tell('No connection. Please try again.', 'wrong');
+            } finally {
+                checkButton.disabled = false;
+            }
+        };
+        checkButton.addEventListener('click', check);
+        code.addEventListener('input', () => {
+            code.value = code.value.replace(/\D/g, '').slice(0, 6);
+            if (code.value.length === 6) check();
+        });
+        code.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); check(); }
+        });
+
+        return { isDone, follow, message: box.dataset.message, forget: () => { proof.value = ''; box.dataset.verified = ''; follow(); } };
+    })();
+
     const nameOf = (field) => $('[name]', field).name.replace(/\[[my]\]$/, '');
 
     function whatIsWrong(field) {
@@ -456,8 +570,16 @@ function start() {
         if (event.target.matches('[name$="[city]"]') && states[event.target.value.trim()]) {
             $('select', event.target.closest('[data-address]')).value = states[event.target.value.trim()];
         }
+        if (event.target.name === 'mobile') mobileCode.follow();
         applyConditions();
         countMonths();
+        saveDraft();
+    });
+
+    // A name puts itself right when its field is left, not while a phone's keyboard is still composing the word.
+    form.addEventListener('change', (event) => {
+        if (!event.target.matches('[data-case]')) return;
+        event.target.value = nameCase[event.target.dataset.case](event.target.value);
         saveDraft();
     });
 
@@ -513,13 +635,25 @@ function start() {
         }
     });
 
-    async function send(again = false) {
+    // The page was open longer than the session: take its new token and send once more.
+    async function post(url, data, again = false) {
+        data.set('_token', $('[name="_token"]').value);
+        const response = await fetch(url, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+        if (response.status !== 419 || again) return response;
+
+        const page = new DOMParser().parseFromString(await (await fetch(window.location.href)).text(), 'text/html');
+        $('[name="_token"]').value = page.querySelector('#information-form [name="_token"]')?.value ?? '';
+
+        return post(url, data, true);
+    }
+
+    async function send() {
         const data = new FormData(form);
         data.set('photo', photo, 'photo.jpg');
         data.set('signature', await signature.blob(), 'signature.png');
         if (resume) data.set('resume', resume, resume.name);
 
-        const response = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+        const response = await post(form.action, data);
         const answer = await response.json().catch(() => ({}));
 
         if (response.status === 201) {
@@ -529,16 +663,8 @@ function start() {
             return;
         }
 
-        // The page was open longer than the session: take its new token and send once more.
-        if (response.status === 419 && !again) {
-            const page = new DOMParser().parseFromString(await (await fetch(window.location.href)).text(), 'text/html');
-            $('[name="_token"]').value = page.querySelector('#information-form [name="_token"]')?.value ?? '';
-            await send(true);
-
-            return;
-        }
-
         if (response.status === 422 && answer.errors) {
+            if (answer.errors.mobile) mobileCode.forget();
             const fields = Object.entries(answer.errors).map(([name, messages]) => [$(`[data-field="${CSS.escape(name)}"]`), messages[0]]).filter(([field]) => field);
             if (fields.length > 0) show(fields[0][0].closest('[data-step]'));
             fields.forEach(([field, message]) => say(field, message));
@@ -561,6 +687,7 @@ function start() {
         numberRows(repeat);
     });
     const resumeAt = restoreDraft();
+    mobileCode.follow();
     applyConditions();
     countMonths();
     show(steps[resumeAt], { remember: false, focus: false });

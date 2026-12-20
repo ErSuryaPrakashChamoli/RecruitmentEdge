@@ -1,5 +1,5 @@
-@include('portal.form.field', ['name' => $name.'[company]', 'label' => 'Company name', 'type' => 'text'])
-@include('portal.form.field', ['name' => $name.'[designation]', 'label' => 'Your designation', 'type' => 'text', 'placeholder' => 'e.g. Sales Executive'])
+@include('portal.form.field', ['name' => $name.'[company]', 'label' => 'Company name', 'type' => 'text', 'case' => 'words'])
+@include('portal.form.field', ['name' => $name.'[designation]', 'label' => 'Your designation', 'type' => 'text', 'case' => 'words', 'placeholder' => 'e.g. Sales Executive'])
 @include('portal.form.field', ['name' => $name.'[from]', 'label' => 'Started in', 'type' => 'month', 'check' => 'past'])
 <label data-tick class="flex min-h-11 items-center gap-2.5 text-base">
     <input type="checkbox" name="{{ $name }}[current]" value="1" class="size-5 accent-brand"> <span data-label>I still work here</span>

@@ -20,7 +20,9 @@
         'Position applied for' => $details['job']['position'],
         'Expected salary' => IndianRupees::format($details['job']['expected_salary'], 0).' a month',
         'Date of birth' => Carbon::parse($personal['date_of_birth'])->format('j M Y').' ('.(int) Carbon::parse($personal['date_of_birth'])->diffInYears($sheet->submitted_at).' years)',
-        'Mobile number' => $personal['mobile'],
+        'Mobile number' => $personal['mobile'].(filled($personal['mobile_verified_at'] ?? null)
+            ? ' (verified by code on '.Carbon::parse($personal['mobile_verified_at'])->setTimezone(MetricPeriod::timezone())->format('j M Y').')'
+            : ' (not verified by code)'),
         'Alternate number' => $personal['alternate_mobile'],
         'Email' => $personal['email'],
         'Marital status' => $personal['marital_status'],

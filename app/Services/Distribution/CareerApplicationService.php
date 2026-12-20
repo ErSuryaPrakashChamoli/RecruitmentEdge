@@ -24,7 +24,9 @@ use App\Services\CandidateDuplicateDetector;
 use App\Services\CandidateIdentityNormalizer;
 use App\Services\CandidateTimelineService;
 use App\Services\Communication\CommunicationPreferenceService;
+use App\Services\NameCase;
 use App\Services\NotificationDispatchService;
+use App\Services\PhoneNumber;
 use App\Services\SequenceCodeGenerator;
 use App\Services\Tenancy\TenantCache;
 use App\Services\Tenancy\TenantStorage;
@@ -279,7 +281,11 @@ class CareerApplicationService
             ?? CandidateSource::query()->where('is_active', true)->orderBy('id')->firstOrFail();
 
         return Candidate::query()->create([
-            ...array_intersect_key($data, array_flip(['full_name', 'email', 'mobile', 'current_city', 'total_experience', 'current_company'])),
+            ...array_intersect_key($data, array_flip(['email', 'total_experience'])),
+            'full_name' => NameCase::person($data['full_name']),
+            'mobile' => PhoneNumber::isMobile($data['mobile'] ?? null) ? PhoneNumber::stored($data['mobile']) : ($data['mobile'] ?? null),
+            'current_city' => NameCase::person($data['current_city'] ?? null),
+            'current_company' => NameCase::words($data['current_company'] ?? null),
             'candidate_code' => $this->codes->next('CAND'),
             'source_id' => $source->id,
             'source_details' => (($attribution['channel'] ?? 'career_site') === 'career_site' ? 'Career site application' : 'Online application via '.($attribution['via'] ?? $attribution['channel'])).(filled($attribution['source'] ?? null) ? ' (utm_source='.$attribution['source'].')' : ''),

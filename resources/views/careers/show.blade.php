@@ -34,7 +34,7 @@
             @foreach (['full_name' => ['Full name', 'text', true], 'email' => ['Email', 'email', true], 'mobile' => ['Mobile', 'tel', true], 'current_city' => ['Current city', 'text', false], 'current_company' => ['Current company', 'text', false], 'total_experience' => ['Total experience (years)', 'number', false]] as $field => [$label, $type, $required])
                 <label class="flex flex-col gap-1 text-sm font-medium">
                     {{ $label }}
-                    <input type="{{ $type }}" name="{{ $field }}" value="{{ old($field) }}" @required($required) @if ($type === 'number') min="0" max="60" step="0.5" @endif @if ($field === 'current_city') list="city-options" autocomplete="address-level2" @endif class="@include('portal.partials.input-class')">
+                    <input type="{{ $type }}" name="{{ $field }}" value="{{ old($field) }}" @required($required) @if ($type === 'number') min="0" max="60" step="0.5" @endif @if (in_array($field, ['full_name', 'current_city', 'current_company'], true)) autocapitalize="words" @endif @if ($field === 'current_city') list="city-options" autocomplete="address-level2" @endif class="@include('portal.partials.input-class')">
                 </label>
             @endforeach
             <x-portal.city-options />

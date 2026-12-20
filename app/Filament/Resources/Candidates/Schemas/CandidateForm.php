@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Candidates\Schemas;
 use App\Enums\SalaryBasis;
 use App\Filament\Resources\Candidates\Pages\CreateCandidate;
 use App\Filament\Support\ActiveMasterDataOptions;
+use App\Filament\Support\MobileInput;
+use App\Filament\Support\NameInput;
 use App\Filament\Support\ProfileOptionSelect;
 use App\Filament\Support\RupeeInput;
 use App\Models\Candidate;
@@ -76,26 +78,20 @@ class CandidateForm
                             ->disabled()
                             ->dehydrated(false)
                             ->hidden(fn (string $operation): bool => $operation === 'create'),
-                        TextInput::make('full_name')
+                        NameInput::make('full_name')
                             ->label('Full name')
                             ->placeholder('As on the resume')
-                            ->required()
-                            ->maxLength(255),
-                        TextInput::make('mobile')
-                            ->tel()
-                            ->placeholder('10-digit mobile number')
-                            ->required()
-                            ->maxLength(20),
+                            ->required(),
+                        MobileInput::make('mobile')
+                            ->required(),
                         TextInput::make('email')
                             ->label('Email ID')
                             ->email()
                             ->placeholder('name@example.com')
                             ->required()
                             ->maxLength(255),
-                        TextInput::make('alternate_mobile')
-                            ->label('Alternate mobile')
-                            ->tel()
-                            ->maxLength(20),
+                        MobileInput::make('alternate_mobile')
+                            ->label('Alternate mobile'),
                         ProfileOptionSelect::city('current_city')
                             ->label('Current city')
                             ->required(),
@@ -109,16 +105,16 @@ class CandidateForm
                         ProfileOptionSelect::qualification()
                             ->label('Highest qualification')
                             ->required(),
-                        TextInput::make('current_company')
+                        NameInput::make('current_company')
+                            ->words()
                             ->label('Current company')
                             ->placeholder('Write "Fresher" if not working')
-                            ->required()
-                            ->maxLength(255),
-                        TextInput::make('current_designation')
+                            ->required(),
+                        NameInput::make('current_designation')
+                            ->words()
                             ->label('Current designation')
                             ->placeholder('Write "Fresher" if not working')
-                            ->required()
-                            ->maxLength(255),
+                            ->required(),
                     ]),
                 Section::make('Experience, salary & availability')
                     ->description('Enter salaries per month and say whether the figure is CTC or net (in-hand) pay.')
