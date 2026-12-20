@@ -312,6 +312,7 @@ describe('profile and documents', function (): void {
 describe('self-scheduling', function (): void {
     function portalInvitation(?CandidatePortalAccount $account = null): InterviewSchedulingInvitation
     {
+        informationFormsReceived();
         $application = $account !== null ? portalApplication($account, ['current_stage' => CandidateStage::Shortlisted]) : CandidateApplication::factory()->create();
 
         return app(InterviewSchedulingService::class)->invite($application);
@@ -391,6 +392,7 @@ describe('recruiter controls', function (): void {
     });
 
     test('a recruiter invites an application to self-schedule', function (): void {
+        informationFormsReceived();
         $application = CandidateApplication::factory()->create(['status' => ApplicationStatus::Active]);
 
         Livewire::test(ViewCandidateApplication::class, ['record' => $application->id])

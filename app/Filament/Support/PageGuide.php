@@ -210,7 +210,9 @@ class PageGuide
                 'purpose' => 'Let candidates fill in their own details on their phone. What they send comes straight to you.',
                 'steps' => [
                     'Click "Send form to a candidate" to email or text them the link, or share "My form link" with anyone.',
+                    'A link sent to one person works for 24 hours and closes once the form is in. Expired? Click "Send again".',
                     'The candidate fills in the form, takes a photo and signs. You get a notification.',
+                    'Something missing or wrong, like the photo or the resume? Click "Ask for changes" and choose what. The link opens again for that only.',
                     'They are added to your candidates. If you chose a position, they are already applied to it.',
                     '"Check needed" means the mobile number or email already belongs to a candidate: say whether it is the same person.',
                     'Open the candidate and take them forward to interview.',
@@ -222,7 +224,7 @@ class PageGuide
                 'steps' => [
                     'Click "New application" to link a candidate to an open requisition.',
                     'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after. After an interview, submit its feedback first, then choose: another round, the final round, or no further round.',
-                    'Schedule an interview when the candidate is shortlisted.',
+                    'Once the profile is shortlisted, click "Schedule Interview". Before the first interview the candidate has to fill in the information form: send it from there, and schedule when it comes back. Later rounds do not ask for it.',
                     'Not going ahead? Put the application on hold, reject it or mark a dropout, always with a reason.',
                 ],
                 'next' => InterviewResource::class,
@@ -231,7 +233,7 @@ class PageGuide
                 'purpose' => 'The same applications as a board: one column per stage, one card per candidate.',
                 'steps' => [
                     'Narrow the board with the filters at the top.',
-                    'Drag a card to the next column, or use "Move to next stage" on the card. Only interview rounds that are not needed can be skipped, and an interview stage needs its feedback first.',
+                    'Drag a card to the next column, or use "Move to next stage" on the card. Only interview rounds that are not needed can be skipped, the first interview needs the candidate\'s information form, and an interview stage needs its feedback first.',
                     'Open a card to see the candidate\'s full history.',
                 ],
                 'next' => InterviewResource::class,
@@ -241,7 +243,7 @@ class PageGuide
             InterviewResource::class => [
                 'purpose' => 'One row per candidate, showing the round to act on now. Schedule, record what happened and select the right person.',
                 'steps' => [
-                    'Click "New interview" and choose the application, round, interviewer, date and mode.',
+                    'Click "New interview" and choose the application, round, interviewer, date and mode. For a first interview, the candidate\'s information form must be in.',
                     'Confirm it, or reschedule if someone cannot make it.',
                     'After the interview add the feedback, then complete it with the result.',
                     'Point at the row and choose "Schedule Next Round" to book the following one. Finished rounds leave the list; the Rounds filter shows them again.',

@@ -6,15 +6,11 @@ use App\Enums\InterviewMode;
 use App\Enums\InterviewResult;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
-use App\Filament\Resources\Interviews\Schemas\InterviewForm;
-use App\Filament\Resources\Interviews\Tables\InterviewsTable;
-use App\Models\CandidateApplication;
+use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
+use App\Filament\Resources\InformationSheets\Concerns\SharesInformationForm;
 use App\Models\Interview;
-use App\Services\InterviewService;
 use Filament\Actions\Action;
-use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
-use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -26,6 +22,8 @@ use Filament\Tables\Table;
  */
 class InterviewsRelationManager extends RelationManager
 {
+    use SharesInformationForm;
+
     protected static string $relationship = 'interviews';
 
     protected static ?string $title = 'Interviews';
@@ -72,18 +70,6 @@ class InterviewsRelationManager extends RelationManager
 
     protected function scheduleInterviewAction(): Action
     {
-        return Action::make('scheduleInterview')
-            ->label('Schedule Interview')
-            ->icon('heroicon-o-calendar-days')
-            ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage'))
-            ->schema(fn (): array => [Grid::make(2)->schema(InterviewForm::schedulingFields($this->getOwnerRecord()))])
-            ->action(function (array $data): void {
-                /** @var CandidateApplication $application */
-                $application = $this->getOwnerRecord();
-
-                InterviewsTable::guarded('Interview could not be scheduled', fn () => app(InterviewService::class)->schedule($application, $data, auth()->user()?->employee));
-
-                Notification::make()->title('Interview scheduled')->success()->send();
-            });
+        return ApplicationActions::scheduleInterview()->record($this->getOwnerRecord())->color('primary');
     }
 }

@@ -14,10 +14,11 @@
 
     $details = $sheet->details();
     $personal = $details['personal'];
-    $address = fn (array $address): string => "{$address['line']}, {$address['city']}, {$address['state']} {$address['pin']}";
+    $address = Fields::addressLine(...);
 
     $facts = [
-        'Name (as per Aadhaar)' => $personal['full_name'],
+        (ClientRegion::isIndia() ? 'Name (as per Aadhaar)' : 'Name (as per ID)') => $personal['full_name'],
+        ...(ClientRegion::isIndia() ? ['Aadhaar number' => filled($personal['aadhaar'] ?? null) ? Fields::aadhaarLabel($personal['aadhaar']) : 'Not given'] : []),
         'Position applied for' => $details['job']['position'],
         'Expected salary' => ClientCurrency::format($details['job']['expected_salary'], 0).' a month',
         'Date of birth' => Carbon::parse($personal['date_of_birth'])->format('j M Y').' ('.(int) Carbon::parse($personal['date_of_birth'])->diffInYears($sheet->submitted_at).' years)',
@@ -45,7 +46,7 @@
         ],
         'Education' => $details['education'] === [] ? null : [
             ['Qualification', 'Course', 'School or college', 'Marks', 'Year'],
-            array_map(fn (array $row): array => [$row['level'], $row['course'] ?? '—', $row['institute'], Fields::marksLabel($row['marks']), $row['year']], $details['education']),
+            array_map(fn (array $row): array => [Fields::label($row['level']), $row['course'] ?? '—', $row['institute'], Fields::marksLabel($row['marks']), $row['year']], $details['education']),
         ],
         'Family' => [
             ['Relation', 'Name', 'Occupation'],

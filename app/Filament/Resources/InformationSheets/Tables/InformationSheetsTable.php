@@ -36,7 +36,8 @@ class InformationSheetsTable
                 TextColumn::make('status')
                     ->badge()
                     ->state(fn (CandidateInformationSheet $record): string => $record->status()->label())
-                    ->color(fn (CandidateInformationSheet $record): string => $record->status()->color()),
+                    ->color(fn (CandidateInformationSheet $record): string => $record->status()->color())
+                    ->description(fn (CandidateInformationSheet $record): ?string => $record->isOpen() && $record->status() !== InformationSheetStatus::Expired ? InformationSheetActions::linkState($record) : null),
                 TextColumn::make('sent_at')
                     ->label('Sent')
                     ->dateTime('j M Y, g:i a', MetricPeriod::timezone())

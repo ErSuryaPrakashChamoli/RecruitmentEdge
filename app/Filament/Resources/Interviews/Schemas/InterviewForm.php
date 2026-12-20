@@ -8,11 +8,13 @@ use App\Enums\InterviewRoundName;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\MeetingProvider;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
+use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\InformationSheets\InformationFormGate;
 use App\Services\StageTransitionService;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
@@ -20,6 +22,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -36,6 +39,7 @@ class InterviewForm
         return $schema
             ->components([
                 self::applicationSelect(),
+                self::informationFormNotice(),
                 ...self::schedulingFields(),
             ]);
     }
@@ -134,7 +138,25 @@ class InterviewForm
     {
         return ApplicationPicker::make(modifyOptionsQueryUsing: fn (Builder $query): Builder => $query->where('status', ApplicationStatus::Active))
             ->required()
+            ->live()
             ->disabled(fn (?string $operation): bool => $operation === 'edit');
+    }
+
+    /**
+     * Says at once when the picked candidate's first interview still waits for their information form, before the rest
+     * is filled in for nothing.
+     */
+    public static function informationFormNotice(): Group
+    {
+        return Group::make(function (Get $get, ?string $operation): array {
+            $application = in_array($operation, ['edit', 'view'], true) || blank($get('candidate_application_id'))
+                ? null
+                : ApplicationPicker::selectableApplications()->find($get('candidate_application_id'));
+
+            return $application !== null && app(InformationFormGate::class)->isMissing($application)
+                ? [FormBeforeInterview::notice($application)]
+                : [];
+        })->columnSpanFull();
     }
 
     /**

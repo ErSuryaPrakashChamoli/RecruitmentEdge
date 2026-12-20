@@ -120,7 +120,7 @@ class Pipeline extends Page
             ['key' => 'connected', 'label' => 'Connected', 'stages' => [CandidateStage::Connected], 'dragStage' => CandidateStage::Connected],
             ['key' => 'interested', 'label' => 'Interested', 'stages' => [CandidateStage::Interested], 'dragStage' => CandidateStage::Interested],
             ['key' => 'screened', 'label' => 'Screened', 'stages' => [CandidateStage::Screened], 'dragStage' => CandidateStage::Screened],
-            ['key' => 'shortlisted', 'label' => 'Shortlisted', 'stages' => [CandidateStage::Shortlisted], 'dragStage' => CandidateStage::Shortlisted],
+            ['key' => 'shortlisted', 'label' => CandidateStage::Shortlisted->label(), 'stages' => [CandidateStage::Shortlisted], 'dragStage' => CandidateStage::Shortlisted],
             ['key' => 'interview', 'label' => 'Interview', 'stages' => [
                 CandidateStage::InterviewScheduled, CandidateStage::Interview1, CandidateStage::Interview2, CandidateStage::FinalInterview,
             ], 'dragStage' => null],

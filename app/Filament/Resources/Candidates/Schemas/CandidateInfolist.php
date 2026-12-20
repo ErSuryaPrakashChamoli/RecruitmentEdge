@@ -3,9 +3,12 @@
 namespace App\Filament\Resources\Candidates\Schemas;
 
 use App\Enums\HumiqJoiningStatus;
+use App\Enums\InformationSheetStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Enums\SalaryBasis;
 use App\Filament\Actions\OpenFileAction;
+use App\Filament\Resources\InformationSheets\Actions\InformationSheetActions;
+use App\Filament\Resources\InformationSheets\Schemas\InformationSheetInfolist;
 use App\Models\Candidate;
 use App\Models\CandidateInformationSheet;
 use App\Models\HumiqHandover;
@@ -82,7 +85,10 @@ class CandidateInfolist
                         ->placeholder('Not uploaded'),
                 ]),
             Section::make('Information form')
-                ->description(fn (Candidate $record): string => 'Filled in by the candidate on '.self::informationSheet($record)?->submitted_at->setTimezone(MetricPeriod::timezone())->format('j M Y, g:i a').'.')
+                ->key('informationForm')
+                ->description(fn (Candidate $record): string => 'Filled in by the candidate on '.self::informationSheet($record)?->submitted_at->setTimezone(MetricPeriod::timezone())->format('j M Y, g:i a').'.'
+                    .(self::informationSheet($record)?->status() === InformationSheetStatus::ChangesAsked ? ' '.InformationSheetInfolist::changesNote(self::informationSheet($record)) : ''))
+                ->headerActions([fn (Candidate $record): array => ($sheet = self::informationSheet($record)) === null ? [] : InformationSheetActions::forCandidate($sheet)])
                 ->schema(fn (Candidate $record): array => [
                     View::make('filament.components.information-sheet')->viewData(['sheet' => self::informationSheet($record)]),
                 ])

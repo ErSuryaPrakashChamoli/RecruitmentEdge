@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Queue;
 use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     config([
         'services.google_calendar' => ['client_id' => 'gid', 'client_secret' => 'gsecret'],
         'services.microsoft_graph' => ['client_id' => 'mid', 'client_secret' => 'msecret', 'tenant' => 'common'],

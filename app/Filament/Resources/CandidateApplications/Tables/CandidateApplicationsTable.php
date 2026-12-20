@@ -8,6 +8,7 @@ use App\Enums\Priority;
 use App\Filament\Exports\CandidateApplicationExporter;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\Employees\EmployeeResource;
+use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
@@ -188,10 +189,24 @@ class CandidateApplicationsTable
      */
     public static function stageMoveFields(CandidateApplication $record): array
     {
-        $blocker = app(StageTransitionService::class)->interviewFeedbackBlocker($record);
+        $transitions = app(StageTransitionService::class);
+        $needsForm = $transitions->informationFormBlocker($record) !== null;
+        $blocker = $transitions->interviewFeedbackBlocker($record);
         $choices = self::nextChoices($record);
-        $journey = View::make('filament.components.stage-stepper')
-            ->viewData(['steps' => self::stageJourney($record), 'blocked' => $blocker !== null, 'choose' => count($choices) > 1]);
+        $journey = View::make('filament.components.stage-stepper')->viewData([
+            'steps' => self::stageJourney($record),
+            'choose' => count($choices) > 1,
+            'waitsFor' => match (true) {
+                $needsForm => 'the candidate\'s information form is received',
+                $blocker !== null => 'the interview feedback is submitted',
+                default => null,
+            },
+        ]);
+
+        // No override for this one, so there is nothing to choose.
+        if ($needsForm) {
+            return [$journey, FormBeforeInterview::notice($record)];
+        }
 
         if ($blocker !== null) {
             return [
@@ -277,12 +292,15 @@ class CandidateApplicationsTable
     }
 
     /**
-     * The move waits for interview feedback and this person cannot override it, so there is nothing to save.
+     * False when the move waits for the information form, or for interview feedback this person cannot override, so there
+     * is nothing to save.
      */
     public static function canSubmitStageMove(CandidateApplication $record): bool
     {
-        return self::canOverrideStageMove($record)
-            || app(StageTransitionService::class)->interviewFeedbackBlocker($record) === null;
+        $transitions = app(StageTransitionService::class);
+
+        return $transitions->informationFormBlocker($record) === null
+            && (self::canOverrideStageMove($record) || $transitions->interviewFeedbackBlocker($record) === null);
     }
 
     /**
@@ -465,8 +483,11 @@ class CandidateApplicationsTable
 
         self::performTransition(
             function (StageTransitionService $service) use ($record, $data, $actor, $remarks): void {
-                // The dialog offers no stage while feedback is missing, which can happen after it was opened.
-                $service->ensureInterviewFeedback($record);
+                // The dialog offers no stage while the form or feedback is missing, which can happen after it was opened.
+                if (($blocker = $service->informationFormBlocker($record) ?? $service->interviewFeedbackBlocker($record)) !== null) {
+                    throw new DomainException($blocker);
+                }
+
                 $service->advance($record, CandidateStage::from($data['stage']), $actor, $remarks);
             },
             'Stage updated',

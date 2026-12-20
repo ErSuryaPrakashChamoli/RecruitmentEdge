@@ -9,4 +9,4 @@
 </fieldset>
 <p data-months class="rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-brand" hidden></p>
 @include('portal.form.field', ['name' => $name.'[reason]', 'label' => 'Reason for leaving', 'type' => 'select', 'options' => array_combine($reasons, $reasons)])
-@include('portal.form.field', ['name' => $name.'[salary]', 'label' => 'Last gross salary per month', 'type' => 'rupees', 'check' => 'rupees', 'placeholder' => 'e.g. 25,000', 'help' => 'Before deductions.'])
+@include('portal.form.field', ['name' => $name.'[salary]', 'label' => "Last gross salary {$perMonth}", 'type' => 'amount', 'check' => 'pay', 'placeholder' => 'e.g. 25,000', 'help' => 'Before deductions.'])

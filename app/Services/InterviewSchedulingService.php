@@ -19,6 +19,7 @@ use App\Models\InterviewAvailabilitySlot;
 use App\Models\InterviewSchedulingInvitation;
 use App\Models\InterviewSlotBooking;
 use App\Models\RecruitmentSetting;
+use App\Services\InformationSheets\InformationFormGate;
 use App\Services\Integrations\Calendar\CalendarSyncService;
 use Carbon\CarbonInterface;
 use DateTimeZone;
@@ -51,6 +52,7 @@ class InterviewSchedulingService
         private readonly InterviewService $interviews,
         private readonly CandidateTimelineService $timeline,
         private readonly CalendarSyncService $calendarSync,
+        private readonly InformationFormGate $informationForms,
     ) {}
 
     /**
@@ -147,6 +149,8 @@ class InterviewSchedulingService
             throw new DomainException('Only an active application can be invited to self-schedule.');
         }
 
+        $this->informationForms->ensureNotMissing($application);
+
         $days = $validDays ?? (int) RecruitmentSetting::get('self_scheduling_invitation_days', 7);
 
         return DB::transaction(function () use ($application, $actor, $interviewer, $roundName, $days): InterviewSchedulingInvitation {
@@ -209,6 +213,11 @@ class InterviewSchedulingService
         }
 
         $application = $invitation->candidateApplication;
+
+        // Said to the candidate here; an invitation can be older than the rule.
+        if ($this->informationForms->isMissing($application)) {
+            throw new DomainException('Please fill in your information form first, then choose a time. Ask your recruiter for the link if you do not have it.');
+        }
 
         $booking = DB::transaction(function () use ($invitation, $slot, $channel, $actor, $note, $application): InterviewSlotBooking {
             $locked = $this->lockBookableSlot($slot, $application);

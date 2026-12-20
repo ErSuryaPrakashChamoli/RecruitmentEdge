@@ -1,5 +1,5 @@
 {{--
-    One question: $name as posted ("jobs[__i__][company]"), $label and $type (text, tel, email, rupees, marks, select, cards, month).
+    One question: $name as posted ("jobs[__i__][company]"), $label and $type (text, tel, email, amount, pin, marks, aadhaar, select, cards, month).
     Optional: $case (person or words: the name puts itself right, name-case.js), $options (value => label), $required (default true), $help, $value, $placeholder, $check (a rule of information-form.js), $list, $autocomplete.
 --}}
 @php
@@ -48,10 +48,10 @@
             </div>
             @break
         @default
-            <input id="{{ $id }}" name="{{ $name }}" value="{{ $value ?? '' }}" aria-describedby="{{ $id }}-note" maxlength="255"
+            <input id="{{ $id }}" name="{{ $name }}" value="{{ $value ?? '' }}" aria-describedby="{{ $id }}-note" maxlength="{{ $type === 'aadhaar' ? 14 : 255 }}"
                 type="{{ in_array($type, ['tel', 'email'], true) ? $type : 'text' }}"
-                @if (in_array($type, ['rupees', 'pin'], true)) inputmode="numeric" @elseif ($type === 'marks') inputmode="decimal" @endif
-                @if ($type === 'rupees') data-rupees @endif
+                @if (in_array($type, ['amount', 'pin', 'aadhaar'], true)) inputmode="numeric" @elseif ($type === 'marks') inputmode="decimal" @endif
+                @if (in_array($type, ['amount', 'aadhaar'], true)) data-{{ $type }} @endif
                 @isset($case) data-case="{{ $case }}" autocapitalize="words" @endisset
                 @isset($list) list="{{ $list }}" @endisset
                 placeholder="{{ $placeholder ?? '' }}" autocomplete="{{ $autocomplete ?? 'off' }}" class="{{ $control }}">

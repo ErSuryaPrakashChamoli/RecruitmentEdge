@@ -3,7 +3,7 @@
     $steps: list<array{label: string, state: 'done'|'skipped'|'current'|'next'|'upcoming'}>
     'skipped' is an interview round the recruiter left out; several 'next' steps mean the recruiter chooses.
     $choose: true when the form below offers more than one way on, which may include a round that has no step of its own.
-    $blocked: true while the next step waits for something (interview feedback); the dialog says what below the stepper.
+    $waitsFor: what has to happen before the next step unlocks ("the interview feedback is submitted"), or null.
     $compact: true where the stepper only shows the position (the candidate page), without the explanation below it.
 --}}
 @php
@@ -36,9 +36,9 @@
 
     @unless ($compact ?? false)
     <p class="re-stepper-hint">
-        @if ($next->isNotEmpty() && ($blocked ?? false))
-            Now at <strong>{{ $current['label'] ?? '—' }}</strong>. <strong>{{ $next->implode(' or ') }}</strong> unlocks once the
-            interview feedback is submitted.
+        @if ($next->isNotEmpty() && filled($waitsFor ?? null))
+            Now at <strong>{{ $current['label'] ?? '—' }}</strong>. <strong>{{ $next->implode(' or ') }}</strong> unlocks once
+            {{ $waitsFor }}.
         @elseif ($choose ?? $next->count() > 1)
             Now at <strong>{{ $current['label'] ?? '—' }}</strong>. Choose below what comes next.
         @elseif ($next->isNotEmpty())

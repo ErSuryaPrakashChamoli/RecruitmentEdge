@@ -39,8 +39,8 @@
             @endforeach
             <x-portal.city-options />
             <label class="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
-                Resume (PDF, Word, or a JPEG/PNG photo, up to 5 MB)
-                <input type="file" name="resume" required accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="@include('portal.partials.input-class')">
+                Resume (PDF or Word file, up to 5 MB)
+                <input type="file" name="resume" required accept=".pdf,.doc,.docx" class="@include('portal.partials.input-class')">
             </label>
             <fieldset class="flex flex-col gap-2 text-sm sm:col-span-2">
                 <label class="flex items-start gap-2"><input type="checkbox" name="privacy_consent" value="1" required class="mt-1 rounded border-line"> {{ \App\Services\Distribution\CareerApplicationService::privacyNotice() }}</label>

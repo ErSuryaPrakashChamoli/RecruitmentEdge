@@ -4,9 +4,10 @@
 --}}
 @php
     $link = array_filter(['code' => $form->recruiter->form_code, 'k' => $sheet !== null ? request()->query('k') : null]);
+    $verified = $sheet !== null && $form->mobileVerifiedAt((string) $sheet->mobile) !== null;
 @endphp
 <div data-mobile-code data-send="{{ route('portal.form.mobile-code', $link) }}" data-check="{{ route('portal.form.mobile-code.check', $link) }}"
-    data-verified="" data-message="{{ \App\Services\InformationSheets\MobileVerification::MESSAGE }}" class="-mt-2 flex flex-col gap-2">
+    data-verified="{{ $verified ? $sheet->mobile : '' }}" data-message="{{ \App\Services\InformationSheets\MobileVerification::MESSAGE }}" class="-mt-2 flex flex-col gap-2">
     <input type="hidden" name="mobile_proof" value="">
     <button type="button" data-send-code class="min-h-11 self-start rounded-lg border border-brand px-4 py-2 text-base font-semibold text-brand disabled:opacity-50">Send code</button>
     <div data-code-box hidden class="flex flex-col gap-1.5">

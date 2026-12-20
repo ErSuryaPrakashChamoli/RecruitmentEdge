@@ -15,6 +15,7 @@ use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RequisitionPipelineStage;
+use App\Services\InformationSheets\InformationFormGate;
 use App\Services\Lifecycle\ApplicationClosureCascade;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
@@ -50,12 +51,17 @@ use Illuminate\Support\Facades\DB;
  * After the first interview the recruiter decides which rounds are still needed (owner, 2026-12-19):
  * the second and the final round may each be left out, and a round may be added before the final.
  * A round once chosen (`awaited_round`) must be held, with feedback, before the candidate moves on.
+ *
+ * Nobody enters the interview stages before the candidate's information form is received (owner,
+ * 2026-12-19): see informationFormBlocker(). It is asked for once, ahead of the first interview, and not
+ * even an override passes it.
  */
 class StageTransitionService
 {
     public function __construct(
         private readonly PipelineTemplateService $pipelines,
         private readonly StageConfigurationService $stageConfiguration,
+        private readonly InformationFormGate $informationForms,
     ) {}
 
     /**
@@ -105,6 +111,7 @@ class StageTransitionService
                         : "Candidates move one stage at a time. The next stage after {$application->current_stage->label()} is {$next->map(fn (CandidateStage $choice): string => $choice->label())->implode(' or ')}.");
                 }
 
+                $this->ensureInformationForm($application, $stage);
                 $this->ensureInterviewFeedback($application);
 
                 $round = $this->roundToHoldAt($application, $stage);
@@ -146,6 +153,8 @@ class StageTransitionService
             if ($current !== null && $current->is($target)) {
                 throw new DomainException("The application is already at \"{$target->name}\".");
             }
+
+            $this->ensureInformationForm($application, $target->milestone);
 
             if ($override) {
                 if (! $this->canOverride($actor)) {
@@ -220,6 +229,29 @@ class StageTransitionService
     }
 
     /**
+     * Why this application waits for the candidate's information form before it can move on, or null when it does not:
+     * the form is here, the next stage comes before the interviews, or an interview was already scheduled.
+     */
+    public function informationFormBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application);
+
+        return $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $stage->needsInformationForm())
+            ? $this->informationForms->blocker($application)
+            : null;
+    }
+
+    /**
+     * @throws DomainException when moving to $target has to wait for the candidate's information form
+     */
+    public function ensureInformationForm(CandidateApplication $application, CandidateStage $target): void
+    {
+        if ($target->needsInformationForm()) {
+            $this->informationForms->ensureNotMissing($application);
+        }
+    }
+
+    /**
      * Why a person cannot move this application on from its interview stage yet, or null when they
      * can: every interview that was not cancelled or missed needs its feedback, the round chosen for
      * the candidate must have been held, and so must at least one interview. A completed interview counts as it is — completing one already requires
@@ -273,6 +305,18 @@ class StageTransitionService
         if ($blocker !== null) {
             throw new DomainException($blocker);
         }
+    }
+
+    /**
+     * The milestones this application can go to next without an override.
+     *
+     * @return Collection<int, CandidateStage>
+     */
+    private function nextMilestones(CandidateApplication $application): Collection
+    {
+        return $application->pipeline_stage_id !== null
+            ? $this->allowedNextStages($application)->toBase()->map(fn (RequisitionPipelineStage $stage): CandidateStage => $stage->milestone)
+            : collect([$this->nextCanonicalStage($application)])->filter();
     }
 
     /**

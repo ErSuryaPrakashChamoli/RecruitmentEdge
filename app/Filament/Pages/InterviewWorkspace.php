@@ -215,6 +215,7 @@ class InterviewWorkspace extends Page
             ->icon('heroicon-o-calendar-days')
             ->schema([
                 InterviewForm::applicationSelect(),
+                InterviewForm::informationFormNotice(),
                 Grid::make(2)->schema(InterviewForm::schedulingFields()),
             ])
             ->action(function (array $data): void {

@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Mail;
 use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     config(['mail.default' => 'array', 'mail.from.address' => 'hiring@example.com']);
     Mail::fake();
     $templates = app(CommunicationTemplateService::class);

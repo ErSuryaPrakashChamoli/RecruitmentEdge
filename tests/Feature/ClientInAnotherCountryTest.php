@@ -12,6 +12,7 @@ use App\Filament\Resources\Offers\Pages\ListOffers;
 use App\Filament\Support\ProfileOptionLists;
 use App\Mail\CandidatePreboardingLink;
 use App\Models\Candidate;
+use App\Models\CandidateInformationSheet;
 use App\Models\CandidateOnboardingDetail;
 use App\Models\CandidatePortalAccount;
 use App\Models\CandidateSource;
@@ -26,6 +27,7 @@ use App\Services\ClientCurrency;
 use App\Services\ClientRegion;
 use App\Services\Distribution\JobDistributionService;
 use App\Services\Identity\EmployeeLifecycleService;
+use App\Services\InformationSheets\InformationSheetLinks;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
 use App\Services\OnboardingSections;
@@ -36,6 +38,7 @@ use Database\Factories\CandidateOnboardingDetailFactory;
 use Database\Seeders\RecruitmentReferenceDataSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Forms\Components\Select;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 use Tests\Feature\Api\HumiqWorld;
 
@@ -153,6 +156,82 @@ describe('the calendar day', function (): void {
         expect($page->getHeading())->toStartWith('Good Evening')
             ->and((string) $page->getSubheading())->toContain('Monday, 07 December 2026');
     });
+});
+
+describe('the candidate\'s information form', function (): void {
+    beforeEach(function (): void {
+        $this->travelTo(CarbonImmutable::parse('2026-12-19 09:00:00', 'UTC'));
+        $this->tenant->update(EMIRATES);
+        $this->seed(RolePermissionSeeder::class);
+        $this->recruiter = Employee::factory()->create();
+        $this->link = app(InformationSheetLinks::class)->forRecruiter($this->recruiter);
+        CandidateSource::factory()->create(['code' => 'web', 'is_active' => true]);
+    });
+
+    /**
+     * @param  array<string, mixed>  $change
+     * @return array<string, mixed>
+     */
+    function answersFromDubai(array $change = []): array
+    {
+        return array_replace([
+            'submission_key' => (string) str()->uuid(),
+            'full_name' => 'Asha Verma', 'mobile' => '050 123 4567', 'email' => 'asha.verma@example.com',
+            'dob' => ['d' => '18', 'm' => '4', 'y' => '1996'], 'marital_status' => 'Single', 'living_with' => 'Shared accommodation',
+            'position' => 'other', 'position_other' => 'Travel Consultant', 'source' => 'web',
+            'expected_salary' => 'AED 900', 'experience' => 'fresher',
+            'qualification' => 'Graduate',
+            'education' => [
+                '12th' => ['institute' => 'Example School', 'year' => '2014', 'marks' => ''],
+                'Graduation' => ['course' => 'BA Tourism', 'institute' => 'Example University', 'year' => '2017', 'marks' => '3.6 GPA'],
+            ],
+            'family' => ['father' => ['name' => 'Ramesh Verma', 'occupation' => 'Retired'], 'mother' => ['name' => 'Sunita Verma', 'occupation' => 'Homemaker']],
+            'address' => ['present' => ['line' => 'Flat 4, Marina Walk', 'city' => 'Dubai', 'state' => '', 'pin' => '', 'country' => 'AE']],
+            'same_address' => '1',
+            'photo' => UploadedFile::fake()->image('photo.jpg', 480, 640),
+            'signature' => UploadedFile::fake()->image('signature.png', 600, 200),
+            'resume' => UploadedFile::fake()->create('cv.pdf', 100, 'application/pdf'),
+            'privacy_consent' => '1',
+        ], $change);
+    }
+
+    test('asks for nothing that exists in India only', function (): void {
+        $this->get($this->link)->assertOk()
+            ->assertSee('Full name, as on your ID card or passport')
+            ->assertSee('Expected gross salary per month (AED)')
+            ->assertSee('Postal code')
+            ->assertSee('Secondary school')
+            ->assertSee('<option value="AE" selected', false)
+            ->assertDontSee('Aadhaar')->assertDontSee('PIN code')->assertDontSee('>12th<', false)->assertDontSee('CGPA')->assertDontSee('PG or hostel')->assertDontSee('B.Com');
+    });
+
+    test('is kept and read back in the words used there', function (): void {
+        $this->postJson($this->link, answersFromDubai())->assertCreated();
+
+        $sheet = CandidateInformationSheet::query()->sole();
+
+        expect($sheet->details()['address']['present'])->toBe(['line' => 'Flat 4, Marina Walk', 'city' => 'Dubai', 'state' => null, 'pin' => null, 'country' => 'AE'])
+            ->and(Candidate::query()->sole())->qualification->toBe("Bachelor's Degree")->mobile->toBe('+971501234567')->current_city->toBe('Dubai')
+            ->and((float) Candidate::query()->sole()->expected_salary)->toBe(900.0);
+
+        // The photo is served by the signed-in panel.
+        actingAs(User::factory()->create()->assignRole('chro'));
+        $page = view('filament.components.information-sheet', ['sheet' => $sheet])->render();
+
+        expect(str_replace("\u{a0}", ' ', html_entity_decode($page, ENT_QUOTES)))
+            ->toContain('Name (as per ID)', 'AED 900 a month', 'Flat 4, Marina Walk, Dubai, United Arab Emirates', 'Secondary school', "Bachelor's degree", 'BA Tourism', '3.6 GPA')
+            ->not->toContain('Aadhaar', '12th', 'CGPA', '₹');
+    });
+
+    test('still checks what can be checked', function (array $change, string $field): void {
+        $this->postJson($this->link, answersFromDubai($change))->assertUnprocessable()->assertJsonValidationErrorFor($field);
+    })->with([
+        'no country' => [['address' => ['present' => ['line' => 'Flat 4, Marina Walk', 'city' => 'Dubai']]], 'address.present.country'],
+        'not a postal code' => [['address' => ['present' => ['line' => 'Flat 4, Marina Walk', 'city' => 'Dubai', 'pin' => '#', 'country' => 'AE']]], 'address.present.pin'],
+        'an Indian choice' => [['living_with' => 'PG or hostel'], 'living_with'],
+        'no course' => [['education' => ['12th' => ['institute' => 'Example School', 'year' => '2014'], 'Graduation' => ['institute' => 'Example University', 'year' => '2017']]], 'education.Graduation.course'],
+        'no amount' => [['expected_salary' => 'a lot'], 'expected_salary'],
+    ]);
 });
 
 describe('joining details', function (): void {

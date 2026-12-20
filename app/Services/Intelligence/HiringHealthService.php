@@ -153,7 +153,7 @@ class HiringHealthService
                 $sinceShortlist > 14 => MetricStatus::Watch,
                 default => MetricStatus::Ok,
             },
-            'When a candidate for this requisition last reached Shortlisted.');
+            'When a candidate for this requisition last reached Profile Shortlisted.');
 
         $lineupTarget = (int) RecruitmentSetting::get('sla_days_shortlist_to_lineup', 2);
         $lineup = $facts['shortlist_to_lineup_days'];
@@ -164,7 +164,7 @@ class HiringHealthService
                 $lineup > $lineupTarget => MetricStatus::Watch,
                 default => MetricStatus::Ok,
             },
-            'Average time from Shortlisted to Interview Scheduled for this requisition.');
+            'Average time from Profile Shortlisted to Interview Scheduled for this requisition.');
 
         $pending = $facts['feedback_pending'];
         $metric('feedback_pending', 'Interviews without an outcome', $pending, "{$pending} past interview(s)", 'watch at 1, breach at 3',

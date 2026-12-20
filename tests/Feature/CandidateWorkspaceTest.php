@@ -40,6 +40,7 @@ use function Pest\Laravel\actingAs;
  * action on it, its interviews, offer, joining and follow-ups.
  */
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
 
     $this->recruiter = Employee::factory()->create();

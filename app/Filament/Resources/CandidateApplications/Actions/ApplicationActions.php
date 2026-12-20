@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CandidateApplications\Actions;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\FollowupType;
+use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Models\CandidateApplication;
@@ -65,24 +66,25 @@ class ApplicationActions
      */
     public static function inviteToSelfSchedule(): Action
     {
-        return Action::make('inviteToSelfSchedule')
-            ->label('Invite to self-schedule')
-            ->icon('heroicon-o-calendar')
-            ->color('gray')
-            ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
-                && (bool) auth()->user()?->can('interview-slots.manage')
-                && (bool) auth()->user()?->can('update', $record))
-            ->modalHeading(fn (CandidateApplication $record): string => 'Invite '.self::candidateName($record).' to choose an interview time')
-            ->modalSubmitActionLabel('Create invitation link')
-            ->schema([
+        return FormBeforeInterview::then(
+            Action::make('inviteToSelfSchedule')
+                ->label('Invite to self-schedule')
+                ->icon('heroicon-o-calendar')
+                ->color('gray')
+                ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
+                    && (bool) auth()->user()?->can('interview-slots.manage')
+                    && (bool) auth()->user()?->can('update', $record)),
+            heading: fn (CandidateApplication $record): string => 'Invite '.self::candidateName($record).' to choose an interview time',
+            submitLabel: 'Create invitation link',
+            fields: fn (): array => [
                 Select::make('interviewer_id')
                     ->label('Only this interviewer\'s slots')
                     ->options(fn (): array => Interviewer::selectOptions())
                     ->placeholder('Any interviewer')
                     ->searchable(),
                 TextInput::make('round_name')->maxLength(255),
-            ])
-            ->action(function (CandidateApplication $record, array $data): void {
+            ],
+            run: function (CandidateApplication $record, array $data): void {
                 $scheduling = app(InterviewSchedulingService::class);
                 $interviewer = filled($data['interviewer_id'] ?? null) ? Employee::query()->whereKey(array_keys(Interviewer::selectOptions()))->find($data['interviewer_id']) : null;
 
@@ -94,24 +96,27 @@ class ApplicationActions
                     ->success()
                     ->persistent()
                     ->send();
-            });
+            },
+        );
     }
 
     public static function scheduleInterview(): Action
     {
-        return Action::make('scheduleInterview')
-            ->label('Schedule Interview')
-            ->icon('heroicon-o-calendar-days')
-            ->color('gray')
-            ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage'))
-            ->modalHeading(fn (CandidateApplication $record): string => 'Schedule an interview for '.self::candidateName($record))
-            ->modalSubmitActionLabel('Schedule interview')
-            ->schema(fn (CandidateApplication $record): array => [Grid::make(2)->schema(InterviewForm::schedulingFields($record))])
-            ->action(function (CandidateApplication $record, array $data): void {
+        return FormBeforeInterview::then(
+            Action::make('scheduleInterview')
+                ->label('Schedule Interview')
+                ->icon('heroicon-o-calendar-days')
+                ->color('gray')
+                ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage')),
+            heading: fn (CandidateApplication $record): string => 'Schedule an interview for '.self::candidateName($record),
+            submitLabel: 'Schedule interview',
+            fields: fn (CandidateApplication $record): array => [Grid::make(2)->schema(InterviewForm::schedulingFields($record))],
+            run: function (CandidateApplication $record, array $data): void {
                 InterviewsTable::guarded('Interview could not be scheduled', fn () => app(InterviewService::class)->schedule($record, $data, auth()->user()?->employee));
 
                 Notification::make()->title('Interview scheduled')->success()->send();
-            });
+            },
+        );
     }
 
     /**

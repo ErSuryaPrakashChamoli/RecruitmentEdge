@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Event;
  */
 function pipelineApplicationOn(array $stages): CandidateApplication
 {
+    informationFormsReceived();
     $requisition = RecruitmentRequisition::factory()->create();
     $service = app(PipelineTemplateService::class);
     $template = $service->create(['name' => 'Flow '.uniqid()], array_map(fn (RecruitmentStage $s) => ['recruitment_stage_id' => $s->id], $stages));

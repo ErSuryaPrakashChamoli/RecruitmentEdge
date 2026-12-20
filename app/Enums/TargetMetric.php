@@ -27,7 +27,7 @@ enum TargetMetric: string
             self::ConnectedCalls => 'Connected Calls',
             self::InterestedCandidates => 'Interested Candidates',
             self::Screening => 'Screening',
-            self::Shortlisted => 'Shortlisted',
+            self::Shortlisted => 'Profile Shortlisted',
             self::Interviews => 'Interviews',
             self::Selections => 'Selections',
             self::Offers => 'Offers',

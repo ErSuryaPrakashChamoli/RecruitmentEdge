@@ -60,7 +60,7 @@ test('the portal timeline shows only candidate-visible events and candidate-faci
 
     $portal = $service->forPortal($application->candidate);
 
-    expect($portal->pluck('title')->all())->toEqualCanonicalizing(['You uploaded your resume', 'Application update: Shortlisted'])
+    expect($portal->pluck('title')->all())->toEqualCanonicalizing(['You uploaded your resume', 'Application update: Profile Shortlisted'])
         ->and($portal->pluck('description')->filter()->all())->toBe([]);
 });
 

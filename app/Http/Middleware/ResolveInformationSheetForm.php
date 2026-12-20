@@ -10,8 +10,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Finds whose information form a link opens, before the page or its validation needs it: the recruiter by the code in
- * the path, and with a key (?k=) the sheet that was sent to one person. A key that has run out is ignored, so the
- * candidate still has the recruiter's own form. Runs inside the link's tenant (ResolveTenantFromRoute).
+ * the path, and with a key (?k=) the sheet that was sent to one person. A sheet whose time has run out stays closed until
+ * the recruiter sends it again; a key that belongs to no sheet leaves the recruiter's own form. Runs inside the link's tenant (ResolveTenantFromRoute).
  */
 class ResolveInformationSheetForm
 {
@@ -26,9 +26,14 @@ class ResolveInformationSheetForm
         }
 
         $sheet = $this->links->sheet($recruiter, is_string($request->query('k')) ? $request->query('k') : null);
-        $usable = $sheet !== null && ($sheet->submitted_at !== null || $sheet->expires_at->isFuture());
 
-        app()->instance(InformationSheetForm::class, new InformationSheetForm($recruiter, $usable ? $sheet : null));
+        if ($sheet !== null && $sheet->isOpen() && ! $sheet->linkWorks()) {
+            return $request->expectsJson()
+                ? response()->json(['message' => 'This link has expired. Ask your recruiter to send it again. Your answers stay on this phone.'], 410)
+                : response()->view('portal.form.closed', ['expiredFrom' => $recruiter->fullName()], 410);
+        }
+
+        app()->instance(InformationSheetForm::class, new InformationSheetForm($recruiter, $sheet));
 
         return $next($request);
     }

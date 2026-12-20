@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\PrivateFileController;
 use App\Models\AuditLog;
+use App\Models\CandidateApplication;
+use App\Models\CandidateInformationSheet;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
@@ -123,6 +125,20 @@ function rc02CanonicalJson(mixed $value): mixed
 function lifecycleFixture(Closure $arrange): mixed
 {
     return LifecycleGuard::allow($arrange);
+}
+
+/**
+ * For tests about what comes after it: the information form of every candidate applied from here on is already received,
+ * so a first interview can be scheduled (InformationFormGate). The rule itself is tested in InformationFormBeforeInterviewTest.
+ */
+function informationFormsReceived(): void
+{
+    CandidateApplication::created(function (CandidateApplication $application): void {
+        CandidateInformationSheet::factory()->received()->create([
+            'candidate_id' => $application->candidate_id,
+            'recruiter_id' => $application->recruiter_id,
+        ]);
+    });
 }
 
 /**

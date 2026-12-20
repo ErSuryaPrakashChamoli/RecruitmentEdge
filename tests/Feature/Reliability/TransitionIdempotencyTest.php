@@ -45,6 +45,7 @@ use Illuminate\Support\Facades\Queue;
  * than repeating the transition; jobs act on current state; captures are all-or-nothing.
  */
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
     $this->releaser = Employee::factory()->create();
     User::factory()->create(['employee_id' => $this->releaser->id])->assignRole('chro');

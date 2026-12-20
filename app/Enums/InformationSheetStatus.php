@@ -11,6 +11,7 @@ enum InformationSheetStatus: string
     case Expired = 'expired';
     case NeedsCheck = 'needs_check';
     case Received = 'received';
+    case ChangesAsked = 'changes_asked';
 
     public function label(): string
     {
@@ -19,6 +20,7 @@ enum InformationSheetStatus: string
             self::Expired => 'Link expired',
             self::NeedsCheck => 'Check needed',
             self::Received => 'Received',
+            self::ChangesAsked => 'Changes asked',
         };
     }
 
@@ -27,7 +29,7 @@ enum InformationSheetStatus: string
         return match ($this) {
             self::Waiting => 'info',
             self::Expired => 'gray',
-            self::NeedsCheck => 'warning',
+            self::NeedsCheck, self::ChangesAsked => 'warning',
             self::Received => 'success',
         };
     }

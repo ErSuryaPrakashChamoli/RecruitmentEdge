@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Enums\FollowupStatus;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTable;
+use App\Filament\Resources\InformationSheets\Concerns\SharesInformationForm;
 use App\Filament\Support\CandidateActions;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
@@ -35,6 +36,7 @@ class ApplicationWorkspace extends Component implements HasActions, HasSchemas
 {
     use InteractsWithActions;
     use InteractsWithSchemas;
+    use SharesInformationForm;
 
     /**
      * Application actions shown as buttons, the most useful next step first; the rest sit in the two menus.

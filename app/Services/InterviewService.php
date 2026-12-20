@@ -19,6 +19,7 @@ use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\RecruitmentRejectionReason;
+use App\Services\InformationSheets\InformationFormGate;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use Carbon\CarbonInterface;
@@ -38,13 +39,15 @@ class InterviewService
     public function __construct(
         private readonly StageTransitionService $stageTransitions,
         private readonly NotificationDispatchService $notifications,
+        private readonly InformationFormGate $informationForms,
     ) {}
 
     /**
      * Schedules a new interview round for an active application, advancing the application to
      * Interview Scheduled when it hasn't reached that stage yet (an application already past it —
      * e.g. scheduling round 2 after Interview 1 — keeps its stage), then notifies the interviewer
-     * and the application's recruiter.
+     * and the application's recruiter. The first interview is refused until the candidate's
+     * information form is received.
      *
      * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
      */
@@ -54,7 +57,9 @@ class InterviewService
             throw new DomainException("Cannot schedule an interview for an application that is not active (current status: {$application->status->label()}).");
         }
 
-        $mode = $data['mode'] instanceof InterviewMode ? $data['mode'] : InterviewMode::tryFrom((string) ($data['mode'] ?? ''));
+        $this->informationForms->ensureNotMissing($application);
+
+        $mode = ($data['mode'] ?? null) instanceof InterviewMode ? $data['mode'] : InterviewMode::tryFrom((string) ($data['mode'] ?? ''));
 
         if ($mode === null) {
             throw new DomainException('A valid interview mode is required.');

@@ -98,7 +98,7 @@ test('the leaderboard computes the composite live and shows actual versus target
 
     $page = Livewire::test(Leaderboard::class)
         ->assertSee('Connected')
-        ->assertSee('Shortlisted')
+        ->assertSee('Profile Shortlisted')
         ->assertSee('Offers')
         ->assertTableColumnStateSet('calls', '12 / 10', $recruiter)
         ->assertTableColumnStateSet('connected_calls', '12', $recruiter)
