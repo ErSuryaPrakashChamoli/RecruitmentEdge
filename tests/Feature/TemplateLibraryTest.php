@@ -72,7 +72,7 @@ test('each role sees the kinds of template it may create', function (string $rol
     get(TemplateLibrary::getUrl())->assertOk();
 })->with([
     'chro' => ['chro', array_column(TemplateLibraryCategory::cases(), 'value')],
-    'vp_hr' => ['vp_hr', ['job_descriptions', 'pipelines', 'messages', 'automation']],
+    'vp_hr' => ['vp_hr', ['job_descriptions', 'pipelines', 'messages', 'offer_letters', 'automation']],
     'manager' => ['manager', ['job_descriptions', 'automation']],
 ]);
 
@@ -208,7 +208,7 @@ test('the starter data of a new organisation is recognised, not added again unde
 });
 
 test('a kind of template the role may not create is refused, whatever the browser sends', function (): void {
-    $user = templateLibraryUser('vp_hr');
+    $user = templateLibraryUser('manager');
 
     foreach (['addTemplate', 'addAll', 'preview'] as $action) {
         Livewire::test(TemplateLibrary::class)->call('mountAction', $action, ['category' => 'offer_letters', 'key' => 'full_time'])->assertForbidden();

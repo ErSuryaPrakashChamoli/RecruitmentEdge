@@ -14,6 +14,7 @@ use Livewire\Livewire;
 use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
     $this->manager = Employee::factory()->create();
     $user = User::factory()->create(['employee_id' => $this->manager->id]);

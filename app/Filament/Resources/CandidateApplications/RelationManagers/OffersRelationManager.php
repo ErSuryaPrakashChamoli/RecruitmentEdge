@@ -32,7 +32,7 @@ class OffersRelationManager extends RelationManager
                 TextColumn::make('offered_ctc')
                     ->label('CTC per year')
                     ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view'))
-                    ->money('INR'),
+                    ->money(),
                 TextColumn::make('offer_date')
                     ->date(),
                 TextColumn::make('expected_joining_date')

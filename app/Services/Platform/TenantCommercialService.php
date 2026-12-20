@@ -72,7 +72,7 @@ class TenantCommercialService
 
     /**
      * Provisions a tenant (tenants:provision). Region fields left empty are not passed, so the
-     * provisioning request's own defaults apply.
+     * country's own currency and time zone apply (ProvisioningRequest).
      *
      * @param  array{slug: string, name: string, owner_email: string, owner_name?: ?string, plan: string, trial_days?: ?int, legal_name?: ?string, timezone?: ?string, locale?: ?string, currency?: ?string, country?: ?string}  $input
      */

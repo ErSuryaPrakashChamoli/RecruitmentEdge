@@ -10,6 +10,7 @@ use App\Models\RecruiterIncentiveCalculation;
 use App\Models\RecruiterIncentivePayment;
 use App\Models\User;
 use App\Services\Export\ReportExportService;
+use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -147,7 +148,7 @@ class IncentiveStatementService
     {
         return collect(range(0, $count - 1))
             ->mapWithKeys(function (int $monthsAgo): array {
-                $month = now()->startOfMonth()->subMonthsNoOverflow($monthsAgo);
+                $month = MetricPeriod::now()->startOfMonth()->subMonthsNoOverflow($monthsAgo);
 
                 return [$month->format('Y-m') => $month->format('F Y')];
             })

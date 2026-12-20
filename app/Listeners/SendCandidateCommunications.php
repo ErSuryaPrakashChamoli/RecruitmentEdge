@@ -9,11 +9,15 @@ use App\Events\InterviewCancelled;
 use App\Events\InterviewRescheduled;
 use App\Events\InterviewScheduled;
 use App\Events\OfferReleased;
+use App\Events\OfferRevisionReleased;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Models\Interview;
+use App\Models\Offer;
 use App\Services\Communication\CommunicationService;
 use App\Services\Communication\MessageContext;
 use App\Services\NotificationDispatchService;
+use App\Services\OfferResponseService;
+use DomainException;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Log;
@@ -27,7 +31,9 @@ use Throwable;
  * - one confirmation per interview (self-scheduled bookings also go through
  *   InterviewService::schedule(), so they are covered here — no second path);
  * - one reschedule notice per new interview time;
- * - one cancellation, one offer-released and one application-received message.
+ * - one cancellation, one offer-released and one application-received message;
+ * - the link to read and answer an offer, each time its terms are released. It needs no template: without it the
+ *   candidate cannot answer (OfferResponseService).
  *
  * Queued on the communications queue so domain requests never wait on rendering. Discovered
  * automatically — do not also register it.
@@ -65,6 +71,7 @@ class SendCandidateCommunications implements ShouldBeEncrypted, ShouldQueue
     public function __construct(
         private readonly CommunicationService $communications,
         private readonly NotificationDispatchService $notifications,
+        private readonly OfferResponseService $offerResponses,
     ) {}
 
     public function handleInterviewScheduled(InterviewScheduled $event): void
@@ -111,6 +118,20 @@ class SendCandidateCommunications implements ShouldBeEncrypted, ShouldQueue
         $application = $event->offer->candidateApplication;
 
         $this->communications->sendAutomatic('offer_released', new MessageContext($application->candidate, $application, offer: $event->offer), "offer.released:{$event->offer->id}");
+
+        $this->sendOfferLink($event->offer);
+    }
+
+    /**
+     * New terms need a new answer: the candidate gets the link again.
+     */
+    public function handleOfferRevisionReleased(OfferRevisionReleased $event): void
+    {
+        $offer = Offer::query()->find($event->offerId);
+
+        if ($offer?->status === OfferStatus::Released) {
+            $this->sendOfferLink($offer);
+        }
     }
 
     public function handleAppliedOnline(CandidateAppliedOnline $event): void
@@ -128,6 +149,18 @@ class SendCandidateCommunications implements ShouldBeEncrypted, ShouldQueue
             CandidateApplicationResource::getUrl('view', ['record' => $application]),
             "online-application-{$application->id}",
         );
+    }
+
+    /**
+     * Without an email address there is nothing to retry: the offer page and the stage dialog tell the recruiter.
+     */
+    private function sendOfferLink(Offer $offer): void
+    {
+        try {
+            $this->offerResponses->sendLink($offer);
+        } catch (DomainException $e) {
+            Log::info('offer.link_not_sent', ['offer_id' => $offer->id, 'reason' => $e->getMessage()]);
+        }
     }
 
     private function interviewStillScheduled(Interview $interview): bool

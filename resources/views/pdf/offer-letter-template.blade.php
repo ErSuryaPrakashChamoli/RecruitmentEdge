@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <title>Offer Letter &mdash; {{ $offer->offer_code }}</title>
     <style>
-        body { font-family: sans-serif; font-size: 12px; color: #1f2937; line-height: 1.5; }
+        body { font-family: sans-serif, 'DejaVu Sans'; font-size: 12px; color: #1f2937; line-height: 1.5; }
         h1 { font-size: 20px; margin: 0 0 8px; }
         h2 { font-size: 16px; margin: 16px 0 6px; }
         h3 { font-size: 13px; margin: 14px 0 6px; }

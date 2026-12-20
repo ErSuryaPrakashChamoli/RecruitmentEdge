@@ -428,7 +428,7 @@ class SupportAccessService
         TenantContext::current()->run($tenant, function () use ($grant, $operatorUser): void {
             User::query()->membersOfCurrentTenant(fn ($membership) => $membership->where('status', AccessState::Active->value))->get()
                 ->filter(fn (User $user): bool => $user->can('users.access.manage'))
-                ->each(fn (User $user) => app(NotificationDispatchService::class)->alert($user, 'Support', 'Support access requested', "{$operatorUser->name} (platform support) asks for access: {$grant->reason}", 'warning', null, "support-request:{$grant->id}"));
+                ->each(fn (User $user) => app(NotificationDispatchService::class)->alert($user, 'Support', 'Support access requested', "{$operatorUser->name} (platform support) asks for access: {$grant->reason}", 'warning', null, "support-request:{$grant->id}", alsoByEmail: true));
         });
     }
 }

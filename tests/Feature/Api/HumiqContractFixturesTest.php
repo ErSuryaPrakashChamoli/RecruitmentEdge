@@ -1,6 +1,10 @@
 <?php
 
+use App\Enums\DocumentType;
+use App\Models\CandidateDocument;
 use App\Models\HumiqCatalogue;
+use App\Models\IntegrationDocumentTransfer;
+use App\Services\Integrations\Humiq\HumiqDocuments;
 use App\Services\Integrations\Humiq\HumiqSignature;
 use Database\Factories\IntegrationConnectionFactory;
 use Illuminate\Http\Client\Request;
@@ -39,12 +43,17 @@ test('RMS sends candidate.handed_over exactly as the committed contract fixture'
     $request = Http::recorded()->sole()[0];
     $headers = collect(['Content-Type', 'Idempotency-Key', 'X-Correlation-Id', 'X-HumIQ-Timestamp', 'X-HumIQ-Signature'])
         ->mapWithKeys(fn (string $name): array => [$name => $request->header($name)[0] ?? null])->all();
+    // The document's id is made from the tenant's and the document's database ids, which MySQL does not restart for
+    // each test: the fixture keeps the id of a new database (both 1), with the body signed again for it.
+    $document = json_decode($request->body(), true)['data']['documents'][0];
+    $source = CandidateDocument::query()->where('document_type', DocumentType::IdProof)->sole();
+    $body = str_replace($document['id'], HumiqDocuments::documentId(1, IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT, 1, $document['sha256']), $request->body());
     $fixture = [
         'contract' => 'rms-handover 1.3',
         'generated_by' => 'tests/Feature/Api/HumiqContractFixturesTest.php (RecruitmentEdge); regenerate with HUMIQ_WRITE_FIXTURES=1',
         'signing_secret' => IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET,
-        'request' => ['method' => $request->method(), 'url' => $request->url(), 'headers' => $headers, 'body' => $request->body()],
-        'envelope' => json_decode($request->body(), true),
+        'request' => ['method' => $request->method(), 'url' => $request->url(), 'headers' => [...$headers, 'X-HumIQ-Signature' => HumiqSignature::sign(IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET, $headers['X-HumIQ-Timestamp'], $body)], 'body' => $body],
+        'envelope' => json_decode($body, true),
     ];
     $json = json_encode($fixture, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
     $path = HumiqWorld::fixturePath('candidate.handed_over');
@@ -53,6 +62,7 @@ test('RMS sends candidate.handed_over exactly as the committed contract fixture'
     expect(HumiqSignature::verify([IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET], $headers['X-HumIQ-Timestamp'], $request->body(), [$headers['X-HumIQ-Signature']], 0, (int) $headers['X-HumIQ-Timestamp']))->toBeTrue()
         ->and($headers['X-HumIQ-Timestamp'])->toBe((string) Carbon::parse('2026-12-14T09:00:00Z')->getTimestamp())
         ->and($headers['Idempotency-Key'])->toBe(HumiqWorld::FIXTURE_EVENT_ID)
+        ->and($document['id'])->toBe(HumiqDocuments::documentId($this->tenant->id, IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT, $source->id, $document['sha256']))
         ->and($fixture['envelope']['event_type'])->toBe('candidate.handed_over')
         ->and($fixture['envelope']['data']['handover']['reference'])->toBe('HO-2026-000001')
         ->and($fixture['envelope']['data']['documents'][0]['url'])->toStartWith('https://rms.example.com/api/v1/humiq/documents/doc_');

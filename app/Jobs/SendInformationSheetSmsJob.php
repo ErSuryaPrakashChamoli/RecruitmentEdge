@@ -11,6 +11,7 @@ use App\Services\Communication\CommunicationProviderManager;
 use App\Services\Communication\Data\OutboundMessage;
 use App\Services\InformationSheets\InformationSheetLinks;
 use App\Services\NotificationDispatchService;
+use App\Services\PhoneNumber;
 use App\Services\Tenancy\TenantUnavailable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -42,9 +43,9 @@ class SendInformationSheetSmsJob implements ShouldQueue
     public function handle(CommunicationProviderManager $providers, InformationSheetLinks $links): void
     {
         $sheet = CandidateInformationSheet::query()->with('recruiter')->find($this->sheetId);
-        $number = InformationSheetLinks::internationalNumber($sheet?->mobile);
+        $number = PhoneNumber::international($sheet?->mobile);
 
-        if ($sheet === null || $sheet->submitted_at !== null || $number === null) {
+        if ($sheet === null || ! $sheet->linkWorks() || $number === null) {
             return;
         }
 
@@ -52,7 +53,7 @@ class SendInformationSheetSmsJob implements ShouldQueue
         $result = $provider?->send(new OutboundMessage(
             channel: CommunicationChannel::Sms,
             recipient: $number,
-            body: $links->message($links->forSheet($sheet), $sheet->full_name),
+            body: $links->messageFor($sheet),
             reference: $sheet->public_id,
         ));
 

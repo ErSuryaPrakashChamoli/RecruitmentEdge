@@ -14,6 +14,7 @@ use App\Models\HiringOutcome;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\Lifecycle\LifecycleGuard;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\Outcomes\OutcomeEvaluator;
 use App\Services\Outcomes\OutcomeService;
 use Closure;
@@ -50,7 +51,7 @@ class EmployeeLifecycleService
     public static function isEffective(EmployeeSeparation $separation, ?Carbon $at = null): bool
     {
         return $separation->cancelled_at === null
-            && $separation->separation_date->copy()->startOfDay()->lt(($at ?? now())->copy()->startOfDay());
+            && $separation->separation_date->toDateString() < ($at ?? MetricPeriod::now())->toDateString();
     }
 
     public function deactivate(Employee $employee, User $actor, string $reason): Employee
@@ -420,7 +421,7 @@ class EmployeeLifecycleService
         return EmployeeSeparation::query()
             ->whereNull('cancelled_at')
             ->whereNull('effective_applied_at')
-            ->whereDate('separation_date', '<', now()->toDateString());
+            ->whereDate('separation_date', '<', MetricPeriod::now()->toDateString());
     }
 
     public function openSeparation(Employee $employee): ?EmployeeSeparation

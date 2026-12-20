@@ -114,7 +114,7 @@ test('get_requisition_pipeline counts only the caller\'s team applications by st
 
     expect($result->success)->toBeTrue()
         ->and($result->data['total_applications'])->toBe(2)
-        ->and($byStage->firstWhere('stage', 'Shortlisted'))->toBe(['stage' => 'Shortlisted', 'total' => 2, 'active' => 1])
+        ->and($byStage->firstWhere('stage', 'Profile Shortlisted'))->toBe(['stage' => 'Profile Shortlisted', 'total' => 2, 'active' => 1])
         ->and($byStage->firstWhere('stage', 'Selected')['total'])->toBe(0)
         ->and($result->data['by_status']['Rejected'])->toBe(1)
         ->and($tool->handle(['requisition_id' => $unrelated->id], $this->user)->success)->toBeFalse();

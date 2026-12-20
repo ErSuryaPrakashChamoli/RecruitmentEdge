@@ -28,13 +28,13 @@ use App\Services\Automation\AutomationRuntime;
 use App\Services\Billing\BillingStatusService;
 use App\Services\Billing\Providers\BillingProviderManager;
 use App\Services\CandidatePortalService;
+use App\Services\ClientCurrency;
 use App\Services\Communication\CommunicationProviderManager;
 use App\Services\Distribution\JobBoardRegistry;
 use App\Services\Entitlements\EntitlementService;
 use App\Services\Export\ExportGovernance;
 use App\Services\HierarchyMemo;
 use App\Services\Identity\StaffAccessService;
-use App\Services\IndianRupees;
 use App\Services\Integrations\Calendar\CalendarManager;
 use App\Services\Integrations\IntegrationRegistry;
 use App\Services\Integrations\Video\ZoomMeetingProvider;
@@ -295,6 +295,8 @@ class AppServiceProvider extends ServiceProvider
         // The information form: generous, as candidates waiting in one office share its connection's address.
         RateLimiter::for('information-form', fn (Request $request) => Limit::perMinute(120)->by('information-form:'.$request->ip()));
         RateLimiter::for('information-form-submit', fn (Request $request) => [Limit::perMinute(20)->by('information-form-submit:'.$request->ip()), Limit::perHour(120)->by('information-form-hour:'.$request->ip())]);
+        // Text messages cost money: bounded per connection, and per recruiter's link however many connections are used.
+        RateLimiter::for('information-form-code', fn (Request $request) => [Limit::perMinute(10)->by('information-form-code:'.$request->ip()), Limit::perHour(60)->by('information-form-code-hour:'.$request->ip()), Limit::perDay(300)->by('information-form-code-link:'.$request->route('code'))]);
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
         RateLimiter::for('portal-actions', fn (Request $request) => Limit::perMinute(60)->by($request->user('candidate')?->getAuthIdentifier() ?? $request->ip()));
         // Phase 8.9 (P89-SEC-010): per signed-in staff user — the private-file links and the calendar
@@ -320,8 +322,10 @@ class AppServiceProvider extends ServiceProvider
      */
     private function configureFields(): void
     {
-        // Amounts in forms and record pages carry Indian comma places (the tables' half is in configureTables()).
-        Schema::configureUsing(fn (Schema $schema): Schema => $schema->defaultNumberLocale(IndianRupees::LOCALE));
+        // Amounts in forms and record pages are in the client's currency (the tables' half is in configureTables()).
+        Schema::configureUsing(fn (Schema $schema): Schema => $schema
+            ->defaultCurrency(fn (): string => ClientCurrency::code())
+            ->defaultNumberLocale(fn (): string => ClientCurrency::locale()));
         DateTimePicker::configureUsing(fn (DateTimePicker $picker): DateTimePicker => $picker->seconds(false));
     }
 
@@ -337,7 +341,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Table::configureUsing(fn (Table $table): Table => $table
             ->recordActionsPosition(RecordActionsPosition::BeforeColumns)
-            ->defaultNumberLocale(IndianRupees::LOCALE)
+            ->defaultCurrency(fn (): string => ClientCurrency::code())
+            ->defaultNumberLocale(fn (): string => ClientCurrency::locale())
             // Words, not only icons: nobody has to guess what the funnel or the columns symbol does.
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
             ->columnManagerTriggerAction(fn (Action $action): Action => $action->button()->label('Columns')->color('gray'))

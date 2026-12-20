@@ -22,6 +22,7 @@ use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\Automation\AutomationHealthService;
 use App\Services\Intelligence\Data\EvidenceItem;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruiterActionService;
 use App\Services\Tenancy\TenantCache;
 use Carbon\CarbonInterface;
@@ -386,19 +387,19 @@ class HiringRiskRadar
         return Offer::query()
             ->where('status', OfferStatus::Released)
             ->whereNotNull('offer_expiry')
-            ->where('offer_expiry', '<=', now()->addDays(2)->toDateString())
+            ->where('offer_expiry', '<=', MetricPeriod::now()->addDays(2)->toDateString())
             ->when($scoped, fn ($q) => $q->whereHas('candidateApplication', fn ($a) => $a->whereIn('requisition_id', $requisitionIds)))
             ->with(['candidateApplication.candidate', 'candidateApplication.recruiter'])
             ->lazyById(self::CHUNK)
             ->map(fn (Offer $offer) => [
                 'type' => HiringRiskType::OfferRisk,
-                'severity' => $offer->offer_expiry->isPast() ? RiskSeverity::Critical : RiskSeverity::High,
+                'severity' => $offer->offer_expiry->toDateString() < MetricPeriod::now()->toDateString() ? RiskSeverity::Critical : RiskSeverity::High,
                 'subject' => $offer,
                 'requisition_id' => $offer->candidateApplication->requisition_id,
                 'application_id' => $offer->candidate_application_id,
                 'owner' => $offer->candidateApplication->recruiter,
                 'title' => "Offer awaiting decision — {$offer->candidateApplication->candidate?->full_name}",
-                'description' => "Offer {$offer->offer_code} is released and ".($offer->offer_expiry->isPast() ? 'past its expiry' : 'expires').' on '.$offer->offer_expiry->toDateString().'.',
+                'description' => "Offer {$offer->offer_code} is released and ".($offer->offer_expiry->toDateString() < MetricPeriod::now()->toDateString() ? 'past its expiry' : 'expires').' on '.$offer->offer_expiry->toDateString().'.',
                 'action' => 'Follow up with the candidate for a decision, or extend the offer.',
                 'evidence' => [EvidenceItem::fact('offer', 'Offer expiry', $offer->offer_expiry->toDateString(), $offer)],
             ])

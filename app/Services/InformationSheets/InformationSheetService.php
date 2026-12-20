@@ -25,6 +25,7 @@ use App\Services\CandidateDuplicateDetector;
 use App\Services\CandidateIdentityNormalizer;
 use App\Services\CandidateTimelineService;
 use App\Services\Distribution\CareerApplicationService;
+use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\NotificationDispatchService;
 use App\Services\SequenceCodeGenerator;
@@ -33,6 +34,7 @@ use App\Services\Tenancy\TenantStorage;
 use DomainException;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -46,10 +48,15 @@ use Throwable;
  * career site): that sheet is kept but touches nobody's record until somebody who may open that candidate adds it, or
  * somebody who may override a duplicate makes a new one. Only a link sent from a candidate's own page is trusted to be
  * theirs, and even that never changes their name, mobile or email. The page the candidate sees is the same either way.
+ *
+ * A form sent back for changes (InformationSheetLinks::askForChanges()) comes in here too: it replaces the sheet, and on
+ * the candidate's record only what it changed, as staff may have corrected the rest since.
  */
 class InformationSheetService
 {
     public const string ORIGIN = 'information_form';
+
+    public const string ALREADY_SENT = 'This form was already filled in. Ask your recruiter if something has to change.';
 
     private const string DISK = 'local';
 
@@ -63,7 +70,7 @@ class InformationSheetService
     /**
      * @param  CandidateInformationSheet|null  $requested  the sheet whose link was used; null: the recruiter's own link
      * @param  array<string, mixed>  $answers  SubmitInformationSheetRequest::answers()
-     * @param  array{photo: UploadedFile, signature: UploadedFile, resume?: UploadedFile|null}  $files
+     * @param  array<string, UploadedFile>  $files  SubmitInformationSheetRequest::uploads(); a form sent back has only the new ones
      * @param  string  $key  made by the form, the same for every try, so a repeat after a lost reply is not a second sheet
      *
      * @throws DomainException when it was already filled in, or cannot be saved just now
@@ -117,7 +124,7 @@ class InformationSheetService
 
     /**
      * @param  array<string, mixed>  $answers
-     * @param  array{photo: UploadedFile, signature: UploadedFile, resume?: UploadedFile|null}  $files
+     * @param  array<string, UploadedFile>  $files
      */
     private function take(Employee $recruiter, ?CandidateInformationSheet $requested, array $answers, array $files, string $key): CandidateInformationSheet
     {
@@ -129,15 +136,23 @@ class InformationSheetService
 
         $sheet = $requested ?? new CandidateInformationSheet(['recruiter_id' => $recruiter->id]);
         $folder = TenantStorage::path('information-sheets/'.($sheet->public_id ??= $sheet->newUniqueId()));
-        $stored = array_map(fn (UploadedFile $file): string => (string) $file->store($folder, self::DISK), array_filter($files));
+        $stored = [];
+
+        foreach ($files as $name => $file) {
+            $stored["{$name}_path"] = (string) $file->store($folder, self::DISK);
+        }
 
         try {
-            $sheet = DB::transaction(function () use ($sheet, $answers, $stored, $key): CandidateInformationSheet {
-                if ($sheet->exists && CandidateInformationSheet::query()->whereKey($sheet->id)->lockForUpdate()->value('submitted_at') !== null) {
-                    throw new DomainException('This form was already filled in. Ask your recruiter if something has to change.');
+            [$sheet, $replaced, $changed] = DB::transaction(function () use ($sheet, $answers, $stored, $key): array {
+                if ($sheet->exists && ! RowLock::fresh($sheet)->isOpen()) {
+                    throw new DomainException(self::ALREADY_SENT);
                 }
 
                 $known = $sheet->candidate;
+                $changed = $sheet->submitted_at === null ? null : $sheet->changes_requested;
+                // What the candidate's record already has from this sheet; nothing while nobody knows whose it is.
+                $earlier = $changed !== null && $known !== null ? ['profile' => InformationSheetFields::profile($sheet->details()), 'resume_path' => $sheet->resume_path] : null;
+                $replaced = array_filter($sheet->only(array_keys($stored)));
                 $sheet->fill([
                     'full_name' => $answers['full_name'],
                     'mobile' => $answers['mobile'],
@@ -145,22 +160,24 @@ class InformationSheetService
                     'requisition_id' => $sheet->requisition_id ?? $answers['requisition_id'] ?? null,
                     'source_id' => $sheet->source_id ?? $answers['source_id'] ?? null,
                     'details_encrypted' => InformationSheetFields::tidy($answers),
-                    'photo_path' => $stored['photo'],
-                    'signature_path' => $stored['signature'],
-                    'resume_path' => $stored['resume'] ?? null,
+                    ...$stored,
                     'matched_candidate_id' => $known === null ? $this->duplicates->strongMatches($answers)->first()?->candidate->id : null,
                     'submission_key' => $key,
                     'submitted_at' => now(),
+                    'changes_requested' => null,
+                    'changes_note' => null,
+                    'changes_requested_at' => null,
                 ])->save();
 
                 $notice = CareerApplicationService::privacyNotice();
-                AuditLog::record($sheet, 'information_sheet_submitted', null, ['recruiter_id' => $sheet->recruiter_id, 'matched_candidate_id' => $sheet->matched_candidate_id, 'notice' => $notice, 'notice_sha256' => hash('sha256', $notice)]);
+                AuditLog::record($sheet, 'information_sheet_submitted', null, ['recruiter_id' => $sheet->recruiter_id, 'matched_candidate_id' => $sheet->matched_candidate_id, 'mobile_verified' => filled($answers['mobile_verified_at'] ?? null), ...($changed === null ? [] : ['changed' => $changed]), 'notice' => $notice, 'notice_sha256' => hash('sha256', $notice)]);
 
                 if ($sheet->matched_candidate_id === null) {
-                    $this->accept($sheet, $known ?? $this->createCandidate($sheet));
+                    $this->accept($sheet, $known ?? $this->createCandidate($sheet), $earlier);
                 }
 
-                return $sheet;
+                // The candidate keeps the earlier resume (keepResume()).
+                return [$sheet, $earlier === null ? $replaced : Arr::except($replaced, 'resume_path'), $changed !== null];
             });
         } catch (Throwable $e) {
             Storage::disk(self::DISK)->delete(array_values($stored));
@@ -168,7 +185,8 @@ class InformationSheetService
             throw $e;
         }
 
-        $this->tellRecruiter($sheet);
+        Storage::disk(self::DISK)->delete(array_values($replaced));
+        $this->tellRecruiter($sheet, $changed);
 
         return $sheet;
     }
@@ -193,21 +211,30 @@ class InformationSheetService
 
     /**
      * The sheet belongs to $candidate: their profile, resume and application follow from it.
+     *
+     * @param  array{profile: array<string, mixed>, resume_path: string|null}|null  $earlier  what the sheet said before, when it was already theirs and has changed
      */
-    private function accept(CandidateInformationSheet $sheet, Candidate $candidate): void
+    private function accept(CandidateInformationSheet $sheet, Candidate $candidate, ?array $earlier = null): void
     {
-        if (! $candidate->wasRecentlyCreated) {
-            $candidate->fill(array_filter(InformationSheetFields::profile($sheet->details()), fn (mixed $value): bool => $value !== null));
+        $profile = InformationSheetFields::profile($sheet->details());
+
+        if ($earlier !== null) {
+            $candidate->fill(array_filter($profile, fn (mixed $value, string $field): bool => $value !== $earlier['profile'][$field], ARRAY_FILTER_USE_BOTH));
+        } elseif (! $candidate->wasRecentlyCreated) {
+            $candidate->fill(array_filter($profile, fn (mixed $value): bool => $value !== null));
         }
 
-        $this->keepResume($sheet, $candidate);
+        if ($earlier === null || $sheet->resume_path !== $earlier['resume_path']) {
+            $this->keepResume($sheet, $candidate, $earlier['resume_path'] ?? null);
+        }
+
         $candidate->save();
 
         $application = $this->application($sheet, $candidate);
         $sheet->fill(['candidate_id' => $candidate->id, 'matched_candidate_id' => null, 'candidate_application_id' => $application?->id])->save();
 
         AuditLog::record($sheet, 'information_sheet_accepted', null, ['candidate_id' => $candidate->id, 'application_id' => $application?->id]);
-        $this->timeline->record($candidate, TimelineEventType::ProfileUpdated, 'You filled in your information form', source: TimelineSource::CandidatePortal,
+        $this->timeline->record($candidate, TimelineEventType::ProfileUpdated, $earlier === null ? 'You filled in your information form' : 'You changed your information form', source: TimelineSource::CandidatePortal,
             visibility: TimelineVisibility::Candidate, related: ['application' => $application, 'subject' => $sheet], occurredAt: $sheet->submitted_at);
     }
 
@@ -228,9 +255,10 @@ class InformationSheetService
     }
 
     /**
-     * The first resume is the candidate's resume; a later one joins their documents, so neither replaces the other.
+     * The first resume is the candidate's resume; a later one joins their documents, so neither is lost. The one a changed
+     * form brings takes the place of the one that form brought before, and that one joins the documents instead.
      */
-    private function keepResume(CandidateInformationSheet $sheet, Candidate $candidate): void
+    private function keepResume(CandidateInformationSheet $sheet, Candidate $candidate, ?string $earlier): void
     {
         if ($sheet->resume_path === null) {
             return;
@@ -242,13 +270,19 @@ class InformationSheetService
             return;
         }
 
+        $replaces = $candidate->resume_path === $earlier;
+
         CandidateDocument::query()->create([
             'candidate_id' => $candidate->id,
             'document_type' => DocumentType::Resume,
-            'file_path' => $sheet->resume_path,
+            'file_path' => $replaces ? $earlier : $sheet->resume_path,
             'status' => DocumentStatus::Submitted,
-            'remarks' => 'Uploaded with the information form',
+            'remarks' => $replaces ? 'Earlier resume from the information form' : 'Uploaded with the information form',
         ]);
+
+        if ($replaces) {
+            $candidate->resume_path = $sheet->resume_path;
+        }
     }
 
     /**
@@ -279,20 +313,25 @@ class InformationSheetService
         ]);
     }
 
-    private function tellRecruiter(CandidateInformationSheet $sheet): void
+    private function tellRecruiter(CandidateInformationSheet $sheet, bool $changed): void
     {
         $held = $sheet->candidate_id === null;
+        $did = $changed ? 'changed their information form' : 'filled in your form';
 
         $this->notifications->alert(
             $sheet->recruiter?->user,
             'Candidates',
-            $held ? 'Information form needs a check' : 'Information form received',
+            match (true) {
+                $held => 'Information form needs a check',
+                $changed => 'Information form changed',
+                default => 'Information form received',
+            },
             $held
-                ? "{$sheet->full_name} filled in your form, but the mobile number or email already belongs to a candidate. Check whether it is the same person."
-                : "{$sheet->full_name} filled in your form. Open the candidate to take them forward.",
+                ? "{$sheet->full_name} {$did}, but the mobile number or email already belongs to a candidate. Check whether it is the same person."
+                : "{$sheet->full_name} {$did}. Open the candidate to take them forward.",
             $held ? 'warning' : 'success',
             $held ? InformationSheetResource::getUrl('view', ['record' => $sheet]) : CandidateResource::getUrl('view', ['record' => $sheet->candidate_id]),
-            "information-sheet-{$sheet->id}",
+            "information-sheet-{$sheet->id}".($changed ? "-{$sheet->submitted_at->timestamp}" : ''),
         );
     }
 }

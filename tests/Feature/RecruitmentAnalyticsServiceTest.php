@@ -290,11 +290,13 @@ test('interviewAnalytics computes completion, no-show, and selection percentages
     Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::Completed, 'result' => InterviewResult::Selected, 'scheduled_at' => now()]);
     Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::Completed, 'result' => InterviewResult::Rejected, 'scheduled_at' => now()]);
     Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::NoShow, 'scheduled_at' => now()]);
+    Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::Confirmed, 'scheduled_at' => now()->subMinute()]);
 
     $result = $this->service->interviewAnalytics($this->start, $this->end);
 
-    expect($result['scheduled'])->toBe(3)
+    expect($result['scheduled'])->toBe(4)
         ->and($result['completed'])->toBe(2)
+        ->and($result['feedback_pending'])->toBe(1)
         ->and($result['completion_percent'])->toBe(66.7)
         ->and($result['no_show_percent'])->toBe(33.3)
         ->and($result['selection_percent'])->toBe(50.0);

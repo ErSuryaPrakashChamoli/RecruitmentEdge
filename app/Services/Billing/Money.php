@@ -2,7 +2,7 @@
 
 namespace App\Services\Billing;
 
-use App\Services\IndianRupees;
+use App\Services\ClientCurrency;
 use InvalidArgumentException;
 
 /**
@@ -127,7 +127,7 @@ final readonly class Money
         $decimal = $this->decimal();
         [$whole, $fraction] = str_contains($decimal, '.') ? explode('.', $decimal) : [$decimal, null];
         // Rupees are grouped the Indian way (12,34,567), every other currency in thousands.
-        $whole = $this->currency === 'INR' ? IndianRupees::group($whole) : strrev(implode(',', str_split(strrev($whole), 3)));
+        $whole = ClientCurrency::group($whole, $this->currency);
 
         return $this->currency.' '.$whole.($fraction !== null ? '.'.$fraction : '');
     }

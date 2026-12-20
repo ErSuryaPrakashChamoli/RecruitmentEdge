@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\InterviewRoundNumber;
 use App\Enums\Priority;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
@@ -47,7 +48,7 @@ class CandidateApplication extends Model
      */
     public function lifecycleAttributes(): array
     {
-        return ['current_stage', 'pipeline_stage_id', 'status', 'rejection_reason_id', 'dropout_reason_id', 'requisition_id', 'candidate_id', 'recruiter_id'];
+        return ['current_stage', 'pipeline_stage_id', 'awaited_round', 'status', 'rejection_reason_id', 'dropout_reason_id', 'requisition_id', 'candidate_id', 'recruiter_id'];
     }
 
     public function lifecycleOwner(): string
@@ -76,6 +77,7 @@ class CandidateApplication extends Model
     {
         return [
             'current_stage' => CandidateStage::class,
+            'awaited_round' => InterviewRoundNumber::class,
             'priority' => Priority::class,
             'status' => ApplicationStatus::class,
             'application_date' => 'date',

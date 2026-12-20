@@ -19,6 +19,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\RequisitionPipelineStage;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentActionCenterService;
 use App\Services\RecruitmentAnalyticsService;
 use App\Services\StageTransitionService;
@@ -119,7 +120,7 @@ class Pipeline extends Page
             ['key' => 'connected', 'label' => 'Connected', 'stages' => [CandidateStage::Connected], 'dragStage' => CandidateStage::Connected],
             ['key' => 'interested', 'label' => 'Interested', 'stages' => [CandidateStage::Interested], 'dragStage' => CandidateStage::Interested],
             ['key' => 'screened', 'label' => 'Screened', 'stages' => [CandidateStage::Screened], 'dragStage' => CandidateStage::Screened],
-            ['key' => 'shortlisted', 'label' => 'Shortlisted', 'stages' => [CandidateStage::Shortlisted], 'dragStage' => CandidateStage::Shortlisted],
+            ['key' => 'shortlisted', 'label' => CandidateStage::Shortlisted->label(), 'stages' => [CandidateStage::Shortlisted], 'dragStage' => CandidateStage::Shortlisted],
             ['key' => 'interview', 'label' => 'Interview', 'stages' => [
                 CandidateStage::InterviewScheduled, CandidateStage::Interview1, CandidateStage::Interview2, CandidateStage::FinalInterview,
             ], 'dragStage' => null],
@@ -184,7 +185,7 @@ class Pipeline extends Page
         $analytics = app(RecruitmentAnalyticsService::class);
 
         $positionHealth = $analytics->positionHealth($user);
-        $joiningAnalytics = $analytics->joiningAnalytics(now()->startOfWeek(), now()->endOfWeek(), $user);
+        $joiningAnalytics = $analytics->joiningAnalytics(MetricPeriod::now()->startOfWeek(), MetricPeriod::now()->endOfWeek(), $user);
 
         return [
             'open_positions' => $positionHealth->filter(fn (array $row) => $row['remaining'] > 0)->count(),
@@ -197,8 +198,8 @@ class Pipeline extends Page
                 ->count(),
             // Phase 8.9 (P89-PERF-010): today's range, so the scheduled_at index serves it.
             'interviews_today' => Interview::query()
-                ->where('scheduled_at', '>=', today())
-                ->where('scheduled_at', '<', today()->addDay())
+                ->where('scheduled_at', '>=', MetricPeriod::now()->toDateString())
+                ->where('scheduled_at', '<', MetricPeriod::now()->addDay()->toDateString())
                 ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
                 ->count(),
             'offers_pending' => Offer::query()
@@ -447,6 +448,9 @@ class Pipeline extends Page
             ->icon('heroicon-o-arrow-right-circle')
             ->modalHeading('Move to the next stage')
             ->modalSubmitActionLabel('Save and move')
+            ->modalSubmitAction(fn (Action $action, array $arguments): Action|false => CandidateApplicationsTable::canSubmitStageMove(
+                CandidateApplication::query()->findOrFail($arguments['applicationId']),
+            ) ? $action : false)
             ->modalWidth('2xl')
             ->schema(fn (array $arguments): array => CandidateApplicationsTable::stageMoveFields(
                 CandidateApplication::query()->findOrFail($arguments['applicationId']),

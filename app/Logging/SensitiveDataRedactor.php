@@ -24,7 +24,7 @@ class SensitiveDataRedactor
     public const array SENSITIVE_KEYS = [
         'password', 'password_confirmation', 'token', 'access_token', 'refresh_token', 'secret', 'api_key', 'apikey', 'authorization',
         'email', 'mobile', 'phone', 'recipient', 'body', 'subject', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus',
-        'current_salary', 'expected_salary', 'offer_letter_body', 'remarks',
+        'current_salary', 'expected_salary', 'salary_options', 'salary_breakup', 'offer_letter_body', 'remarks',
         // SaaS-7 (S7-10): integration secrets, signatures and raw payloads.
         'secrets', 'client_secret', 'signature', 'payload', 'cookie', 'app_authentication_secret', 'app_authentication_recovery_codes',
     ];

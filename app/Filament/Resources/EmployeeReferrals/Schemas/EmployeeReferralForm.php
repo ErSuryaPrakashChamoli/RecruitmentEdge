@@ -6,6 +6,8 @@ use App\Enums\ReferralRelationship;
 use App\Enums\RequisitionStatus;
 use App\Filament\Resources\Candidates\Schemas\CandidateForm;
 use App\Filament\Resources\EmployeeReferrals\Pages\CreateEmployeeReferral;
+use App\Filament\Support\MobileInput;
+use App\Filament\Support\NameInput;
 use App\Filament\Support\ProfileOptionSelect;
 use App\Models\RecruitmentRequisition;
 use App\Services\Tenancy\TenantStorage;
@@ -38,12 +40,12 @@ class EmployeeReferralForm
                     ->visibleOn('create')
                     ->columns(2)
                     ->schema([
-                        TextInput::make('full_name')->required()->maxLength(255),
-                        TextInput::make('mobile')->tel()->required()->maxLength(20),
+                        NameInput::make('full_name')->required(),
+                        MobileInput::make('mobile')->required(),
                         TextInput::make('email')->label('Email ID')->email()->required()->maxLength(255),
                         ProfileOptionSelect::city('current_city')->label('Current city'),
-                        TextInput::make('current_company')->maxLength(255),
-                        TextInput::make('current_designation')->maxLength(255),
+                        NameInput::make('current_company')->words(),
+                        NameInput::make('current_designation')->words(),
                         TextInput::make('total_experience')->label('Total experience (years)')->numeric()->minValue(0)->maxValue(60),
                         FileUpload::make('resume_path')
                             ->label('Resume')

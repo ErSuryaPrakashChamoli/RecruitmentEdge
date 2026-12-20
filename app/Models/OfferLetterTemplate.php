@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\OfferLetterTemplateFormat;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
+use App\Models\Concerns\ForPositions;
+use App\Services\OfferPosition;
 use Database\Factories\OfferLetterTemplateFactory;
 use DomainException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -23,16 +25,24 @@ use Illuminate\Support\Str;
  * fallback for every offer, so it can never be deleted or deactivated; its file can still be
  * replaced or restored.
  *
+ * Each offer gets the letter chosen for it, else the one made for its position (applies_to, ForPositions), else the
+ * default.
+ *
  * Phase 8.6 (D8.6-011): the wording and Word file are versioned — every change records an immutable
  * OfferLetterTemplateVersion (the content in force before the first recorded change is captured
  * too), and a superseded Word file is kept, never deleted. A template that offers or issued letters
  * refer to, or that has version history, is deactivated rather than deleted.
  */
-#[Fillable(['name', 'format', 'body', 'file_path', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
+#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
 class OfferLetterTemplate extends Model
 {
     /** @use HasFactory<OfferLetterTemplateFactory> */
-    use Auditable, BelongsToTenant, HasFactory;
+    use Auditable, BelongsToTenant, ForPositions, HasFactory;
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = ['attach_breakup' => true];
 
     /**
      * Directory on the local (private) disk where Word template files are stored.
@@ -147,6 +157,7 @@ class OfferLetterTemplate extends Model
     {
         return [
             'format' => OfferLetterTemplateFormat::class,
+            'attach_breakup' => 'boolean',
             'is_default' => 'boolean',
             'is_active' => 'boolean',
             'is_system' => 'boolean',
@@ -155,7 +166,15 @@ class OfferLetterTemplate extends Model
     }
 
     /**
-     * The template offers use when they have not picked one: the active default, falling back to
+     * The template an offer gets when none is chosen for it.
+     */
+    public static function for(OfferPosition $position): ?self
+    {
+        return static::bestFor($position) ?? static::defaultTemplate();
+    }
+
+    /**
+     * The template offers use when none is made for their position: the active default, falling back to
      * the protected system template.
      */
     public static function defaultTemplate(): ?self

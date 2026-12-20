@@ -8,6 +8,7 @@ use App\Services\Platform\SignupRefused;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
@@ -26,6 +27,7 @@ class SignupController extends Controller
         return view('signup.create', [
             'trialDays' => (int) config('platform.signup.trial_days'),
             'termsUrl' => config('platform.signup.terms_url'),
+            'countries' => SelfServiceSignupService::countries(),
         ]);
     }
 
@@ -45,9 +47,11 @@ class SignupController extends Controller
             'slug' => ['required', 'string', 'min:3', 'max:63', 'regex:/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/'],
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
+            'country' => ['nullable', Rule::in(array_keys(SelfServiceSignupService::countries()))],
             'terms' => [filled(config('platform.signup.terms_url')) ? 'accepted' : 'nullable'],
         ], [
             'slug.regex' => 'Use 3–63 lower-case letters, digits and hyphens, starting and ending with a letter or digit.',
+            'country.in' => 'Please choose a country from the list.',
             'terms.accepted' => 'Please accept the terms to continue.',
         ]);
 
@@ -57,6 +61,7 @@ class SignupController extends Controller
                 'slug' => $validated['slug'],
                 'name' => $validated['name'],
                 'email' => $validated['email'],
+                'country' => $validated['country'] ?? null,
             ]);
         } catch (SignupRefused $e) {
             return back()->withInput($request->except('website'))->withErrors(['signup' => $e->getMessage()]);

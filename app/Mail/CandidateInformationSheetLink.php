@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Services\Branding;
+use App\Services\ClientRegion;
 use App\Services\InformationSheets\InformationSheetLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -15,8 +16,8 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Asks a candidate to fill in their information sheet before the interview (InformationSheetLinks::send()). Queued and
- * encrypted: the link opens their own form.
+ * Asks a candidate to fill in their information sheet before the interview, or to change something in the one they sent
+ * (InformationSheetLinks). Queued and encrypted: the link opens their own form.
  */
 class CandidateInformationSheetLink extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
@@ -31,21 +32,26 @@ class CandidateInformationSheetLink extends Mailable implements ShouldBeEncrypte
 
     public readonly string $organisationName;
 
-    public readonly int $validDays;
+    public readonly int $validHours;
+
+    public readonly bool $needsAadhaar;
 
     public function __construct(
         public readonly string $candidateName,
         public readonly string $url,
         public readonly string $recruiterName,
+        public readonly ?string $changes = null,
+        public readonly ?string $note = null,
     ) {
         $this->onQueue('notifications');
         $this->organisationName = Branding::tenantName();
-        $this->validDays = InformationSheetLinks::VALID_DAYS;
+        $this->validHours = InformationSheetLinks::VALID_HOURS;
+        $this->needsAadhaar = ClientRegion::isIndia();
     }
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "{$this->organisationName}: please fill in your information form");
+        return new Envelope(subject: "{$this->organisationName}: ".($this->changes === null ? 'please fill in your information form' : 'please change your information form'));
     }
 
     public function content(): Content

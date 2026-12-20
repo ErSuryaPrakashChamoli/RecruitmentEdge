@@ -13,7 +13,7 @@ use UnitEnum;
 
 /**
  * SaaS-2: this organisation's invitations — who was invited, with which roles, by whom, and where
- * each stands. Invitations are sent from the Users screen; here they are resent or revoked. A
+ * each stands. Sent here or from the Users screen; resent, revoked or finished with a password here. A
  * tenant-owned list (TenantScope and Filament tenancy), never another tenant's.
  */
 class TenantInvitationResource extends Resource

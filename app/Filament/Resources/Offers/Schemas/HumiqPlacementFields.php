@@ -54,7 +54,7 @@ class HumiqPlacementFields
                 ->helperText(fn (Get $get, ?Model $record): string => ($placement = self::placement($get, $record))?->structureProblem()
                     ?? $placement?->structureNote()
                     ?? 'HumIQ splits the yearly CTC with this structure. Only those that apply to this person on the joining date are listed.')
-                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && count(self::placement($get, $record)->structures ?? []) > 1),
+                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ($placement = self::placement($get, $record)) !== null && count($placement->structures) > 1 && $placement->structure === null),
             TextEntry::make('humiq_receives')
                 ->label('What HumIQ receives')
                 ->columnSpanFull()
@@ -227,6 +227,7 @@ class HumiqPlacementFields
             'designation_id' => $get('designation_id') ?: null,
             'location_id' => $get('location_id') ?: null,
             'expected_joining_date' => $get('expected_joining_date') ?: null,
+            'salary_structure_id' => $get('salary_structure_id') ?: null,
         ])->setRelation('candidateApplication', $application);
     }
 

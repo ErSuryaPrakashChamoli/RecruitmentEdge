@@ -6,7 +6,7 @@ use App\Enums\IncentiveBeneficiary;
 use App\Enums\IncentiveCalculationStatus;
 use App\Filament\Exports\RecruiterIncentiveCalculationExporter;
 use App\Filament\Resources\RecruiterIncentiveCalculations\Actions\IncentiveLifecycleActions;
-use App\Filament\Support\RupeeInput;
+use App\Filament\Support\AmountInput;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Services\IncentiveApprovalService;
 use Filament\Actions\Action;
@@ -47,11 +47,11 @@ class RecruiterIncentiveCalculationsTable
                 TextColumn::make('achievement')
                     ->formatStateUsing(fn (?string $state) => $state !== null ? number_format((float) $state, 1).'%' : '—'),
                 TextColumn::make('amount')
-                    ->money('INR'),
+                    ->money(),
                 TextColumn::make('effective_amount')
                     ->label('Effective')
                     ->state(fn (RecruiterIncentiveCalculation $record) => $record->effectiveAmount())
-                    ->money('INR'),
+                    ->money(),
                 TextColumn::make('status')
                     ->badge()
                     ->formatStateUsing(fn (IncentiveCalculationStatus $state) => $state->label())
@@ -88,7 +88,7 @@ class RecruiterIncentiveCalculationsTable
             ->icon('heroicon-o-pencil-square')
             ->visible(fn (RecruiterIncentiveCalculation $record): bool => (bool) auth()->user()?->can('adjust', $record))
             ->schema([
-                RupeeInput::make('amount_delta')
+                AmountInput::make('amount_delta')
                     ->label('Amount Change (+/-)')
                     ->required(),
                 Textarea::make('reason')

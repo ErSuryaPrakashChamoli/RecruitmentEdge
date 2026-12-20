@@ -19,7 +19,7 @@ class RecruiterIncentivePaymentsTable
                     ->label('Candidate')
                     ->searchable(),
                 TextColumn::make('amount')
-                    ->money('INR')
+                    ->money()
                     ->sortable(),
                 TextColumn::make('payment_date')
                     ->date()

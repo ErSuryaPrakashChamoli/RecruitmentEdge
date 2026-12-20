@@ -13,8 +13,8 @@ use App\Models\Candidate;
 use App\Models\CandidateCommunication;
 use App\Models\CommunicationTemplate;
 use App\Models\Employee;
-use App\Services\CandidateIdentityNormalizer;
 use App\Services\CandidateTimelineService;
+use App\Services\PhoneNumber;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Context;
@@ -318,13 +318,7 @@ class CommunicationService
             return filled($candidate->email) && filter_var($candidate->email, FILTER_VALIDATE_EMAIL) ? $candidate->email : null;
         }
 
-        $digits = CandidateIdentityNormalizer::mobile($candidate->mobile);
-
-        if ($digits === null || strlen($digits) < 8) {
-            return null;
-        }
-
-        return '+'.(strlen($digits) === 10 ? config('communications.default_country_code').$digits : $digits);
+        return PhoneNumber::international($candidate->mobile);
     }
 
     /**

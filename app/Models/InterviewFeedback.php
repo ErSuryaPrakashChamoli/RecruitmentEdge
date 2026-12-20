@@ -10,8 +10,13 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 
-#[Fillable(['interview_id', 'interviewer_id', 'score', 'ratings', 'recommendation', 'feedback', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'])]
+/**
+ * @phpstan-import-type Factor from InterviewScorecard
+ * @phpstan-import-type Snapshot from InterviewScorecard
+ */
+#[Fillable(['interview_id', 'interviewer_id', 'score', 'ratings', 'scorecard_id', 'scorecard_snapshot', 'score_percent', 'recommendation', 'feedback', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'])]
 class InterviewFeedback extends Model
 {
     /** @use HasFactory<InterviewFeedbackFactory> */
@@ -26,7 +31,7 @@ class InterviewFeedback extends Model
      */
     public function lifecycleAttributes(): array
     {
-        return ['interview_id', 'interviewer_id', 'score', 'ratings', 'recommendation', 'feedback', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'];
+        return ['interview_id', 'interviewer_id', 'score', 'ratings', 'scorecard_id', 'scorecard_snapshot', 'score_percent', 'recommendation', 'feedback', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'];
     }
 
     public function lifecycleOwner(): string
@@ -34,33 +39,38 @@ class InterviewFeedback extends Model
         return 'InterviewFeedbackService';
     }
 
-    /**
-     * Criteria rated 1–5 on every feedback entry, keyed by the JSON key stored in `ratings`.
-     *
-     * @var array<string, string>
-     */
-    public const array RATING_CRITERIA = [
-        'technical' => 'Technical',
-        'communication' => 'Communication',
-        'problem_solving' => 'Problem Solving',
-        'culture_fit' => 'Culture Fit',
-    ];
-
     public const int RATING_MAX = 5;
 
     /**
-     * The overall `score` column is on a 1–10 scale, so a defaulted score is the criteria average
-     * scaled up to 10 (e.g. an average rating of 4 / 5 becomes an 8.0 score).
+     * What each rating means, shown beside the number wherever a rating is chosen.
+     *
+     * @var array<int, string>
      */
-    public const int SCORE_MAX = 10;
+    public const array RATING_LABELS = [
+        1 => 'Poor',
+        2 => 'Below Average',
+        3 => 'Average',
+        4 => 'Good',
+        5 => 'Excellent',
+    ];
 
+    /**
+     * `score_percent` is the round's rating: each factor's rating by its weightage. `score` is the same figure out of
+     * 10, as reports and the Copilot read it. Feedback from before round types existed may hold a score somebody typed;
+     * that one stands.
+     */
     protected static function booted(): void
     {
         static::saving(function (self $feedback): void {
-            $feedback->ratings = self::normalizeRatings($feedback->ratings);
+            $feedback->ratings = self::normalizeRatings($feedback->ratings, $feedback->factors());
 
             if ($feedback->score === null && $feedback->ratings !== null) {
-                $feedback->score = self::scoreFromRatings($feedback->ratings);
+                $feedback->score_percent = self::percentFrom($feedback->factors(), $feedback->ratings);
+                $feedback->score = round((float) $feedback->score_percent / 10, 1);
+            }
+
+            if ($feedback->score_percent === null && $feedback->score !== null) {
+                $feedback->score_percent = (float) $feedback->score * 10;
             }
         });
     }
@@ -71,21 +81,67 @@ class InterviewFeedback extends Model
             'recommendation' => FeedbackRecommendation::class,
             'score' => 'decimal:1',
             'ratings' => 'array',
+            'scorecard_snapshot' => 'array',
+            'score_percent' => 'decimal:2',
             'is_current' => 'boolean',
             'locked_at' => 'datetime',
         ];
     }
 
     /**
-     * Keeps only known criteria with an integer rating within 1..RATING_MAX; null when none remain.
+     * The round type, factors and weightage the ratings were given under.
+     *
+     * @return Snapshot
+     */
+    public function scorecardSnapshot(): array
+    {
+        return $this->scorecard_snapshot ?? [
+            'name' => $this->interview?->round_name ?? 'General Interview',
+            'weight' => InterviewScorecard::DEFAULT_WEIGHT,
+            'pass_percent' => null,
+            'factors' => InterviewScorecard::GENERAL_FACTORS,
+        ];
+    }
+
+    /**
+     * @return list<Factor>
+     */
+    public function factors(): array
+    {
+        return $this->scorecard_snapshot['factors'] ?? InterviewScorecard::GENERAL_FACTORS;
+    }
+
+    /**
+     * Each rated factor with its rating in words and the points it adds to the round's rating.
+     *
+     * @return Collection<int, array{key: string, name: string, weight: int, rating: int, label: string, points: float}>
+     */
+    public function factorRatings(): Collection
+    {
+        $rated = collect($this->factors())->filter(fn (array $factor): bool => isset($this->ratings[$factor['key']]))->values();
+        $totalWeight = $rated->sum('weight');
+
+        return $rated->map(fn (array $factor): array => [
+            'key' => $factor['key'],
+            'name' => $factor['name'],
+            'weight' => $factor['weight'],
+            'rating' => $this->ratings[$factor['key']],
+            'label' => self::ratingOptions()[$this->ratings[$factor['key']]],
+            'points' => $this->ratings[$factor['key']] / self::RATING_MAX * $factor['weight'] / $totalWeight * 100,
+        ]);
+    }
+
+    /**
+     * Keeps only the given factors with a whole rating within 1..RATING_MAX; null when none remain.
      *
      * @param  array<string, mixed>|null  $ratings
+     * @param  list<Factor>  $factors
      * @return array<string, int>|null
      */
-    public static function normalizeRatings(?array $ratings): ?array
+    public static function normalizeRatings(?array $ratings, array $factors): ?array
     {
         $normalized = collect($ratings ?? [])
-            ->only(array_keys(self::RATING_CRITERIA))
+            ->only(array_column($factors, 'key'))
             ->filter(fn (mixed $rating): bool => is_numeric($rating) && (int) $rating >= 1 && (int) $rating <= self::RATING_MAX)
             ->map(fn (mixed $rating): int => (int) $rating)
             ->all();
@@ -94,11 +150,35 @@ class InterviewFeedback extends Model
     }
 
     /**
-     * @param  array<string, int>  $ratings
+     * The choices for a rating field, e.g. 1 => "1 – Poor".
+     *
+     * @return array<int, string>
      */
-    public static function scoreFromRatings(array $ratings): float
+    public static function ratingOptions(): array
     {
-        return round(array_sum($ratings) / count($ratings) / self::RATING_MAX * self::SCORE_MAX, 1);
+        return collect(self::RATING_LABELS)
+            ->map(fn (string $label, int $rating): string => "{$rating} – {$label}")
+            ->all();
+    }
+
+    /**
+     * The ratings by weightage as a percentage: 5 on every factor is 100%. Null while nothing is rated; until every
+     * factor is, the rated ones share the weightage.
+     *
+     * @param  list<Factor>  $factors
+     * @param  array<string, mixed>|null  $ratings
+     */
+    public static function percentFrom(array $factors, ?array $ratings): ?float
+    {
+        $ratings = self::normalizeRatings($ratings, $factors);
+
+        if ($ratings === null) {
+            return null;
+        }
+
+        $rated = collect($factors)->filter(fn (array $factor): bool => isset($ratings[$factor['key']]));
+
+        return round($rated->sum(fn (array $factor): int => $ratings[$factor['key']] * $factor['weight']) / ($rated->sum('weight') * self::RATING_MAX) * 100, 2);
     }
 
     /**
@@ -110,9 +190,8 @@ class InterviewFeedback extends Model
             return null;
         }
 
-        return collect(self::RATING_CRITERIA)
-            ->filter(fn (string $label, string $key): bool => isset($this->ratings[$key]))
-            ->map(fn (string $label, string $key): string => "{$label} {$this->ratings[$key]}/".self::RATING_MAX)
+        return $this->factorRatings()
+            ->map(fn (array $factor): string => "{$factor['name']} {$factor['rating']}/".self::RATING_MAX)
             ->implode(' · ');
     }
 

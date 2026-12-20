@@ -511,6 +511,13 @@ The authorization "Phase 8.10 — Parallel Security & Data Integrity Hardening" 
 - **D8.10-002 / 003 / 021:** the strategy recommendation (deploy release candidate `226bc7d`, which contains Release A's protection, verified) is recorded in `phase-8-11-production-release.md` §2. **Awaiting release-owner approval.**
 - **D8.10-005, D8.9-007…010, 026, 028, D8.10-006, 014, 023:** unchanged. **OWNER ACTION REQUIRED.** Phase 8.11 is blocked on them (§8 there).
 
+### Status at 2026-12-19 (offer stages and the candidate's answer)
+- **D8.10-016 (candidate offer self-service): DECIDED by the owner and IMPLEMENTED**, without a portal login.
+  - A released offer is emailed to the candidate as a private signed link. They read it, download the letter, and accept or decline (`OfferResponseService`).
+  - Evidence kept: who answered, when, from which IP address, which release of the offer, and the sha256 of the letter.
+  - **Still OPEN:** an e-signature provider. None is used.
+- **D8.10-010 (milestone ownership): DECIDED for the offer stages only.** Offer Initiated, Released and Accepted are set by `OfferService` alone, with no override. The joining and post-join stages and closing after Joined stay **OPEN**.
+
 ## 3. Summary
 
 | Group | Count |

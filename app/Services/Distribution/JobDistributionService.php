@@ -13,6 +13,9 @@ use App\Models\JobDistribution;
 use App\Models\JobPosting;
 use App\Models\RecruitmentRequisition;
 use App\Services\Entitlements\EntitlementService;
+use App\Services\Metrics\MetricPeriod;
+use App\Services\Notices\StaffAudience;
+use App\Services\Notices\StaffNotices;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +35,11 @@ class JobDistributionService
 {
     public const string CAREER_SITE = 'career_site';
 
-    public function __construct(private readonly JobBoardRegistry $boards) {}
+    public function __construct(
+        private readonly JobBoardRegistry $boards,
+        private readonly StaffNotices $notices,
+        private readonly StaffAudience $audience,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -75,7 +82,7 @@ class JobDistributionService
             throw new DomainException('Only an approved, Open requisition can be published (current status: '.($posting->requisition?->status?->label() ?? 'unknown').').');
         }
 
-        if ($posting->closes_at !== null && $posting->closes_at->endOfDay()->isPast()) {
+        if ($posting->closes_at !== null && $posting->closes_at->toDateString() < MetricPeriod::now()->toDateString()) {
             throw new DomainException('The posting\'s closing date has passed.');
         }
 
@@ -192,7 +199,27 @@ class JobDistributionService
 
         if (! $result->ok) {
             AuditLog::record($distribution->posting, 'job_distribution_failed', null, ['channel' => $distribution->channel, 'operation' => $operation, 'error' => $result->error]);
+            $this->tellPublisher($distribution);
         }
+    }
+
+    /**
+     * A board that could not be reached stays Failed until somebody tries again, so whoever made the posting is told, once
+     * a day for one posting and board.
+     */
+    public function tellPublisher(JobDistribution $distribution): void
+    {
+        $posting = $distribution->posting;
+
+        $this->notices->tell(
+            $this->audience->employees([$posting->created_by]),
+            'Job postings',
+            'Job posting did not reach a board',
+            "\"{$posting->title}\" could not be updated on ".str($distribution->channel)->headline().'. Open the posting to see why and try again.',
+            'warning',
+            $posting,
+            "job-distribution-failed-{$distribution->id}-".MetricPeriod::now()->toDateString(),
+        );
     }
 
     /**
@@ -203,7 +230,7 @@ class JobDistributionService
     {
         $stale = JobPosting::query()
             ->whereIn('status', [JobPostingStatus::Published, JobPostingStatus::Paused])
-            ->where(fn ($q) => $q->whereDate('closes_at', '<', today())
+            ->where(fn ($q) => $q->whereDate('closes_at', '<', MetricPeriod::now()->toDateString())
                 ->orWhereHas('requisition', fn ($r) => $r->where('status', '!=', RequisitionStatus::Open)))
             ->get();
 

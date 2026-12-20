@@ -8,7 +8,7 @@ use App\Enums\RoleDnaCategory;
 use App\Enums\RoleDnaOrigin;
 use App\Enums\StageType;
 use App\Models\HiringMemoryRecord;
-use App\Models\InterviewFeedback;
+use App\Models\InterviewScorecard;
 use App\Models\OutcomeInsight;
 use App\Models\RecruitmentRequisition;
 use App\Services\Intelligence\Data\EvidenceItem;
@@ -42,6 +42,14 @@ class RoleDnaBuilder
      * @var array<int, string>
      */
     public const array EXCLUDED_CRITERIA = ['culture_fit'];
+
+    /**
+     * Organisations name their own rating factors, so culture fit is recognised by its name as well as its key.
+     */
+    public static function excludesCriterion(string $key, string $name): bool
+    {
+        return in_array($key, self::EXCLUDED_CRITERIA, true) || Str::contains($name, 'cultur', ignoreCase: true);
+    }
 
     /**
      * @return array{attributes: array<int, array<string, mixed>>, evidence: array<string, array<int, EvidenceItem>>}
@@ -122,14 +130,19 @@ class RoleDnaBuilder
         }
 
         // Inferred — from how this organisation evaluates and runs interviews.
-        foreach (InterviewFeedback::RATING_CRITERIA as $criterion => $label) {
-            if (in_array($criterion, self::EXCLUDED_CRITERIA, true)) {
+        $scorecards = InterviewScorecard::query()->active()->get()->whenEmpty(fn (Collection $none) => $none->push(InterviewScorecard::fallback()));
+        $ratedIn = $scorecards->flatMap(fn (InterviewScorecard $scorecard) => collect($scorecard->factors)->map(fn (array $factor): array => [...$factor, 'round' => $scorecard->name]))->groupBy('key');
+
+        foreach ($ratedIn as $criterion => $factors) {
+            $label = $factors->first()['name'];
+
+            if (self::excludesCriterion((string) $criterion, $label)) {
                 continue;
             }
 
             $key = "interview:{$criterion}";
             $add($key, RoleDnaCategory::InterviewDimension, $label, 'Rated 1–5 by interviewers', RequirementLevel::Informational, RoleDnaOrigin::Inferred,
-                [EvidenceItem::configured($key, 'Standard interview rating criterion', $label, null, 'Every interview feedback form rates this criterion.')]);
+                [EvidenceItem::configured($key, 'Interview rating factor', $label, null, 'Rated in: '.$factors->pluck('round')->implode(', ').'.')]);
         }
 
         $interviewRounds = $requisition->pipelineStages->filter(fn ($stage) => $stage->superseded_at === null && ($stage->is_interview_stage || $stage->stage_type === StageType::Interview))->count();

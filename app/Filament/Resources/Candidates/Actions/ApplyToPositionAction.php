@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Candidates\Actions;
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\Priority;
+use App\Events\ApplicationAssigned;
 use App\Filament\Resources\CandidateApplications\Pages\CreateCandidateApplication;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Models\Candidate;
@@ -56,7 +57,7 @@ class ApplyToPositionAction
                 CreateCandidateApplication::ensureRequisitionAcceptsApplications($data['requisition_id']);
                 CreateCandidateApplication::ensureCandidateAndRecruiterInScope($record->getKey(), $data['recruiter_id']);
 
-                $record->applications()->create([
+                $application = $record->applications()->create([
                     'requisition_id' => $data['requisition_id'],
                     'recruiter_id' => $data['recruiter_id'],
                     'priority' => $data['priority'],
@@ -65,6 +66,8 @@ class ApplyToPositionAction
                     'status' => ApplicationStatus::Active,
                     'application_date' => MetricPeriod::now()->toDateString(),
                 ]);
+
+                ApplicationAssigned::dispatch($application->id, null, auth()->id(), now()->getTimestamp());
 
                 Notification::make()->title('Application started')->body('Move it through the stages from here.')->success()->send();
             });

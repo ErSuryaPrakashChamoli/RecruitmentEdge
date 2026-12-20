@@ -5,18 +5,23 @@ namespace App\Filament\Resources\RecruitmentRequisitions\Schemas;
 use App\Enums\EmploymentType;
 use App\Enums\Priority;
 use App\Filament\Support\ActiveMasterDataOptions;
+use App\Filament\Support\AmountInput;
 use App\Filament\Support\ProfileOptionSelect;
-use App\Filament\Support\RupeeInput;
 use App\Models\Employee;
 use App\Models\RecruitmentPipelineTemplate;
+use App\Models\RecruitmentRequisition;
 use App\Models\Shift;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Openings\RequisitionOpenings;
+use App\Services\RequisitionService;
+use Closure;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -28,6 +33,12 @@ class RecruitmentRequisitionForm
         return $schema
             ->columns(1)
             ->components([
+                Section::make('Who takes up the openings')
+                    ->description('One candidate per opening, whichever recruiter found them. An opening is free again when the candidate declines, is rejected, drops out or is put on hold.')
+                    ->icon('heroicon-o-user-group')
+                    ->collapsible()
+                    ->hiddenOn('create')
+                    ->schema([View::make('filament.components.requisition-openings')]),
                 Section::make('Position')
                     ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
@@ -52,10 +63,12 @@ class RecruitmentRequisitionForm
                             ->searchable()
                             ->preload(),
                         TextInput::make('openings')
-                            ->numeric()
+                            ->integer()
                             ->minValue(1)
                             ->default(1)
-                            ->required(),
+                            ->required()
+                            ->helperText('No more candidates than this can be selected, offered or joined.')
+                            ->rule(fn (?RecruitmentRequisition $record): Closure => self::coversTakenOpenings($record)),
                         Select::make('employment_type')
                             ->options(collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $t) => [$t->value => $t->label()]))
                             ->required(),
@@ -90,12 +103,12 @@ class RecruitmentRequisitionForm
                             ->numeric()
                             ->required()
                             ->gte('experience_min'),
-                        RupeeInput::make('salary_min')
+                        AmountInput::make('salary_min')
                             ->label('Budget from (per year)')
                             ->placeholder('e.g. 2,00,000')
                             ->minValue(0)
                             ->required(),
-                        RupeeInput::make('salary_max')
+                        AmountInput::make('salary_max')
                             ->label('Budget up to (per year)')
                             ->placeholder('e.g. 3,00,000')
                             ->required()
@@ -158,7 +171,10 @@ class RecruitmentRequisitionForm
                         DatePicker::make('opening_date')
                             ->default(fn (): string => MetricPeriod::now()->toDateString())
                             ->required(),
-                        DatePicker::make('closing_date'),
+                        DatePicker::make('closing_date')
+                            ->hint(fn (?RecruitmentRequisition $record): ?string => $record?->closingDateOverdueLabel())
+                            ->hintIcon(fn (?RecruitmentRequisition $record): ?string => $record?->closingDateOverdueLabel() !== null ? 'heroicon-o-exclamation-triangle' : null)
+                            ->hintColor('danger'),
                     ]),
                 Section::make('Hiring Pipeline')
                     ->description('The stages this requisition\'s candidates move through. The template is copied onto the requisition, so later template changes never alter it.')
@@ -174,5 +190,23 @@ class RecruitmentRequisitionForm
                 Textarea::make('remarks')
                     ->columnSpanFull(),
             ]);
+    }
+
+    /**
+     * Says at the field what RequisitionService would refuse: fewer openings than candidates who already hold one.
+     */
+    private static function coversTakenOpenings(?RecruitmentRequisition $record): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+            if ($record === null || (int) $value >= $record->openings) {
+                return;
+            }
+
+            $summary = app(RequisitionOpenings::class)->summary($record);
+
+            if ((int) $value < $summary->taken()) {
+                $fail(RequisitionService::tooFewOpenings($summary));
+            }
+        };
     }
 }

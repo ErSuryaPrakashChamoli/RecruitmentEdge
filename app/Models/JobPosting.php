@@ -6,6 +6,7 @@ use App\Enums\JobPostingStatus;
 use App\Enums\RequisitionStatus;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
+use App\Services\Metrics\MetricPeriod;
 use Database\Factories\JobPostingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -74,7 +75,7 @@ class JobPosting extends Model
     public function isLive(): bool
     {
         return $this->status === JobPostingStatus::Published
-            && ($this->closes_at === null || $this->closes_at->endOfDay()->isFuture())
+            && ($this->closes_at === null || $this->closes_at->toDateString() >= MetricPeriod::now()->toDateString())
             && $this->requisition?->status === RequisitionStatus::Open;
     }
 
@@ -85,7 +86,7 @@ class JobPosting extends Model
     protected function live(Builder $query): void
     {
         $query->where('status', JobPostingStatus::Published)
-            ->where(fn (Builder $q) => $q->whereNull('closes_at')->orWhereDate('closes_at', '>=', today()))
+            ->where(fn (Builder $q) => $q->whereNull('closes_at')->orWhereDate('closes_at', '>=', MetricPeriod::now()->toDateString()))
             ->whereHas('requisition', fn (Builder $r) => $r->where('status', RequisitionStatus::Open));
     }
 }

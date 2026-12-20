@@ -5,6 +5,7 @@ use App\Filament\Resources\Interviews\Pages\CreateInterview;
 use App\Filament\Resources\Offers\Pages\CreateOffer;
 use App\Filament\Resources\RecruitmentRequisitions\Pages\CreateRecruitmentRequisition;
 use App\Models\CandidateApplication;
+use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
@@ -13,6 +14,7 @@ use Livewire\Livewire;
 use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
 
     $user = User::factory()->create();
@@ -66,6 +68,7 @@ test('an in-person interview needs a venue; a video interview does not', functio
 
     Livewire::test(CreateInterview::class)
         ->fillForm([...$schedule, 'mode' => 'in_person'])
+        ->fillForm(['location' => null])
         ->call('create')
         ->assertHasFormErrors(['location' => 'required']);
 
@@ -73,4 +76,32 @@ test('an in-person interview needs a venue; a video interview does not', functio
         ->fillForm([...$schedule, 'mode' => 'video_call', 'meeting_link' => 'https://meet.example.com/abc'])
         ->call('create')
         ->assertHasNoFormErrors();
+});
+
+test('an in-person interview is held at the Office when no other venue is typed', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Screened]);
+
+    Livewire::test(CreateInterview::class)
+        ->fillForm([
+            'candidate_application_id' => $application->id,
+            'interviewer_id' => Interviewer::factory()->create()->employee_id,
+            'scheduled_at' => now()->addDay(),
+        ])
+        ->fillForm(['mode' => 'in_person'])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Interview::query()->sole()->location)->toBe('Office');
+});
+
+test('changing the interview mode removes the default venue but keeps a typed one', function (): void {
+    Livewire::test(CreateInterview::class)
+        ->fillForm(['mode' => 'in_person'])
+        ->fillForm(['mode' => 'video_call'])
+        ->assertSchemaStateSet(['location' => null])
+        ->fillForm(['location' => 'Tower B, 4th floor'])
+        ->fillForm(['mode' => 'in_person'])
+        ->assertSchemaStateSet(['location' => 'Tower B, 4th floor'])
+        ->fillForm(['mode' => 'phone'])
+        ->assertSchemaStateSet(['location' => 'Tower B, 4th floor']);
 });

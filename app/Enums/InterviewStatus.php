@@ -29,7 +29,23 @@ enum InterviewStatus: string
 
     public function isTerminal(): bool
     {
-        return in_array($this, [self::Completed, self::Cancelled, self::NoShow], true);
+        return in_array($this, self::terminal(), true);
+    }
+
+    /**
+     * @return array<int, self>
+     */
+    public static function terminal(): array
+    {
+        return [self::Completed, self::Cancelled, self::NoShow];
+    }
+
+    /**
+     * The meeting never took place, so the same round still has to be held.
+     */
+    public function didNotTakePlace(): bool
+    {
+        return in_array($this, [self::Cancelled, self::NoShow], true);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Actions;
 
+use App\Enums\StatutoryItem;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\Offers\Schemas\HumiqPlacementFields;
 use App\Models\CandidateJoining;
@@ -9,8 +10,10 @@ use App\Models\Offer;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\OfferCompensation;
+use App\Services\Salary\SalaryBreakup;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -81,7 +84,36 @@ class HandOverToHumiqAction
         return '<br><br>'.e('CTC sent: '.OfferCompensation::describe((float) $offer?->offered_ctc)
             .($variable > 0 ? ', of which '.OfferCompensation::money($variable).' is variable pay' : '').'.'
             .($bonus > 0 ? ' Joining bonus '.OfferCompensation::money($bonus).', paid once on top.' : '')
-            .' HumIQ works out the salary breakup from it with its own salary structure.');
+            .' HumIQ works out the salary breakup from it with its own salary structure.'.self::settledForThisPerson($offer));
+    }
+
+    /**
+     * What HumIQ has to have the same, or the pay slip differs from the offer: it receives the CTC, not the breakup. The
+     * amounts typed for this person, the statutory items left out, and what is part of the CTC where HumIQ's Standard
+     * structure and company setting have it over the CTC.
+     */
+    private static function settledForThisPerson(?Offer $offer): string
+    {
+        $breakup = $offer?->breakup();
+
+        if ($breakup === null) {
+            return '';
+        }
+
+        $typed = collect($offer->salary_options['amounts'] ?? [])
+            ->map(fn (mixed $amount, string $key): ?array => $breakup->row($key))
+            ->filter(fn (?array $row): bool => $row !== null && $row['monthly'] !== null)
+            ->map(fn (array $row): string => "{$row['label']} ".OfferCompensation::money($row['monthly']).' a month');
+        $leftOut = array_map(fn (string $item): string => StatutoryItem::from($item)->shortLabel(), array_keys(array_filter($breakup->statutoryItems(), fn (bool $given): bool => ! $given)));
+
+        $inside = array_filter([
+            ($breakup->row('gratuity')['group'] ?? null) === SalaryBreakup::COMPANY ? 'gratuity (the company\'s setting)' : null,
+            $breakup->variableInCtc && $breakup->variable > 0 ? 'variable pay (the salary structure)' : null,
+        ]);
+
+        return ($inside !== [] ? ' Part of the CTC on this offer, so it has to be in HumIQ too: '.implode(' and ', $inside).'.' : '')
+            .($typed->isNotEmpty() ? " Enter in HumIQ for this person too: {$typed->implode(', ')}." : '')
+            .($leftOut !== [] ? ' Not given on this offer: '.implode(', ', $leftOut).'. Switch it off for this person in HumIQ too.' : '');
     }
 
     private static function mayApprove(CandidateJoining $joining): bool
@@ -96,7 +128,10 @@ class HandOverToHumiqAction
         $problems = app(HumiqHandovers::class)->problems($joining->fresh() ?? $joining);
 
         if ($problems === []) {
-            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').self::pay($joining));
+            $awaited = app(HumiqCorrections::class)->open((int) $joining->candidate_application_id)->reject->isReplaced;
+            $reminder = $awaited->isNotEmpty() ? '<br><br>'.e('HumIQ still waits for a new copy, which is not in RMS yet: '.$awaited->map->document()->unique()->join(', ', ' and ').'.') : '';
+
+            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').$reminder.self::pay($joining));
         }
 
         return new HtmlString(e('Not ready yet:').'<ul class="mt-2 list-disc ps-5 text-start">'.collect($problems)->map(fn (string $problem): string => '<li>'.e($problem).'</li>')->implode('').'</ul>'

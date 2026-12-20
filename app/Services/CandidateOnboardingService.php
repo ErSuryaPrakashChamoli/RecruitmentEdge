@@ -264,7 +264,7 @@ class CandidateOnboardingService
 
         Validator::make($details, $rules, [
             '*.pan.regex' => 'The PAN is ten characters, like ABCDE1234F.',
-            '*.*.postal_code.regex' => 'The :attribute is not valid: six digits in India.',
+            '*.*.postal_code.regex' => 'The :attribute is not valid'.(ClientRegion::isIndia() ? ': six digits in India.' : '.'),
         ], $names)->validate();
     }
 }

@@ -3,7 +3,11 @@
  * that depend on an answer, rows to add, months counted from the dates, a photo from the phone's own camera and a
  * signature drawn with a finger. What is written stays on this phone until it is sent, so a lost connection or a closed
  * tab costs nothing. The server checks everything again (SubmitInformationSheetRequest).
+ *
+ * A form the recruiter sent back has only the parts to change, filled in as the candidate sent them, and the signature.
  */
+
+import { nameCase } from './name-case';
 
 const form = document.getElementById('information-form');
 
@@ -21,7 +25,7 @@ function start() {
     const [thisYear, thisMonth] = form.dataset.month.split('-').map(Number);
     let current = steps[0];
     let photo = null;
-    let resume = null;
+    const resume = () => $('[data-resume]')?.files[0] ?? null;
 
     /* Answers */
 
@@ -99,20 +103,36 @@ function start() {
 
     /* Checks: each returns what is wrong, or nothing */
 
-    const bareMobile = (text) => text.replace(/[^\d+]/g, '').replace(/^(\+?91|0)(?=[6-9]\d{9}$)/, '');
-    const isMobile = (text) => /^([6-9]\d{9}|\+(?!91)\d{8,15})$/.test(bareMobile(text));
-    const amount = (text) => Number(text.replace(/[₹,\s]/g, ''));
+    /* Numbers of the client's own country, however they are written; one from abroad with its country code (PhoneNumber) */
+    const home = JSON.parse(form.dataset.mobile);
+    const bareMobile = (text) => {
+        const number = text.replace(/[^\d+]/g, '').replace(/^00/, '+');
+
+        return (home && number.match(new RegExp(`^(?:\\+?${home.code}0?|0)?(${home.pattern})$`))?.[1]) || number;
+    };
+    const isMobile = (text) => {
+        const number = bareMobile(text);
+
+        return number.startsWith('+') ? /^\+\d{8,15}$/.test(number) && !(home && number.startsWith(`+${home.code}`)) : Boolean(home) && new RegExp(`^${home.pattern}$`).test(number);
+    };
+    const amount = (text) => Number(text.replace(/[,\s]/g, ''));
+    const [leastPay, mostPay] = form.dataset.pay.split('-').map(Number);
     const checks = {
-        mobile: (text) => (isMobile(text) ? '' : 'Enter a 10-digit mobile number.'),
-        'other-mobile': (text) => (!isMobile(text) ? 'Enter a 10-digit mobile number.' : bareMobile(text) === bareMobile(value('mobile')) ? 'Enter a number other than your own, or leave this empty.' : ''),
+        mobile: (text) => (isMobile(text) ? '' : form.dataset.mobileMessage),
+        // The candidate's own: verified by the code texted to it.
+        'own-mobile': (text) => (!isMobile(text) ? form.dataset.mobileMessage : mobileCode.isDone() ? '' : mobileCode.message),
+        'other-mobile': (text) => (!isMobile(text) ? form.dataset.mobileMessage : bareMobile(text) === bareMobile(value('mobile')) ? 'Enter a number other than your own, or leave this empty.' : ''),
         email: (text) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text) ? '' : 'Enter a valid email address, like name@example.com.'),
-        rupees: (text) => (amount(text) >= 1000 && amount(text) < 10000000 ? '' : 'Enter the amount per month, for example 25,000.'),
+        pay: (text) => (amount(text) >= leastPay && amount(text) <= mostPay ? '' : form.dataset.payMessage),
         marks: (text) => {
             const marks = Number(text.replace(/%|cgpa/gi, ''));
 
             return marks >= 1 && marks <= 100 ? '' : 'Enter your percentage or CGPA, for example 72 or 7.8.';
         },
         pin: (text) => (/^[1-9]\d{5}$/.test(text) ? '' : 'The PIN code has 6 digits.'),
+        aadhaar: (text) => (/^[2-9]\d{11}$/.test(text.replace(/\s/g, '')) ? '' : 'Enter the 12 digits of your Aadhaar card.'),
+        postal: (text) => (/^[A-Za-z0-9 -]{2,16}$/.test(text) ? '' : 'Please check the postal code.'),
+        any: () => '',
         address: (text) => (text.length >= 5 ? '' : 'Please write the full address.'),
         date: () => {
             const [day, month, year] = ['d', 'm', 'y'].map((part) => Number(value(`dob[${part}]`)));
@@ -127,12 +147,122 @@ function start() {
             return end > currentIndex ? 'This month has not come yet.' : begin !== null && end < begin ? 'The end cannot be before the start.' : '';
         },
     };
+    /* The code texted to the mobile number (MobileVerification). What it proves is kept with the draft, for that number only. */
+
+    const mobileCode = (() => {
+        const box = $('[data-mobile-code]');
+        if (!box) return { isDone: () => true, follow: () => {}, forget: () => {} };
+        const [proof, sendButton, codeBox, code, checkButton, status] = ['[name="mobile_proof"]', '[data-send-code]', '[data-code-box]', '[data-code]', '[data-check-code]', '[data-code-status]'].map((selector) => $(selector, box));
+        const number = () => bareMobile(value('mobile'));
+        const field = () => $('[data-field="mobile"]');
+        let provenNumber = null;
+        let sentTo = null;
+        let waiting = null;
+
+        const isDone = () => (proof.value !== '' && provenNumber === number()) || (box.dataset.verified !== '' && bareMobile(box.dataset.verified) === number());
+        const tell = (text, state = null) => {
+            status.textContent = text;
+            status.toggleAttribute('data-done', state === 'done');
+            status.toggleAttribute('data-wrong', state === 'wrong');
+        };
+        const prove = (note, text, state) => {
+            proof.value = note;
+            provenNumber = number();
+            sentTo = null;
+            draw();
+            tell(text, state);
+            say(field(), '');
+            saveDraft();
+        };
+        // What belongs to the number as it is now: nothing to do, a code to type, or a code to ask for.
+        const draw = () => {
+            codeBox.hidden = isDone() || sentTo !== number();
+            sendButton.hidden = isDone() || !isMobile(value('mobile'));
+            if (waiting === null) sendButton.textContent = codeBox.hidden ? 'Send code' : 'Send a new code';
+        };
+        const follow = () => {
+            if (proof.value !== '' && provenNumber === null) provenNumber = number();
+            if (provenNumber !== null && provenNumber !== number()) {
+                proof.value = '';
+                provenNumber = null;
+            }
+            draw();
+            tell(isDone() ? 'This number is verified.' : codeBox.hidden ? '' : status.textContent, isDone() ? 'done' : null);
+        };
+        // A new code can be asked for after half a minute; most messages are there by then.
+        const pause = (seconds) => {
+            clearTimeout(waiting);
+            waiting = seconds > 0 ? setTimeout(() => pause(seconds - 1), 1000) : null;
+            sendButton.disabled = seconds > 0;
+            if (seconds > 0) sendButton.textContent = `Send a new code (${seconds})`; else draw();
+        };
+        const ask = async (url, answers) => {
+            const data = new FormData();
+            data.set('mobile', value('mobile'));
+            Object.entries(answers).forEach(([name, answer]) => data.set(name, answer));
+            const response = await post(url, data);
+
+            return { ok: response.ok, status: response.status, ...(await response.json().catch(() => ({}))) };
+        };
+        const failed = (answer) => tell(answer.errors ? Object.values(answer.errors)[0][0] : (answer.status === 429 && !/code/i.test(answer.message ?? '') ? 'Please wait a minute and try again.' : answer.message) || 'This did not work. Please try again.', 'wrong');
+
+        sendButton.addEventListener('click', async () => {
+            const to = number();
+            sendButton.disabled = true;
+            tell('Sending the code…');
+            try {
+                const answer = await ask(box.dataset.send, {});
+                if (to !== number()) { sendButton.disabled = false; follow(); return; }
+                if (!answer.ok) { sendButton.disabled = false; failed(answer); return; }
+                if (!answer.sent) {
+                    sendButton.disabled = false;
+                    prove(answer.proof, 'We cannot text this number just now. If it is right, carry on: your recruiter will check it with you.', null);
+
+                    return;
+                }
+                sentTo = to;
+                code.value = '';
+                draw();
+                pause(30);
+                tell('We sent a code by text message. It works for 10 minutes.');
+                say(field(), '');
+                code.focus();
+            } catch {
+                sendButton.disabled = false;
+                tell('No connection. Please try again.', 'wrong');
+            }
+        });
+        const check = async () => {
+            if (checkButton.disabled) return;
+            if (!/^\d{6}$/.test(code.value)) { tell('Enter the 6 digits from the text message.', 'wrong'); return; }
+            checkButton.disabled = true;
+            try {
+                const answer = await ask(box.dataset.check, { code: code.value });
+                if (answer.ok) { clearTimeout(waiting); waiting = null; sendButton.disabled = false; prove(answer.proof, 'This number is verified.', 'done'); } else failed(answer);
+            } catch {
+                tell('No connection. Please try again.', 'wrong');
+            } finally {
+                checkButton.disabled = false;
+            }
+        };
+        checkButton.addEventListener('click', check);
+        code.addEventListener('input', () => {
+            code.value = code.value.replace(/\D/g, '').slice(0, 6);
+            if (code.value.length === 6) check();
+        });
+        code.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); check(); }
+        });
+
+        return { isDone, follow, message: box.dataset.message, forget: () => { proof.value = ''; box.dataset.verified = ''; follow(); } };
+    })();
+
     const nameOf = (field) => $('[name]', field).name.replace(/\[[my]\]$/, '');
 
     function whatIsWrong(field) {
         if (field.dataset.field === 'photo') return photo ? '' : 'Please take your photo.';
         if (field.dataset.field === 'signature') return signature.signed() ? '' : 'Please sign in the box.';
-        if (field.dataset.field === 'resume') return resume && resume.size > 5 * 1024 * 1024 ? 'This file is larger than 5 MB. Choose a smaller one.' : '';
+        if (field.dataset.field === 'resume') return whatIsWrongWithResume(resume());
 
         const controls = $$('[name]', field);
         if (controls[0].type === 'radio') return controls.some((control) => control.checked) ? '' : 'Please choose one.';
@@ -145,6 +275,14 @@ function start() {
         if (controls[0].type === 'text' && controls[0].value.trim().length < 2 && !field.dataset.check) return 'This looks too short.';
 
         return checks[field.dataset.check]?.(controls[0].value.trim(), field) ?? '';
+    }
+
+    function whatIsWrongWithResume(file) {
+        if (!file) return 'Please add your resume.';
+        // Some phones leave the ending off the name, but say what kind of file it is.
+        if (!/\.(pdf|docx?)$/i.test(file.name) && !/^application\/(pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/.test(file.type)) return 'Choose a PDF or Word file of up to 5 MB.';
+
+        return file.size > 5 * 1024 * 1024 ? 'This file is larger than 5 MB. Choose a smaller one.' : '';
     }
 
     function say(field, message) {
@@ -245,6 +383,7 @@ function start() {
 
     const camera = (() => {
         const box = $('[data-photo]');
+        if (!box) return { stop: () => {} };
         const [frame, video, image, open, shoot, pick] = ['[data-frame]', 'video', 'img', '[data-camera]', '[data-shoot]', '[data-pick]'].map((selector) => $(selector, box));
         const field = box.closest('[data-field]');
         let stream = null;
@@ -325,12 +464,8 @@ function start() {
         return new Promise((resolve, reject) => { canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture'))), 'image/jpeg', 0.85); });
     }
 
-    $('[data-resume]').addEventListener('change', async (event) => {
+    $('[data-resume]')?.addEventListener('change', (event) => {
         const field = event.target.closest('[data-field]');
-        resume = event.target.files[0] ?? null;
-        if (resume?.type.startsWith('image/') && resume.size > 1024 * 1024) {
-            try { resume = new File([await shrink(resume, { longest: 2200 })], 'resume.jpg', { type: 'image/jpeg' }); } catch { /* sent as it is */ }
-        }
         say(field, whatIsWrong(field));
     });
 
@@ -388,7 +523,7 @@ function start() {
         return { fit, signed, blob: () => new Promise((resolve) => { canvas.toBlob(resolve, 'image/png'); }) };
     })();
 
-    /* What is written stays on this phone for three days, or until it is sent. Never the photo or the signature. */
+    /* What is written stays on this phone for three days, or until it is sent. Never the photo, the signature or the Aadhaar number. */
 
     const draftKey = `information-form:${form.dataset.draft}`;
     const draftAge = 3 * 24 * 60 * 60 * 1000;
@@ -403,7 +538,7 @@ function start() {
     function keepDraft() {
         clearTimeout(saving);
         if (finished) return;
-        const answers = [...new FormData(form)].filter(([name, answer]) => typeof answer === 'string' && !['_token', 'website', 'privacy_consent'].includes(name));
+        const answers = [...new FormData(form)].filter(([name, answer]) => typeof answer === 'string' && !['_token', 'website', 'privacy_consent', 'aadhaar'].includes(name));
         store.write({ at: Date.now(), step: steps.indexOf(current), answers });
     }
 
@@ -422,21 +557,29 @@ function start() {
     document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); });
     window.addEventListener('pagehide', keepDraft);
 
-    function restoreDraft() {
+    function usableDraft() {
         const draft = store.read();
-        if (!draft || Date.now() - draft.at > draftAge || !draft.answers.some(([name, answer]) => answer && name !== 'submission_key')) return 0;
 
-        draft.answers.forEach(([name, answer]) => {
+        return draft && Date.now() - draft.at <= draftAge && draft.answers.some(([name, answer]) => answer && name !== 'submission_key') ? draft : null;
+    }
+
+    function restoreDraft(draft) {
+
+        fill(draft.answers);
+        $('[data-kept]').hidden = false;
+
+        return draft.step;
+    }
+
+    function fill(answers) {
+        answers.forEach(([name, answer]) => {
             const [, rows, index] = name.match(/^(\w+)\[(\d+)\]/) ?? [];
             const repeat = rows && $(`[data-repeat="${rows}"]`);
             if (repeat && !$(`[data-row="${index}"]`, repeat)) addRow(repeat, Number(index));
             const controls = $$(`[name="${CSS.escape(name)}"]`);
             if (['radio', 'checkbox'].includes(controls[0]?.type)) controls.forEach((control) => { control.checked = control.value === answer; });
-            else if (controls[0]) controls[0].value = answer;
+            else if (controls[0]) controls[0].value = controls[0].matches('[data-amount]') ? withCommas(answer) : answer;
         });
-        $('[data-kept]').hidden = false;
-
-        return draft.step;
     }
 
     $('[data-restart]').addEventListener('click', () => {
@@ -447,17 +590,28 @@ function start() {
 
     /* While typing */
 
-    const indianCommas = (digits) => digits.replace(/\B(?=(\d{2})*\d{3}$)/g, ',');
+    // Commas where the client's currency has them (ClientCurrency::commaPlaces)
+    const commaPlaces = new RegExp(`\\B${form.dataset.commaPlaces}`, 'g');
+    const withCommas = (text) => text.replace(/\D/g, '').replace(/^0+/, '').replace(commaPlaces, ',');
 
     form.addEventListener('input', (event) => {
-        if (event.target.matches('[data-rupees]')) event.target.value = indianCommas(event.target.value.replace(/\D/g, '').replace(/^0+/, ''));
+        if (event.target.matches('[data-amount]')) event.target.value = withCommas(event.target.value);
+        if (event.target.matches('[data-aadhaar]')) event.target.value = event.target.value.replace(/\D/g, '').slice(0, 12).replace(/(\d{4})(?=\d)/g, '$1 ');
         const field = event.target.closest('[data-field]');
         if (field && $('[data-error]', field).textContent) say(field, whatIsWrong(field));
         if (event.target.matches('[name$="[city]"]') && states[event.target.value.trim()]) {
-            $('select', event.target.closest('[data-address]')).value = states[event.target.value.trim()];
+            $('[name$="[state]"]', event.target.closest('[data-address]')).value = states[event.target.value.trim()];
         }
+        if (event.target.name === 'mobile') mobileCode.follow();
         applyConditions();
         countMonths();
+        saveDraft();
+    });
+
+    // A name puts itself right when its field is left, not while a phone's keyboard is still composing the word.
+    form.addEventListener('change', (event) => {
+        if (!event.target.matches('[data-case]')) return;
+        event.target.value = nameCase[event.target.dataset.case](event.target.value);
         saveDraft();
     });
 
@@ -513,13 +667,25 @@ function start() {
         }
     });
 
-    async function send(again = false) {
-        const data = new FormData(form);
-        data.set('photo', photo, 'photo.jpg');
-        data.set('signature', await signature.blob(), 'signature.png');
-        if (resume) data.set('resume', resume, resume.name);
+    // The page was open longer than the session: take its new token and send once more.
+    async function post(url, data, again = false) {
+        data.set('_token', $('[name="_token"]').value);
+        const response = await fetch(url, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+        if (response.status !== 419 || again) return response;
 
-        const response = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+        const page = new DOMParser().parseFromString(await (await fetch(window.location.href)).text(), 'text/html');
+        $('[name="_token"]').value = page.querySelector('#information-form [name="_token"]')?.value ?? '';
+
+        return post(url, data, true);
+    }
+
+    async function send() {
+        const data = new FormData(form);
+        if (photo) data.set('photo', photo, 'photo.jpg');
+        data.set('signature', await signature.blob(), 'signature.png');
+        if (resume()) data.set('resume', resume(), resume().name);
+
+        const response = await post(form.action, data);
         const answer = await response.json().catch(() => ({}));
 
         if (response.status === 201) {
@@ -529,26 +695,18 @@ function start() {
             return;
         }
 
-        // The page was open longer than the session: take its new token and send once more.
-        if (response.status === 419 && !again) {
-            const page = new DOMParser().parseFromString(await (await fetch(window.location.href)).text(), 'text/html');
-            $('[name="_token"]').value = page.querySelector('#information-form [name="_token"]')?.value ?? '';
-            await send(true);
-
-            return;
-        }
-
         if (response.status === 422 && answer.errors) {
+            if (answer.errors.mobile) mobileCode.forget();
             const fields = Object.entries(answer.errors).map(([name, messages]) => [$(`[data-field="${CSS.escape(name)}"]`), messages[0]]).filter(([field]) => field);
             if (fields.length > 0) show(fields[0][0].closest('[data-step]'));
             fields.forEach(([field, message]) => say(field, message));
             fields[0]?.[0].scrollIntoView({ block: 'center' });
-            problem.textContent = fields.length > 0 ? 'Please correct what is marked, then send the form again.' : 'Something in the form is not right. Please check your answers.';
+            problem.textContent = fields.length > 0 ? 'Please correct what is marked, then send the form again.' : 'Something in the form is not right. Please open the link again and check your answers.';
 
             return;
         }
 
-        problem.textContent = response.status === 409 ? answer.message
+        problem.textContent = [409, 410].includes(response.status) ? answer.message
             : response.status === 429 ? 'Many people are sending forms right now. Please wait a minute and try again.'
                 : response.status === 413 ? 'Your resume is too large. Please choose a smaller file.'
                     : 'The form could not be sent. Your answers are safe on this phone. Please try again in a minute.';
@@ -560,7 +718,11 @@ function start() {
         for (let row = 0; row < Number(repeat.dataset.min); row++) addRow(repeat);
         numberRows(repeat);
     });
-    const resumeAt = restoreDraft();
+    // Filled in first from what was sent before; a draft holds all of it, as the candidate left it.
+    const draft = usableDraft();
+    if (!draft) fill(JSON.parse($('[data-earlier]').textContent));
+    const resumeAt = draft ? restoreDraft(draft) : 0;
+    mobileCode.follow();
     applyConditions();
     countMonths();
     show(steps[resumeAt], { remember: false, focus: false });

@@ -21,6 +21,7 @@ use App\Services\Integrations\Contracts\InboundWebhookHandler;
 use App\Services\Integrations\Handlers\InvalidPayload;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Notices\HandoverNotices;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
@@ -65,6 +66,7 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
     public function __construct(
         private readonly CandidateJoiningService $joinings,
         private readonly HumiqAcknowledgements $acknowledgements,
+        private readonly HandoverNotices $notices,
     ) {}
 
     public function key(): string
@@ -327,8 +329,11 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
             RowLock::key(CandidateApplication::class, (int) $joining->candidate_application_id);
             RowLock::fresh($joining);
 
-            if ($joining->expected_doj?->toDateString() !== $date->toDateString()) {
+            $previous = $joining->expected_doj;
+
+            if ($previous?->toDateString() !== $date->toDateString()) {
                 AuditLog::withReason('Joining date changed in HumIQ', fn () => $joining->update(['expected_doj' => $date->toDateString()]));
+                $this->notices->dateChanged($joining, $previous, $date);
             }
         });
 

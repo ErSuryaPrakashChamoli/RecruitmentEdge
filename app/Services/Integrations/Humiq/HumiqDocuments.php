@@ -55,6 +55,36 @@ class HumiqDocuments
     public function attach(IntegrationOutboxEvent $event, Offer $offer, Candidate $candidate): void
     {
         $expiresAt = $event->documents_expire_at ?? self::linkExpiry();
+        $disk = Storage::disk('local');
+        $counts = [];
+
+        foreach ($this->files($offer, $candidate) as ['type' => $type, 'source' => $source, 'source_id' => $sourceId, 'path' => $path, 'sha256' => $sha256, 'verified' => $verified]) {
+            $counts[$type] = ($counts[$type] ?? 0) + 1;
+            $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+            $event->documentTransfers()->create([
+                'reference' => 'doc_'.Str::lower(Str::random(40)),
+                'document_id' => self::documentId((int) $event->tenant_id, $source, $sourceId, $sha256),
+                'document_type' => $type,
+                'source_type' => $source,
+                'source_id' => $sourceId,
+                'file_name' => str_replace('_', '-', $type).($counts[$type] > 1 ? '-'.$counts[$type] : '').($extension !== '' ? '.'.$extension : ''),
+                'mime_type' => $disk->mimeType($path) ?: null,
+                'size' => $disk->size($path),
+                'sha256' => $sha256,
+                'verified' => $verified,
+                'expires_at' => $expiresAt,
+            ]);
+        }
+    }
+
+    /**
+     * The files an event that carries documents hands over when it is recorded now.
+     *
+     * @return list<array{type: string, source: string, source_id: int, path: string, sha256: string, verified: bool|null}>
+     */
+    public function files(Offer $offer, Candidate $candidate): array
+    {
         $documents = [];
         $conversion = $this->letters->pendingConversionFor($offer);
 
@@ -77,32 +107,17 @@ class HumiqDocuments
                 $documents[] = [$document->document_type->value, IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT, $document->id, $document->file_path, null, $document->status === DocumentStatus::Verified];
             });
 
-        $disk = Storage::disk('local');
-        $counts = [];
+        $files = [];
 
         foreach ($documents as [$type, $source, $sourceId, $path, $sha256, $verified]) {
-            if (blank($path) || ! $disk->exists($path)) {
+            if (blank($path) || ! Storage::disk('local')->exists($path)) {
                 continue;
             }
 
-            $counts[$type] = ($counts[$type] ?? 0) + 1;
-            $extension = strtolower(pathinfo((string) $path, PATHINFO_EXTENSION));
-            $sha256 ??= self::hash($path);
-
-            $event->documentTransfers()->create([
-                'reference' => 'doc_'.Str::lower(Str::random(40)),
-                'document_id' => self::documentId((int) $event->tenant_id, $source, (int) $sourceId, $sha256),
-                'document_type' => $type,
-                'source_type' => $source,
-                'source_id' => $sourceId,
-                'file_name' => str_replace('_', '-', $type).($counts[$type] > 1 ? '-'.$counts[$type] : '').($extension !== '' ? '.'.$extension : ''),
-                'mime_type' => $disk->mimeType($path) ?: null,
-                'size' => $disk->size($path),
-                'sha256' => $sha256,
-                'verified' => $verified,
-                'expires_at' => $expiresAt,
-            ]);
+            $files[] = ['type' => $type, 'source' => $source, 'source_id' => (int) $sourceId, 'path' => (string) $path, 'sha256' => $sha256 ?? self::hash($path), 'verified' => $verified];
         }
+
+        return $files;
     }
 
     /**

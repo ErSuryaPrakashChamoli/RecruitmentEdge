@@ -94,7 +94,7 @@ test('erasing an enquiry leaves no personal details behind in the audit trail', 
     app(WebsiteEnquiryService::class)->setStatus($enquiry, WebsiteEnquiryStatus::Contacted, $sales, 'Called back');
     app(WebsiteEnquiryService::class)->erase($enquiry, 'Asked for deletion', $sales);
 
-    $rows = AuditLog::query()->withoutTenancy()->where('action', 'like', 'website_enquiry%')->get();
+    $rows = AuditLog::query()->withoutTenancy()->where('action', 'like', 'website_enquiry%')->orderBy('id')->get();
 
     expect(WebsiteEnquiry::query()->count())->toBe(0)
         ->and($rows->pluck('action')->all())->toBe(['website_enquiry_status_changed', 'website_enquiry_erased'])

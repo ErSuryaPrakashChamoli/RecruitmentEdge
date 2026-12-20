@@ -17,6 +17,7 @@ use App\Services\CandidateTimelineService;
 use App\Services\Communication\CommunicationPreferenceService;
 use App\Services\Communication\CommunicationProviderManager;
 use App\Services\Communication\OutboundGuard;
+use App\Services\PhoneNumber;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -24,12 +25,13 @@ use Illuminate\Support\Facades\Mail;
 /**
  * The links to the information sheet. Every recruiter has one of their own, to share with anyone: what is filled in
  * through it reaches that recruiter. Sent to one person, the same link also carries that sheet's key (?k=), which fills
- * in what the recruiter already knows and ties the answer to the request; once it expires or is used, the recruiter's
- * own link remains. The key is derived from the sheet, so sending again sends the same link.
+ * in what the recruiter already knows and ties the answer to the request. It works for 24 hours (owner, 2026-12-20) and
+ * until the form is in; after that only the recruiter opens it again, by sending it once more or asking for changes. The
+ * key is derived from the sheet, so that is the same link, and what the candidate had begun on their phone is still there.
  */
 class InformationSheetLinks
 {
-    public const int VALID_DAYS = 14;
+    public const int VALID_HOURS = 24;
 
     private const int CODE_LENGTH = 8;
 
@@ -113,11 +115,48 @@ class InformationSheetLinks
      */
     public function sendAgain(CandidateInformationSheet $sheet, array $channels): CandidateInformationSheet
     {
-        if ($sheet->submitted_at !== null) {
+        if (! $sheet->isOpen()) {
             throw new DomainException('The candidate has already filled in this form.');
         }
 
         return $this->deliver($sheet, $channels);
+    }
+
+    /**
+     * Sends a filled-in form back: the link opens once more, for the parts that have to change only. What the candidate
+     * sent stays readable until the changes are in. Asked again, the new list and note replace the earlier ones.
+     *
+     * @param  list<string>  $parts  InformationSheetFields::parts()
+     * @param  list<CommunicationChannel>  $channels
+     *
+     * @throws DomainException when there is nothing to change, or a channel cannot reach them
+     */
+    public function askForChanges(CandidateInformationSheet $sheet, array $parts, ?string $note, array $channels): CandidateInformationSheet
+    {
+        if ($sheet->submitted_at === null) {
+            throw new DomainException('The candidate has not filled in this form yet. Send it again instead.');
+        }
+
+        $parts = array_values(array_intersect(array_keys(InformationSheetFields::parts()), $parts));
+
+        if ($parts === []) {
+            throw new DomainException('Choose what the candidate has to change.');
+        }
+
+        return $this->deliver($sheet->fill(['changes_requested' => $parts, 'changes_note' => filled($note) ? trim($note) : null, 'changes_requested_at' => now()]), $channels);
+    }
+
+    /**
+     * The form is good as it is after all: the link closes again.
+     */
+    public function withdrawChanges(CandidateInformationSheet $sheet): void
+    {
+        if ($sheet->submitted_at === null || $sheet->changes_requested_at === null) {
+            throw new DomainException('No changes are being waited for.');
+        }
+
+        $sheet->update(['changes_requested' => null, 'changes_note' => null, 'changes_requested_at' => null]);
+        AuditLog::record($sheet, 'information_sheet_changes_withdrawn', null, null);
     }
 
     /**
@@ -129,11 +168,23 @@ class InformationSheetLinks
     }
 
     /**
-     * The words that go with the link, the same by text message and WhatsApp.
+     * The words that go with the recruiter's own link.
      */
-    public function message(string $link, ?string $name = null): string
+    public function message(Employee $recruiter): string
     {
-        return ($name === null ? 'Hello' : "Hello {$name}").', please fill in your information form for '.Branding::tenantName().": {$link}";
+        return 'Hello, please fill in your information form for '.Branding::tenantName().': '.$this->forRecruiter($recruiter);
+    }
+
+    /**
+     * The words that go with the link sent to one person, the same by text message and WhatsApp.
+     */
+    public function messageFor(CandidateInformationSheet $sheet): string
+    {
+        $ask = $sheet->changes_requested_at === null
+            ? 'please fill in your information form for '.Branding::tenantName().'.'
+            : 'please change this in your information form for '.Branding::tenantName().': '.InformationSheetFields::partNames($sheet->changes_requested).'.';
+
+        return "Hello {$sheet->full_name}, {$ask} The link works for ".self::VALID_HOURS." hours: {$this->forSheet($sheet)}";
     }
 
     /**
@@ -141,21 +192,7 @@ class InformationSheetLinks
      */
     public function whatsAppUrl(string $message, ?string $mobile = null): string
     {
-        return 'https://wa.me/'.ltrim((string) self::internationalNumber($mobile), '+').'?text='.rawurlencode($message);
-    }
-
-    /**
-     * The number with its country code, as text message providers need it; null when there is none.
-     */
-    public static function internationalNumber(?string $mobile): ?string
-    {
-        $digits = preg_replace('/\D+/', '', (string) $mobile) ?? '';
-
-        return match (true) {
-            $digits === '' => null,
-            strlen($digits) === 10 => '+'.config('communications.default_country_code').$digits,
-            default => "+{$digits}",
-        };
+        return 'https://wa.me/'.ltrim((string) PhoneNumber::international($mobile), '+').'?text='.rawurlencode($message);
     }
 
     /**
@@ -163,6 +200,10 @@ class InformationSheetLinks
      */
     private function deliver(CandidateInformationSheet $sheet, array $channels): CandidateInformationSheet
     {
+        if ($sheet->recruiter?->status !== EmployeeStatus::Active) {
+            throw new DomainException('The recruiter of this form has left, so its link no longer works. Send the candidate a new form instead.');
+        }
+
         foreach ($channels as $channel) {
             if (($problem = $this->cannotReach($sheet, $channel)) !== null) {
                 throw new DomainException($problem);
@@ -170,24 +211,29 @@ class InformationSheetLinks
         }
 
         $again = $sheet->exists;
+        $changes = $sheet->changes_requested_at === null ? null : InformationSheetFields::partNames($sheet->changes_requested);
+        [$event, $title] = match (true) {
+            $changes !== null => ['information_sheet_changes_asked', "Asked to change the information form: {$changes}"],
+            $again => ['information_sheet_sent_again', 'Asked again to fill in the information form'],
+            default => ['information_sheet_sent', 'Asked to fill in the information form'],
+        };
 
-        DB::transaction(function () use ($sheet, $channels, $again): void {
-            $sheet->fill(['sent_at' => now(), 'expires_at' => now()->addDays(self::VALID_DAYS)])->save();
-            AuditLog::record($sheet, $again ? 'information_sheet_sent_again' : 'information_sheet_sent', null, [
+        DB::transaction(function () use ($sheet, $channels, $changes, $event, $title): void {
+            $sheet->fill(['sent_at' => now(), 'expires_at' => now()->addHours(self::VALID_HOURS)])->save();
+            AuditLog::record($sheet, $event, null, [
                 'recruiter_id' => $sheet->recruiter_id,
                 'channels' => array_map(fn (CommunicationChannel $channel): string => $channel->value, $channels),
+                ...($changes === null ? [] : ['changes' => $sheet->changes_requested]),
             ]);
 
             if ($sheet->candidate_id !== null) {
-                $this->timeline->record($sheet->candidate_id, TimelineEventType::RecruiterAction, $again ? 'Asked again to fill in the information form' : 'Asked to fill in the information form',
+                $this->timeline->record($sheet->candidate_id, TimelineEventType::RecruiterAction, $title,
                     source: TimelineSource::Recruiter, actor: $sheet->recruiter, related: ['subject' => $sheet]);
             }
         });
 
-        $link = $this->forSheet($sheet);
-
         if (in_array(CommunicationChannel::Email, $channels, true)) {
-            Mail::to($sheet->email)->send(new CandidateInformationSheetLink((string) $sheet->full_name, $link, $sheet->recruiter->fullName()));
+            Mail::to($sheet->email)->send(new CandidateInformationSheetLink((string) $sheet->full_name, $this->forSheet($sheet), $sheet->recruiter->fullName(), $changes, $sheet->changes_note));
         }
 
         if (in_array(CommunicationChannel::Sms, $channels, true)) {
@@ -199,7 +245,7 @@ class InformationSheetLinks
 
     private function cannotReach(CandidateInformationSheet $sheet, CommunicationChannel $channel): ?string
     {
-        $address = $channel === CommunicationChannel::Email ? $sheet->email : self::internationalNumber($sheet->mobile);
+        $address = $channel === CommunicationChannel::Email ? $sheet->email : PhoneNumber::international($sheet->mobile);
 
         return match (true) {
             blank($address) => "Enter the candidate's ".($channel === CommunicationChannel::Email ? 'email address' : 'mobile number').' first.',

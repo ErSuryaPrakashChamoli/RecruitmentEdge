@@ -4,17 +4,20 @@ namespace App\Filament\Resources\CandidateApplications\Actions;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\FollowupType;
+use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
+use App\Models\InterviewScorecard;
 use App\Models\RecruitmentFollowup;
 use App\Services\Intelligence\EvidenceLookup;
 use App\Services\Intelligence\TalentSignalService;
 use App\Services\InterviewSchedulingService;
 use App\Services\InterviewService;
+use App\Services\StageTransitionService;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
@@ -64,24 +67,25 @@ class ApplicationActions
      */
     public static function inviteToSelfSchedule(): Action
     {
-        return Action::make('inviteToSelfSchedule')
-            ->label('Invite to self-schedule')
-            ->icon('heroicon-o-calendar')
-            ->color('gray')
-            ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
-                && (bool) auth()->user()?->can('interview-slots.manage')
-                && (bool) auth()->user()?->can('update', $record))
-            ->modalHeading(fn (CandidateApplication $record): string => 'Invite '.self::candidateName($record).' to choose an interview time')
-            ->modalSubmitActionLabel('Create invitation link')
-            ->schema([
+        return FormBeforeInterview::then(
+            Action::make('inviteToSelfSchedule')
+                ->label('Invite to self-schedule')
+                ->icon('heroicon-o-calendar')
+                ->color('gray')
+                ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
+                    && (bool) auth()->user()?->can('interview-slots.manage')
+                    && (bool) auth()->user()?->can('update', $record)),
+            heading: fn (CandidateApplication $record): string => 'Invite '.self::candidateName($record).' to choose an interview time',
+            submitLabel: 'Create invitation link',
+            fields: fn (): array => [
                 Select::make('interviewer_id')
                     ->label('Only this interviewer\'s slots')
                     ->options(fn (): array => Interviewer::selectOptions())
                     ->placeholder('Any interviewer')
                     ->searchable(),
-                TextInput::make('round_name')->maxLength(255),
-            ])
-            ->action(function (CandidateApplication $record, array $data): void {
+                TextInput::make('round_name')->label('Round type')->datalist(fn (): array => array_values(InterviewScorecard::options()))->maxLength(255),
+            ],
+            run: function (CandidateApplication $record, array $data): void {
                 $scheduling = app(InterviewSchedulingService::class);
                 $interviewer = filled($data['interviewer_id'] ?? null) ? Employee::query()->whereKey(array_keys(Interviewer::selectOptions()))->find($data['interviewer_id']) : null;
 
@@ -93,29 +97,33 @@ class ApplicationActions
                     ->success()
                     ->persistent()
                     ->send();
-            });
+            },
+        );
     }
 
     public static function scheduleInterview(): Action
     {
-        return Action::make('scheduleInterview')
-            ->label('Schedule Interview')
-            ->icon('heroicon-o-calendar-days')
-            ->color('gray')
-            ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage'))
-            ->modalHeading(fn (CandidateApplication $record): string => 'Schedule an interview for '.self::candidateName($record))
-            ->modalSubmitActionLabel('Schedule interview')
-            ->schema(fn (CandidateApplication $record): array => [Grid::make(2)->schema(InterviewForm::schedulingFields($record))])
-            ->action(function (CandidateApplication $record, array $data): void {
+        return FormBeforeInterview::then(
+            Action::make('scheduleInterview')
+                ->label('Schedule Interview')
+                ->icon('heroicon-o-calendar-days')
+                ->color('gray')
+                ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage')),
+            heading: fn (CandidateApplication $record): string => 'Schedule an interview for '.self::candidateName($record),
+            submitLabel: 'Schedule interview',
+            fields: fn (CandidateApplication $record): array => [Grid::make(2)->schema(InterviewForm::schedulingFields($record))],
+            run: function (CandidateApplication $record, array $data): void {
                 InterviewsTable::guarded('Interview could not be scheduled', fn () => app(InterviewService::class)->schedule($record, $data, auth()->user()?->employee));
 
                 Notification::make()->title('Interview scheduled')->success()->send();
-            });
+            },
+        );
     }
 
     /**
      * Selects the candidate from their latest completed, non-rejected interview round — the same
-     * InterviewService::selectCandidate() decision as the Interviews table's action.
+     * InterviewService::selectCandidate() decision as the Interviews table's action. Not offered while
+     * another round is still to be held or waits for its feedback.
      */
     public static function selectCandidate(): Action
     {
@@ -125,11 +133,14 @@ class ApplicationActions
             ->icon('heroicon-o-trophy')
             ->requiresConfirmation()
             ->modalHeading(fn (CandidateApplication $record): string => 'Select '.self::candidateName($record))
-            ->modalDescription('Moves the application to the Selected stage based on its latest completed interview.')
+            ->modalDescription(fn (CandidateApplication $record): string => InterviewsTable::maySelect($record) ? 'Moves the application to the Selected stage based on its latest completed interview.' : 'This candidate cannot be selected right now.')
+            ->schema(fn (CandidateApplication $record): array => InterviewsTable::selectionNotices($record))
+            ->modalSubmitAction(fn (CandidateApplication $record): ?bool => InterviewsTable::maySelect($record) ? null : false)
             ->visible(function (CandidateApplication $record): bool {
                 $interview = self::latestSelectableInterview($record);
 
-                return $interview !== null && InterviewsTable::canSelectCandidate($interview);
+                return $interview !== null && InterviewsTable::canSelectCandidate($interview)
+                    && app(StageTransitionService::class)->interviewFeedbackBlocker($record) === null;
             })
             ->action(function (CandidateApplication $record): void {
                 $interview = self::latestSelectableInterview($record);

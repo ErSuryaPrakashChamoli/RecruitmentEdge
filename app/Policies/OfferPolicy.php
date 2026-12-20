@@ -38,6 +38,15 @@ class OfferPolicy
         return $user->can('offers.release') && $this->isInScope($user, $offer);
     }
 
+    /**
+     * Writing own wording for one offer's letter (2026-12-20, owner's decision): only for who manages the offer letter
+     * templates too. Everyone else who manages offers chooses one of those letters.
+     */
+    public function customizeLetter(User $user, Offer $offer): bool
+    {
+        return $user->can('offer-letters.manage') && $this->update($user, $offer);
+    }
+
     private function isInScope(User $user, Offer $offer): bool
     {
         return $this->hierarchy->canView($user, $offer->candidateApplication->recruiter);

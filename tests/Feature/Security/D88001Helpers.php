@@ -25,6 +25,7 @@ function d88Staff(string $role = 'chro'): User
 
 function d88Invitation(CandidatePortalAccount $account): InterviewSchedulingInvitation
 {
+    informationFormsReceived();
     $application = CandidateApplication::factory()->create(['candidate_id' => $account->candidate_id, 'current_stage' => CandidateStage::Shortlisted]);
 
     return app(InterviewSchedulingService::class)->invite($application);

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\FeedbackRecommendation;
+use App\Events\InterviewFeedbackSubmitted;
 use App\Models\AuditLog;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
@@ -22,12 +23,15 @@ use Illuminate\Support\Facades\DB;
  * - A correction never edits the original: it adds a new version with a reason, the original stays
  *   as history, and the correction inherits the lock.
  *
- * Audit rows carry ids, the recommendation and the score — never the feedback text.
+ * - Every factor of the interview's round type must be rated; the round's rating is worked out from them and their
+ *   weightage, never typed. The factors are copied onto the feedback, and a correction is rated on the same ones.
+ *
+ * Audit rows carry ids, the recommendation and the rating — never the feedback text.
  */
 class InterviewFeedbackService
 {
     /**
-     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, score?: float|int|string|null, ratings?: array<string, mixed>|null}  $data
+     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, ratings: array<string, mixed>}  $data
      */
     public function submit(Interview $interview, array $data, User $actor): InterviewFeedback
     {
@@ -44,8 +48,11 @@ class InterviewFeedbackService
         }
 
         return DB::transaction(fn (): InterviewFeedback => LifecycleGuard::allow(function () use ($interview, $data, $actor): InterviewFeedback {
+            $scorecard = $interview->ratingScorecard();
+
             $feedback = InterviewFeedback::query()->create([
-                ...$this->content($data),
+                ...$this->content($data, $scorecard->snapshot()),
+                'scorecard_id' => $scorecard->id,
                 'interview_id' => $interview->id,
                 'interviewer_id' => $interview->interviewer_id,
                 'submitted_by' => $actor->id,
@@ -55,12 +62,14 @@ class InterviewFeedbackService
 
             AuditLog::record($feedback, 'interview_feedback_submitted', null, $this->auditFacts($feedback, $actor));
 
+            InterviewFeedbackSubmitted::dispatch($interview->id, $feedback->id, $actor->id);
+
             return $feedback;
         }));
     }
 
     /**
-     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, score?: float|int|string|null, ratings?: array<string, mixed>|null}  $data
+     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, ratings: array<string, mixed>}  $data
      */
     public function correct(InterviewFeedback $feedback, array $data, string $reason, User $actor): InterviewFeedback
     {
@@ -84,7 +93,8 @@ class InterviewFeedbackService
             $current->update(['is_current' => false]);
 
             $correction = InterviewFeedback::query()->create([
-                ...$this->content($data),
+                ...$this->content($data, $current->scorecardSnapshot()),
+                'scorecard_id' => $current->scorecard_id,
                 'interview_id' => $current->interview_id,
                 'interviewer_id' => $current->interviewer_id,
                 'submitted_by' => $actor->id,
@@ -128,9 +138,10 @@ class InterviewFeedbackService
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  array{factors: list<array{key: string, name: string, weight: int}>}  $snapshot
      * @return array<string, mixed>
      */
-    private function content(array $data): array
+    private function content(array $data, array $snapshot): array
     {
         $recommendation = $data['recommendation'] instanceof FeedbackRecommendation ? $data['recommendation'] : FeedbackRecommendation::tryFrom((string) ($data['recommendation'] ?? ''));
 
@@ -138,11 +149,18 @@ class InterviewFeedbackService
             throw new DomainException('Feedback needs a recommendation and written comments.');
         }
 
+        $ratings = InterviewFeedback::normalizeRatings($data['ratings'] ?? null, $snapshot['factors']) ?? [];
+        $missing = collect($snapshot['factors'])->reject(fn (array $factor): bool => isset($ratings[$factor['key']]))->pluck('name');
+
+        if ($missing->isNotEmpty()) {
+            throw new DomainException('Rate every factor from 1 to '.InterviewFeedback::RATING_MAX.'. Still missing: '.$missing->implode(', ').'.');
+        }
+
         return [
             'recommendation' => $recommendation,
             'feedback' => trim((string) $data['feedback']),
-            'score' => filled($data['score'] ?? null) ? $data['score'] : null,
-            'ratings' => $data['ratings'] ?? null,
+            'ratings' => $ratings,
+            'scorecard_snapshot' => $snapshot,
         ];
     }
 
@@ -157,6 +175,7 @@ class InterviewFeedbackService
             'version' => $feedback->version,
             'recommendation' => $feedback->recommendation?->value,
             'score' => $feedback->score,
+            'rating_percent' => $feedback->score_percent,
             'by_user_id' => $actor->id,
         ];
     }

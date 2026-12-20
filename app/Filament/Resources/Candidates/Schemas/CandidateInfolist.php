@@ -3,17 +3,20 @@
 namespace App\Filament\Resources\Candidates\Schemas;
 
 use App\Enums\HumiqJoiningStatus;
+use App\Enums\InformationSheetStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Enums\SalaryBasis;
 use App\Filament\Actions\OpenFileAction;
+use App\Filament\Resources\InformationSheets\Actions\InformationSheetActions;
+use App\Filament\Resources\InformationSheets\Schemas\InformationSheetInfolist;
 use App\Models\Candidate;
 use App\Models\CandidateInformationSheet;
 use App\Models\HumiqHandover;
-use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
+use App\Services\ClientCurrency;
 use App\Services\ExperienceDuration;
-use App\Services\IndianRupees;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Metrics\MetricPeriod;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -82,7 +85,10 @@ class CandidateInfolist
                         ->placeholder('Not uploaded'),
                 ]),
             Section::make('Information form')
-                ->description(fn (Candidate $record): string => 'Filled in by the candidate on '.self::informationSheet($record)?->submitted_at->setTimezone(MetricPeriod::timezone())->format('j M Y, g:i a').'.')
+                ->key('informationForm')
+                ->description(fn (Candidate $record): string => 'Filled in by the candidate on '.self::informationSheet($record)?->submitted_at->setTimezone(MetricPeriod::timezone())->format('j M Y, g:i a').'.'
+                    .(self::informationSheet($record)?->status() === InformationSheetStatus::ChangesAsked ? ' '.InformationSheetInfolist::changesNote(self::informationSheet($record)) : ''))
+                ->headerActions([fn (Candidate $record): array => ($sheet = self::informationSheet($record)) === null ? [] : InformationSheetActions::forCandidate($sheet)])
                 ->schema(fn (Candidate $record): array => [
                     View::make('filament.components.information-sheet')->viewData(['sheet' => self::informationSheet($record)]),
                 ])
@@ -124,7 +130,7 @@ class CandidateInfolist
                         ->state(fn (Candidate $record): ?string => ($handover = self::humiqHandover($record)) !== null ? $handover->reference.' · '.$handover->status->label() : null)
                         ->color(fn (Candidate $record): string => self::humiqHandover($record)?->status->color() ?? 'gray')
                         ->helperText(fn (Candidate $record): ?string => match (self::humiqHandover($record)?->status->isOpen() ? self::humiqHandover($record)->action_by : null) {
-                            'sender' => 'RMS must act: fix it and send the hand-over again from the joining record.',
+                            'sender' => 'RMS must act: correct it, then send the hand-over again (or ask for it) from the joining.',
                             'humiq' => 'Waiting on HumIQ HR: nothing to do in RMS.',
                             default => null,
                         })
@@ -165,18 +171,13 @@ class CandidateInfolist
     }
 
     /**
-     * The files RMS handed over for this candidate that HumIQ HR rejected, with HR's note: each needs a new upload.
+     * The files HumIQ's HR still waits for, with what is wrong and what comes next.
      *
      * @return list<string>
      */
     private static function humiqCorrections(Candidate $record): array
     {
-        return IntegrationDocumentTransfer::query()
-            ->whereIn('integration_outbox_id', IntegrationOutboxEvent::query()->where('candidate_id', $record->getKey())->select('id'))
-            ->where('humiq_status', 'rejected')->orderByDesc('correction_requested_at')->get()
-            ->unique(fn (IntegrationDocumentTransfer $transfer): string => (string) ($transfer->document_id ?? $transfer->sha256))
-            ->map(fn (IntegrationDocumentTransfer $transfer): string => str_replace('_', ' ', ucfirst($transfer->document_type)).' ('.$transfer->file_name.'): '.$transfer->correction)
-            ->values()->all();
+        return app(HumiqCorrections::class)->forCandidate($record)->map->line()->all();
     }
 
     /**
@@ -194,7 +195,7 @@ class CandidateInfolist
      */
     public static function salary(mixed $amount, ?SalaryBasis $basis): string
     {
-        $money = IndianRupees::format((float) $amount);
+        $money = ClientCurrency::format((float) $amount);
 
         return $basis === null ? $money : "{$money} / month · {$basis->shortLabel()}";
     }

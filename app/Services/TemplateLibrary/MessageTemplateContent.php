@@ -3,6 +3,7 @@
 namespace App\Services\TemplateLibrary;
 
 use App\Enums\CommunicationChannel;
+use App\Services\ClientRegion;
 
 /**
  * Candidate messages of the Template Library, in the order a candidate meets them. Wording only:
@@ -35,6 +36,7 @@ class MessageTemplateContent
     {
         $everywhere = [CommunicationChannel::Email, CommunicationChannel::WhatsApp, CommunicationChannel::Sms];
         $emailAndWhatsApp = [CommunicationChannel::Email, CommunicationChannel::WhatsApp];
+        [$identityPapers, $identityShort] = ClientRegion::isIndia() ? ['PAN card and Aadhaar card', 'PAN, Aadhaar'] : ['passport or national ID card', 'passport or national ID'];
 
         return [
             [
@@ -204,8 +206,8 @@ class MessageTemplateContent
                 'automatic' => false,
                 'channels' => $emailAndWhatsApp,
                 'subject' => 'Documents we need before you join',
-                'body' => "Dear {{candidate.first_name}},\n\nTo complete your joining formalities, please keep clear copies of these documents ready:\n- PAN card and Aadhaar card\n- education certificates and mark sheets\n- relieving or experience letters from previous employers\n- last three months' payslips, if you are employed\n- a cancelled cheque or bank passbook page\n- a recent passport-size photograph\n\nYou can upload them under Documents here: {{links.portal}}".self::SIGN_OFF,
-                'short' => 'Hi {{candidate.first_name}}, please upload your joining documents (PAN, Aadhaar, education and relieving letters, payslips, bank proof, photo) here: {{links.portal}}',
+                'body' => "Dear {{candidate.first_name}},\n\nTo complete your joining formalities, please keep clear copies of these documents ready:\n- {$identityPapers}\n- education certificates and mark sheets\n- relieving or experience letters from previous employers\n- last three months' payslips, if you are employed\n- a cancelled cheque or bank passbook page\n- a recent passport-size photograph\n\nYou can upload them under Documents here: {{links.portal}}".self::SIGN_OFF,
+                'short' => 'Hi {{candidate.first_name}}, please upload your joining documents ({$identityShort}, education and relieving letters, payslips, bank proof, photo) here: {{links.portal}}',
             ],
             [
                 'key' => 'joining_reminder',

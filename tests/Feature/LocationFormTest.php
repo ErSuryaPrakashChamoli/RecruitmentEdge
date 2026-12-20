@@ -75,5 +75,5 @@ test('a location saved before the lists existed opens and saves with its own wor
         ->call('save')
         ->assertHasNoFormErrors();
 
-    expect($location->fresh()->only(['name', 'state', 'country']))->toBe(['name' => 'Noida office', 'state' => 'U.P.', 'country' => 'Bharat']);
+    expect($location->fresh()->only(['name', 'state', 'country']))->toBe(['name' => 'Noida Office', 'state' => 'U.P.', 'country' => 'Bharat']);
 });

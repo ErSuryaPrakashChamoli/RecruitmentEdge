@@ -9,6 +9,7 @@ use App\Filament\Pages\InterviewWorkspace;
 use App\Filament\Pages\Leaderboard;
 use App\Filament\Pages\Pipeline;
 use App\Filament\Pages\RecruitmentReports;
+use App\Filament\Pages\StatutoryRulesPage;
 use App\Filament\Pages\TemplateLibrary;
 use App\Filament\Resources\AutomationRules\AutomationRuleResource;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
@@ -23,6 +24,7 @@ use App\Filament\Resources\EmployeeReferrals\EmployeeReferralResource;
 use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Resources\Interviewers\InterviewerResource;
 use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\InterviewScorecards\InterviewScorecardResource;
 use App\Filament\Resources\JobPostings\JobPostingResource;
 use App\Filament\Resources\Locations\LocationResource;
 use App\Filament\Resources\OfferLetterTemplates\OfferLetterTemplateResource;
@@ -38,6 +40,7 @@ use App\Filament\Resources\RecruitmentPipelineTemplates\RecruitmentPipelineTempl
 use App\Filament\Resources\RecruitmentRejectionReasons\RecruitmentRejectionReasonResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
+use App\Filament\Resources\SalaryStructures\SalaryStructureResource;
 use App\Filament\Resources\Shifts\ShiftResource;
 use App\Filament\Resources\TalentPools\TalentPoolResource;
 use App\Filament\Resources\Users\UserResource;
@@ -146,7 +149,7 @@ class PageGuide
             'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class],
             'More ways to find people' => [InformationSheetResource::class, JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
             'Targets and incentives' => [RecruitmentDailyTargetResource::class, RecruitmentIncentiveRuleResource::class, RecruiterIncentiveCalculationResource::class, RecruiterIncentivePaymentResource::class],
-            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, UserResource::class],
+            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, SalaryStructureResource::class, StatutoryRulesPage::class, UserResource::class],
         ];
     }
 
@@ -163,7 +166,8 @@ class PageGuide
                     'Click "New requisition" and fill in the position, openings, skills, experience and budget.',
                     'Submit it for approval. Someone other than the requester approves it.',
                     'Use "Open" on the approved requisition. Recruiters can now add candidates to it.',
-                    'Watch Requested, Filled and Remaining. When the last person has joined, use "Close".',
+                    'Several recruiters can work on it. "Free" shows the openings no candidate takes up yet, and the requisition itself shows who holds the others.',
+                    'When the last person has joined, use "Close".',
                 ],
                 'next' => CandidateResource::class,
             ],
@@ -210,7 +214,9 @@ class PageGuide
                 'purpose' => 'Let candidates fill in their own details on their phone. What they send comes straight to you.',
                 'steps' => [
                     'Click "Send form to a candidate" to email or text them the link, or share "My form link" with anyone.',
+                    'A link sent to one person works for 24 hours and closes once the form is in. Expired? Click "Send again".',
                     'The candidate fills in the form, takes a photo and signs. You get a notification.',
+                    'Something missing or wrong, like the photo or the resume? Click "Ask for changes" and choose what. The link opens again for that only.',
                     'They are added to your candidates. If you chose a position, they are already applied to it.',
                     '"Check needed" means the mobile number or email already belongs to a candidate: say whether it is the same person.',
                     'Open the candidate and take them forward to interview.',
@@ -221,8 +227,8 @@ class PageGuide
                 'purpose' => 'One row per candidate and position. Move each one forward a stage at a time.',
                 'steps' => [
                     'Click "New application" to link a candidate to an open requisition.',
-                    'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after.',
-                    'Schedule an interview when the candidate is shortlisted.',
+                    'Point at a row and choose "Move to next stage". Only the next stage is offered; save it to unlock the one after. After an interview, submit its feedback first, then choose: another round, the final round, or no further round. The offer stages change by themselves with the offer.',
+                    'Once the profile is shortlisted, click "Schedule Interview". Before the first interview the candidate has to fill in the information form: send it from there, and schedule when it comes back. Later rounds do not ask for it.',
                     'Not going ahead? Put the application on hold, reject it or mark a dropout, always with a reason.',
                 ],
                 'next' => InterviewResource::class,
@@ -231,7 +237,7 @@ class PageGuide
                 'purpose' => 'The same applications as a board: one column per stage, one card per candidate.',
                 'steps' => [
                     'Narrow the board with the filters at the top.',
-                    'Drag a card to the next column, or use "Move to next stage" on the card. Stages cannot be skipped.',
+                    'Drag a card to the next column, or use "Move to next stage" on the card. Only interview rounds that are not needed can be skipped, the first interview needs the candidate\'s information form, and an interview stage needs its feedback first.',
                     'Open a card to see the candidate\'s full history.',
                 ],
                 'next' => InterviewResource::class,
@@ -239,12 +245,13 @@ class PageGuide
 
             // Interviews
             InterviewResource::class => [
-                'purpose' => 'Schedule interviews, record what happened and select the right person.',
+                'purpose' => 'One row per candidate, showing the round to act on now. Schedule, record what happened and select the right person.',
                 'steps' => [
-                    'Click "New interview" and choose the application, round, interviewer, date and mode.',
+                    'Click "New interview" and choose the application, round, interviewer, date and mode. For a first interview, the candidate\'s information form must be in.',
                     'Confirm it, or reschedule if someone cannot make it.',
                     'After the interview add the feedback, then complete it with the result.',
-                    'Use "Select Candidate" for the person you want to hire.',
+                    'Point at the row and choose "Schedule Next Round" to book the following one. Finished rounds leave the list; the Rounds filter shows them again.',
+                    'Use "Select Candidate" for the person you want to hire. They take up one opening of the requisition; when none is free, nobody else can be selected.',
                 ],
                 'next' => OfferResource::class,
             ],
@@ -263,8 +270,8 @@ class PageGuide
                 'purpose' => 'Make the offer to a selected candidate and follow it until it is accepted.',
                 'steps' => [
                     'Click "New offer" and enter the CTC (per year or per month), the valid-until date and the expected joining date.',
-                    'Check the offer letter, then use "Release Offer". Releasing needs its own permission.',
-                    'Record the candidate\'s answer with "Change Status". Use "Request revision" if the terms change.',
+                    'Check the offer letter, then use "Release Offer": the candidate gets an email with a private link. Releasing needs its own permission.',
+                    'The candidate accepts or declines on that link, and the offer and the stage change by themselves. Use "Change Status" only for an answer given on paper or by phone, and "Request revision" if the terms change.',
                     'An accepted offer creates the joining record for you.',
                 ],
                 'next' => CandidateJoiningResource::class,
@@ -358,8 +365,18 @@ class PageGuide
             ],
             OfferLetterTemplateResource::class => [
                 'purpose' => 'The design and wording of your offer letters.',
-                'steps' => ['Start from the standard letter or upload your own Word file.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Choose the template when you prepare an offer.'],
+                'steps' => ['Start from the standard letter or upload your own Word file.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
                 'next' => OfferResource::class,
+            ],
+            SalaryStructureResource::class => [
+                'purpose' => 'How a CTC is split into Basic, HRA, allowances and statutory items. Offers work it out by themselves.',
+                'steps' => ['Start from a ready structure, a copy of one of yours, or an empty list. Say whether an offer begins with a yearly CTC or with the amounts.', 'Choose the components and work out each one as a percentage, an amount or a formula.', 'Switch each statutory item on or off, and say which ones may be left out for one person.', 'Say which positions get it, or make it the default. Try it before you save.'],
+                'next' => StatutoryRulesPage::class,
+            ],
+            StatutoryRulesPage::class => [
+                'purpose' => 'The PF, ESI, gratuity, bonus, professional tax and labour welfare fund rules the salary breakup uses.',
+                'steps' => ['Check the rules of your states with your payroll adviser: the figures come with the system and are not legal advice.', 'When a law changes, use "Change from a date" and enter the new figures.', 'Offers already released keep their breakup.'],
+                'next' => SalaryStructureResource::class,
             ],
             RecruitmentPipelineTemplateResource::class => [
                 'purpose' => 'The stages a position goes through. Use different ones for different kinds of roles.',
@@ -374,6 +391,11 @@ class PageGuide
             InterviewerResource::class => [
                 'purpose' => 'The people who may be chosen as interviewers.',
                 'steps' => ['Add an employee as interviewer.', 'They can now be picked when you schedule an interview.'],
+                'next' => InterviewResource::class,
+            ],
+            InterviewScorecardResource::class => [
+                'purpose' => 'What each kind of interview round is rated on, and the rating a candidate needs to go ahead.',
+                'steps' => ['Open a round type, such as the HR Round, and set its factors and their weightage. Together they make 100%.', 'Say how much the round counts in the final rating, and a minimum of its own if it needs one.', 'Set the pass mark. Below it, a candidate cannot go to the next round or be selected, unless someone with override permission allows it with a reason.', 'Choose the round type when you schedule an interview. The interviewer then rates exactly those factors.'],
                 'next' => InterviewResource::class,
             ],
             CandidateSourceResource::class => [

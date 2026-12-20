@@ -84,10 +84,10 @@ class LifecycleAuditor
             ->whereIn('offer_id', $scoped(Offer::query())->select('id'))
             ->with('offer')->limit($limit)->get()
             ->each(function (OfferRevision $revision) use ($add): void {
-                $changed = collect(OfferRevision::TERMS)->filter(fn (string $term) => (string) $revision->getRawOriginal($term) !== (string) $revision->offer->getRawOriginal($term))->values();
+                $changed = OfferRevision::differences(OfferRevision::termsOf($revision), OfferRevision::termsOf($revision->offer));
 
-                if ($changed->isNotEmpty()) {
-                    $add(self::ERROR, 'released_offer_changed', $revision->offer->offer_code, 'Terms differ from the released revision: '.$changed->implode(', ').'.');
+                if ($changed !== []) {
+                    $add(self::ERROR, 'released_offer_changed', $revision->offer->offer_code, 'Terms differ from the released revision: '.implode(', ', $changed).'.');
                 }
             });
 

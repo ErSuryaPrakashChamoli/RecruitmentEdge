@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CandidateApplications\Pages;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Events\ApplicationAssigned;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\Candidates\Schemas\CandidatePicker;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
@@ -33,6 +34,11 @@ class CreateCandidateApplication extends CreateRecord
         $data['status'] = ApplicationStatus::Active;
 
         return $data;
+    }
+
+    protected function afterCreate(): void
+    {
+        ApplicationAssigned::dispatch((int) $this->getRecord()->getKey(), null, Filament::auth()->user()?->id, now()->getTimestamp());
     }
 
     /**

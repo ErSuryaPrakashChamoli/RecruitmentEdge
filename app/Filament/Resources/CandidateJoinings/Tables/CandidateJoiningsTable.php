@@ -16,6 +16,8 @@ use App\Models\User;
 use App\Services\CandidateJoiningService;
 use App\Services\EmployeeConversionService;
 use App\Services\HierarchyService;
+use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Filament\Actions\Action;
@@ -112,6 +114,11 @@ class CandidateJoiningsTable
                             default => $query,
                         };
                     }),
+                Filter::make('humiq_sent_back')
+                    ->label('HumIQ needs a correction')
+                    ->toggle()
+                    ->visible(fn (): bool => HumiqConnectionService::current() !== null)
+                    ->query(fn (Builder $query): Builder => $query->whereIn('candidate_application_id', app(HumiqCorrections::class)->applicationsSentBack())),
             ])
             ->recordActions([
                 self::onboardingDetailsAction(),

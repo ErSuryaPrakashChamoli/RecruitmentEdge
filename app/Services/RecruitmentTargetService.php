@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\RecruitmentDailyTarget;
 use App\Models\User;
+use App\Services\Metrics\MetricPeriod;
+use App\Services\Notices\StaffNotices;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -18,6 +20,8 @@ use Illuminate\Support\Facades\Gate;
  */
 class RecruitmentTargetService
 {
+    public function __construct(private readonly StaffNotices $notices) {}
+
     /**
      * @param  array<string, mixed>  $attributes
      */
@@ -28,6 +32,7 @@ class RecruitmentTargetService
         $target = new RecruitmentDailyTarget([...$attributes, 'created_by' => $actor->employee_id]);
         $this->authorizeScope($actor, $target);
         $target->save();
+        $this->tellRecruiter($target, $actor);
 
         return $target;
     }
@@ -45,6 +50,10 @@ class RecruitmentTargetService
         $target->fill($attributes);
         $this->authorizeScope($actor, $target);
         $target->save();
+
+        if ($target->wasChanged()) {
+            $this->tellRecruiter($target, $actor);
+        }
 
         return $target;
     }
@@ -75,6 +84,23 @@ class RecruitmentTargetService
         }
 
         return $deleted;
+    }
+
+    /**
+     * Once a day, however many targets are set: a manager usually enters several at a time.
+     */
+    private function tellRecruiter(RecruitmentDailyTarget $target, User $actor): void
+    {
+        $this->notices->tell(
+            [$target->employee?->user],
+            'Targets',
+            'Your targets were updated',
+            "{$actor->name} set or changed your recruitment targets today.",
+            'info',
+            $target,
+            'targets-changed-'.MetricPeriod::now()->toDateString(),
+            $actor->id,
+        );
     }
 
     private function authorizeScope(User $actor, RecruitmentDailyTarget $target): void

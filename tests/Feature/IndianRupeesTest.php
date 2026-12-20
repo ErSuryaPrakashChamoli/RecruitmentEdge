@@ -13,7 +13,7 @@ use App\Models\RecruitmentRequisition;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\Billing\Money;
-use App\Services\IndianRupees;
+use App\Services\ClientCurrency;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Forms\Components\TextInput;
 use Filament\Support\RawJs;
@@ -50,7 +50,7 @@ function rupeeRequisitionForm(string $from, string $upTo): array
 }
 
 test('amounts are written with Indian comma places', function (float $amount, int $decimals, string $written): void {
-    expect(IndianRupees::format($amount, $decimals))->toBe($written);
+    expect(ClientCurrency::format($amount, $decimals))->toBe($written);
 })->with([
     [999, 0, '₹999'],
     [200000, 0, '₹2,00,000'],

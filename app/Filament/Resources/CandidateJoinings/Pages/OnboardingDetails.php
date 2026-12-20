@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Pages;
 
+use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
@@ -71,6 +72,7 @@ class OnboardingDetails extends EditRecord
         return [
             RequestPreboardingAction::make(),
             HandOverToHumiqAction::make(),
+            AskForHandOverAction::make(),
         ];
     }
 
@@ -98,8 +100,8 @@ class OnboardingDetails extends EditRecord
             ...Arr::only($joining->attributesToArray(), ['shift_id', 'reporting_manager_id', 'humiq_position']),
             ...($joining->offer?->only(array_keys(Offer::HUMIQ)) ?? []),
             ...$details,
-            'personal' => $details['personal'] ?? ['nationality' => 'Indian'],
-            'address' => ['current' => $address['current'] ?? ['country_code' => 'IN'], 'permanent' => $address['permanent'] ?? ['country_code' => 'IN']],
+            'personal' => $details['personal'] ?? OnboardingSections::startingValues('personal'),
+            'address' => ['current' => $address['current'] ?? OnboardingSections::startingValues('address'), 'permanent' => $address['permanent'] ?? OnboardingSections::startingValues('address')],
             'same_address' => array_filter($address['current'] ?? []) !== [] && $address['current'] == ($address['permanent'] ?? null),
             'is_fresher' => (bool) ($details['is_fresher'] ?? false),
         ];
@@ -144,7 +146,7 @@ class OnboardingDetails extends EditRecord
 
     protected function afterSave(): void
     {
-        // Tidied values (a PAN in capitals, empty rows left out) and the choices that are now matched.
+        // Tidied values (an identity number in capitals, empty rows left out) and the choices that are now matched.
         $this->fillForm();
     }
 

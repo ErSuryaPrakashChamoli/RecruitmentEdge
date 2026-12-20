@@ -2,6 +2,7 @@
 
 namespace App\Services\Metrics;
 
+use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
@@ -11,8 +12,9 @@ use InvalidArgumentException;
 /**
  * The one period primitive every governed metric uses (Phase 8.5 D16/D17/D17a).
  *
- * A period is an inclusive range of calendar dates in the business timezone
- * (config metrics.business_timezone). It is applied to the database driver-independently:
+ * A period is an inclusive range of calendar dates in the business timezone: the client's own
+ * (tenants.timezone), or config metrics.business_timezone where no client is at work. It is applied
+ * to the database driver-independently:
  *
  * - DATE columns (application_date, actual_doj, offer_date, incurred_on …) are compared as
  *   `>= first date` and `< day after the last date`, which is inclusive on MySQL and on SQLite
@@ -39,7 +41,9 @@ final readonly class MetricPeriod
 
     public static function timezone(): string
     {
-        return (string) config('metrics.business_timezone', 'Asia/Kolkata');
+        $timezone = (string) TenantContext::current()->tenant()?->timezone;
+
+        return $timezone !== '' && @timezone_open($timezone) !== false ? $timezone : (string) config('metrics.business_timezone', 'Asia/Kolkata');
     }
 
     /**

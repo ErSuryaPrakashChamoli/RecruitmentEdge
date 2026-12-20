@@ -3,26 +3,19 @@
 namespace App\Services;
 
 /**
- * Deterministic normalisation of candidate identifiers for duplicate detection. Pure functions
- * (no framework dependency) so the same rules run in the model's saving hook, the backfill
- * migration and the detector, and can be swapped for locale-aware rules later without touching
- * callers. Future AI duplicate intelligence (Phase 7) sits on top of these, never instead of them.
+ * Deterministic normalisation of candidate identifiers for duplicate detection. The same
+ * rules run in the model's saving hook, the backfill migration and the detector; a mobile number is
+ * read in the current client's country (PhoneNumber). Future AI duplicate intelligence (Phase 7) sits on top of these, never instead of them.
  */
 class CandidateIdentityNormalizer
 {
     /**
-     * Digits only, reduced to the 10-digit national number when a country code (+91 / 0091) or
-     * trunk prefix (0) is present — so "+91 98765-43210", "098765 43210" and "9876543210" match.
+     * One form for every way of writing a number — "+91 98765-43210", "098765 43210" and "9876543210" match, and so do
+     * "+971 50 123 4567" and "050 123 4567" for a client in the Emirates (PhoneNumber::key()).
      */
     public static function mobile(?string $mobile): ?string
     {
-        $digits = preg_replace('/\D+/', '', (string) $mobile) ?? '';
-
-        if ($digits === '') {
-            return null;
-        }
-
-        return strlen($digits) > 10 ? substr($digits, -10) : $digits;
+        return PhoneNumber::key($mobile);
     }
 
     /**
@@ -70,7 +63,7 @@ class CandidateIdentityNormalizer
      */
     public static function maskMobile(?string $mobile): string
     {
-        $digits = self::mobile($mobile) ?? '';
+        $digits = ltrim(self::mobile($mobile) ?? '', '+');
 
         return $digits === '' ? '—' : str_repeat('X', max(0, strlen($digits) - 3)).substr($digits, -3);
     }

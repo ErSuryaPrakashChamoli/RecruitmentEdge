@@ -24,8 +24,8 @@
         <tr><th style="width: 25%">Recruiter</th><td>{{ $recruiter->fullName() }}</td></tr>
         <tr><th>Employee Code</th><td>{{ $recruiter->employee_code ?? '—' }}</td></tr>
         <tr><th>Period</th><td>{{ $periodStart->format('d M Y') }} &ndash; {{ $periodEnd->format('d M Y') }}</td></tr>
-        <tr><th>Total Earned (excl. rejected/reversed)</th><td>{{ \App\Services\IndianRupees::format($earnedTotal) }}</td></tr>
-        <tr><th>Total Paid</th><td>{{ \App\Services\IndianRupees::format($paidTotal) }}</td></tr>
+        <tr><th>Total Earned (excl. rejected/reversed)</th><td>{{ \App\Services\ClientCurrency::format($earnedTotal) }}</td></tr>
+        <tr><th>Total Paid</th><td>{{ \App\Services\ClientCurrency::format($paidTotal) }}</td></tr>
     </table>
 
     <p class="section-title">Calculations</p>
@@ -54,15 +54,15 @@
                     <td>
                         {{ $calculation->pricedBandLabel() ?? $calculation->pricedPayoutLabel() }}
                     </td>
-                    <td class="num">{{ \App\Services\IndianRupees::format((float) $calculation->amount) }}</td>
+                    <td class="num">{{ \App\Services\ClientCurrency::format((float) $calculation->amount) }}</td>
                     <td class="num">
                         @forelse ($calculation->adjustments as $adjustment)
-                            {{ $adjustment->adjustment_type->label() }}: {{ \App\Services\IndianRupees::format((float) $adjustment->amount_delta) }}<br>
+                            {{ $adjustment->adjustment_type->label() }}: {{ \App\Services\ClientCurrency::format((float) $adjustment->amount_delta) }}<br>
                         @empty
                             &mdash;
                         @endforelse
                     </td>
-                    <td class="num">{{ \App\Services\IndianRupees::format($effectiveAmounts[$calculation->id]) }}</td>
+                    <td class="num">{{ \App\Services\ClientCurrency::format($effectiveAmounts[$calculation->id]) }}</td>
                     <td>{{ $calculation->status->label() }}</td>
                 </tr>
             @endforeach
@@ -80,7 +80,7 @@
             <tr>
                 <td>{{ $total['label'] }}</td>
                 <td class="num">{{ $total['count'] }}</td>
-                <td class="num">{{ \App\Services\IndianRupees::format($total['amount']) }}</td>
+                <td class="num">{{ \App\Services\ClientCurrency::format($total['amount']) }}</td>
             </tr>
         @endforeach
     </table>
@@ -101,16 +101,16 @@
                     <td>{{ $payment->payment_date->format('d M Y') }}</td>
                     <td>{{ $payment->calculation?->incentiveRule?->name }} &middot; {{ $payment->calculation?->candidate?->full_name }}</td>
                     <td>{{ $payment->payment_reference ?? '—' }}</td>
-                    <td class="num">{{ \App\Services\IndianRupees::format((float) $payment->amount) }}</td>
+                    <td class="num">{{ \App\Services\ClientCurrency::format((float) $payment->amount) }}</td>
                 </tr>
             @endforeach
             <tr class="total">
                 <td colspan="3">Total Paid</td>
-                <td class="num">{{ \App\Services\IndianRupees::format($paidTotal) }}</td>
+                <td class="num">{{ \App\Services\ClientCurrency::format($paidTotal) }}</td>
             </tr>
         </table>
     @endif
 
-    <p class="muted">Generated {{ now()->format('d M Y, h:i A') }}</p>
+    <p class="muted">Generated {{ \App\Services\Metrics\MetricPeriod::now()->format('d M Y, h:i A') }}</p>
 </body>
 </html>

@@ -2,14 +2,18 @@
 
 use App\Http\Controllers\PrivateFileController;
 use App\Models\AuditLog;
+use App\Models\CandidateApplication;
+use App\Models\CandidateInformationSheet;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
 use App\Models\Location;
+use App\Models\User;
 use App\Services\Lifecycle\LifecycleGuard;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -126,6 +130,20 @@ function lifecycleFixture(Closure $arrange): mixed
 }
 
 /**
+ * For tests about what comes after it: the information form of every candidate applied from here on is already received,
+ * so a first interview can be scheduled (InformationFormGate). The rule itself is tested in InformationFormBeforeInterviewTest.
+ */
+function informationFormsReceived(): void
+{
+    CandidateApplication::created(function (CandidateApplication $application): void {
+        CandidateInformationSheet::factory()->received()->create([
+            'candidate_id' => $application->candidate_id,
+            'recruiter_id' => $application->recruiter_id,
+        ]);
+    });
+}
+
+/**
  * The notices (Filament notifications) waiting to be shown to the signed-in person, oldest first. Since Filament 5.12
  * they wait in a mailbox kept in the cache, not in the session.
  *
@@ -198,4 +216,36 @@ function completeRequisitionFormData(array $overrides = []): array
         'target_joining_date' => now()->addMonth()->toDateString(),
         ...$overrides,
     ];
+}
+
+/**
+ * A member of staff who can sign in, with a role and, when given, a manager. The roles must be seeded.
+ */
+function staffMember(string $role, ?User $manager = null): User
+{
+    $employee = $manager !== null ? Employee::factory()->reportingTo($manager->employee)->create() : Employee::factory()->create();
+    $user = User::factory()->create(['employee_id' => $employee->id]);
+    $user->assignRole($role);
+
+    return $user;
+}
+
+/**
+ * The notices in a person's bell: text by title, without the category in front of the title.
+ *
+ * @return array<string, string>
+ */
+function bellOf(User $user): array
+{
+    return $user->fresh()->notifications()->reorder('created_at')->get()
+        ->mapWithKeys(fn (DatabaseNotification $notice): array => [preg_replace('/^\[[^\]]+\]\s*/', '', $notice->data['title']) => $notice->data['body']])
+        ->all();
+}
+
+/**
+ * Where the latest notice with this title leads to, or null when it has no link.
+ */
+function bellLinkOf(User $user, string $title): ?string
+{
+    return $user->fresh()->notifications()->where('data->title', 'like', "%] {$title}")->firstOrFail()->data['actions'][0]['url'] ?? null;
 }

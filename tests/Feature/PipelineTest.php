@@ -6,6 +6,7 @@ use App\Filament\Pages\Pipeline;
 use App\Models\CandidateApplication;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\Interview;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
@@ -91,6 +92,28 @@ test('a later stage can be neither picked in the move dialog nor reached by drag
 
     expect($application->fresh()->current_stage)->toBe(CandidateStage::Sourced)
         ->and($application->stageHistory()->count())->toBe(0);
+});
+
+test('the board\'s move dialog cannot be saved while interview feedback is missing', function (): void {
+    $recruiter = Employee::factory()->create();
+    $application = CandidateApplication::factory()->create([
+        'recruiter_id' => $recruiter->id,
+        'current_stage' => CandidateStage::InterviewScheduled,
+    ]);
+    Interview::factory()->create(['candidate_application_id' => $application->id]);
+
+    $user = User::factory()->create(['employee_id' => $recruiter->id]);
+    $user->assignRole('chro');
+    actingAs($user);
+
+    Livewire::test(Pipeline::class)
+        ->mountAction(TestAction::make('moveApplication')->arguments(['applicationId' => $application->id]))
+        ->assertMountedActionModalSee('Interview feedback is needed first')
+        ->assertMountedActionModalDontSee('Save and move')
+        ->callMountedAction()
+        ->assertNotified('Application could not be updated');
+
+    expect($application->fresh()->current_stage)->toBe(CandidateStage::InterviewScheduled);
 });
 
 test('dragging a card between single-stage columns writes a real stage history row via StageTransitionService', function (): void {

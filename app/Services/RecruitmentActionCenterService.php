@@ -5,25 +5,35 @@ namespace App\Services;
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\FollowupStatus;
+use App\Enums\IncentiveCalculationStatus;
 use App\Enums\InterviewStatus;
 use App\Enums\JoiningStatus;
+use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
+use App\Enums\ReferralStatus;
 use App\Enums\RequisitionStatus;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\EmployeeReferrals\EmployeeReferralResource;
 use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\RecruiterActions\RecruiterActionResource;
+use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
 use App\Filament\Resources\RecruitmentFollowups\RecruitmentFollowupResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
+use App\Models\EmployeeReferral;
 use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruiterAction;
+use App\Models\RecruiterIncentiveCalculation;
 use App\Models\RecruitmentFollowup;
+use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentSetting;
 use App\Models\User;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Metrics\MetricPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -42,6 +52,28 @@ class RecruitmentActionCenterService
      */
     public const int UNCONFIRMED_INTERVIEW_WINDOW_DAYS = 2;
 
+    public const string REQUISITIONS_TO_APPROVE = 'requisitions_to_approve';
+
+    public const string OFFERS_TO_RELEASE = 'offers_to_release';
+
+    public const string REVISIONS_TO_RELEASE = 'offer_revisions_to_release';
+
+    public const string INCENTIVES_TO_APPROVE = 'incentives_to_approve';
+
+    public const string INCENTIVES_TO_PAY = 'incentives_to_pay';
+
+    public const string REFERRALS_TO_REVIEW = 'referrals_to_review';
+
+    /**
+     * The items that wait for a decision of the person themselves.
+     *
+     * @var list<string>
+     */
+    public const array DECISIONS = [
+        self::REQUISITIONS_TO_APPROVE, self::OFFERS_TO_RELEASE, self::REVISIONS_TO_RELEASE,
+        self::INCENTIVES_TO_APPROVE, self::INCENTIVES_TO_PAY, self::REFERRALS_TO_REVIEW,
+    ];
+
     public function __construct(private readonly HierarchyService $hierarchy) {}
 
     /**
@@ -54,6 +86,7 @@ class RecruitmentActionCenterService
         $visibleIds = $user !== null ? $this->hierarchy->visibleEmployeeIdsFor($user) : null;
 
         $items = collect([
+            ...($user !== null ? $this->decisionsFor($user, $visibleIds) : []),
             $this->overdueRecruiterActions($visibleIds),
             $this->overdueFollowups($visibleIds),
             $this->interviewsMissingFeedback($visibleIds),
@@ -61,6 +94,8 @@ class RecruitmentActionCenterService
             $this->selectedWithoutOffer($visibleIds),
             $this->offersExpiringSoon($visibleIds),
             $this->joiningDatePassedNotJoined($visibleIds),
+            $this->handoversSentBack($visibleIds),
+            $this->requisitionsPastClosingDate($user),
             $this->acceptedWithoutJoiningConfirmation($visibleIds),
             $this->offerAcceptancePending($visibleIds),
             $this->followupsDueToday($visibleIds),
@@ -141,6 +176,70 @@ class RecruitmentActionCenterService
     }
 
     /**
+     * What only this person, or someone with the same authority, can decide: shown to nobody who may not.
+     *
+     * @param  Collection<int, int>|null  $visibleIds
+     * @return list<array{key: string, label: string, priority: string, count: int, url: string|null}>
+     */
+    private function decisionsFor(User $user, ?Collection $visibleIds): array
+    {
+        $decision = fn (string $key, string $label, Builder $query, string $url): array => ['key' => $key, 'label' => $label, 'priority' => 'critical', 'count' => $query->count(), 'url' => $url];
+        $ofVisibleRecruiter = fn (Builder $application) => $application->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds));
+        $incentives = fn (IncentiveCalculationStatus $status): Builder => RecruiterIncentiveCalculation::query()
+            ->where('status', $status)
+            ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('employee_id', $visibleIds))
+            ->when($user->employee_id !== null, fn (Builder $q) => $q->where('employee_id', '!=', $user->employee_id));
+        $withStatus = fn (string $status): array => ['filters' => ['status' => ['value' => $status]]];
+        $items = [];
+
+        if ($user->can('requisitions.approve')) {
+            $items[] = $decision(
+                self::REQUISITIONS_TO_APPROVE,
+                'Requisitions to approve',
+                RecruitmentRequisition::query()->visibleTo($user)->where('status', RequisitionStatus::PendingApproval)
+                    ->where(fn (Builder $q) => $q->whereNull('created_by')->orWhere('created_by', '!=', $user->employee_id ?? 0)),
+                RecruitmentRequisitionResource::getUrl('index', $withStatus(RequisitionStatus::PendingApproval->value)),
+            );
+        }
+
+        if ($user->can('offers.release')) {
+            $items[] = $decision(
+                self::OFFERS_TO_RELEASE,
+                'Offers to release',
+                Offer::query()->where('status', OfferStatus::Initiated)->whereHas('candidateApplication', $ofVisibleRecruiter),
+                OfferResource::getUrl('index', $withStatus(OfferStatus::Initiated->value)),
+            );
+            $items[] = $decision(
+                self::REVISIONS_TO_RELEASE,
+                'Revised offers to release',
+                Offer::query()->where('status', OfferStatus::Released)
+                    ->whereHas('revisions', fn (Builder $revision) => $revision->where('status', OfferRevisionStatus::Pending))
+                    ->whereHas('candidateApplication', $ofVisibleRecruiter),
+                OfferResource::getUrl('index', $withStatus(OfferStatus::Released->value)),
+            );
+        }
+
+        if ($user->can('incentives.approve')) {
+            $items[] = $decision(self::INCENTIVES_TO_APPROVE, 'Incentives to approve', $incentives(IncentiveCalculationStatus::PendingVerification), RecruiterIncentiveCalculationResource::getUrl('index', $withStatus(IncentiveCalculationStatus::PendingVerification->value)));
+        }
+
+        if ($user->can('incentives.pay')) {
+            $items[] = $decision(self::INCENTIVES_TO_PAY, 'Incentives to pay', $incentives(IncentiveCalculationStatus::Payable), RecruiterIncentiveCalculationResource::getUrl('index', $withStatus(IncentiveCalculationStatus::Payable->value)));
+        }
+
+        if ($user->can('referrals.review')) {
+            $items[] = $decision(
+                self::REFERRALS_TO_REVIEW,
+                'Referrals to review',
+                EmployeeReferral::query()->visibleTo($user)->whereIn('status', [ReferralStatus::Submitted, ReferralStatus::UnderReview]),
+                EmployeeReferralResource::getUrl('index', ['filters' => ['pending_review' => ['isActive' => true]]]),
+            );
+        }
+
+        return $items;
+    }
+
+    /**
      * Phase 6: overdue Action Center items (automation, escalation or manager-assigned) — counted
      * here so the dashboard queue links into the Action Center rather than duplicating it.
      *
@@ -192,8 +291,7 @@ class RecruitmentActionCenterService
     private function interviewsMissingFeedback(?Collection $visibleIds): array
     {
         $count = Interview::query()
-            ->where('status', InterviewStatus::Completed)
-            ->whereNull('result')
+            ->awaitingFeedback()
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
             ->count();
 
@@ -202,7 +300,7 @@ class RecruitmentActionCenterService
             'label' => 'Interview feedback pending',
             'priority' => 'critical',
             'count' => $count,
-            'url' => InterviewResource::getUrl('index', ['filters' => ['status' => ['value' => InterviewStatus::Completed->value]]]),
+            'url' => InterviewResource::getUrl('index', ['filters' => ['awaiting_feedback' => ['isActive' => true], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]),
         ];
     }
 
@@ -226,7 +324,7 @@ class RecruitmentActionCenterService
             'label' => 'Upcoming interviews not yet confirmed',
             'priority' => 'critical',
             'count' => $count,
-            'url' => InterviewResource::getUrl('index', ['filters' => ['status' => ['value' => InterviewStatus::Scheduled->value]]]),
+            'url' => InterviewResource::getUrl('index', ['filters' => ['status' => ['value' => InterviewStatus::Scheduled->value], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]),
         ];
     }
 
@@ -265,7 +363,7 @@ class RecruitmentActionCenterService
         $count = Offer::query()
             ->where('status', OfferStatus::Released)
             ->whereNotNull('offer_expiry')
-            ->whereBetween('offer_expiry', [now()->toDateString(), now()->addDays($alertDays)->toDateString()])
+            ->whereBetween('offer_expiry', [MetricPeriod::now()->toDateString(), MetricPeriod::now()->addDays($alertDays)->toDateString()])
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
             ->count();
 
@@ -325,6 +423,24 @@ class RecruitmentActionCenterService
     }
 
     /**
+     * Hand-overs HumIQ did not take, or whose documents it asked for again: the person is not expected there until the
+     * hand-over is sent once more.
+     *
+     * @param  Collection<int, int>|null  $visibleIds
+     * @return array{key: string, label: string, priority: string, count: int, url: string|null}
+     */
+    private function handoversSentBack(?Collection $visibleIds): array
+    {
+        return [
+            'key' => 'humiq_sent_back',
+            'label' => 'Hand-overs HumIQ sent back for correction',
+            'priority' => 'critical',
+            'count' => app(HumiqCorrections::class)->applicationsSentBack($visibleIds)->count(),
+            'url' => CandidateJoiningResource::getUrl('index', ['filters' => ['humiq_sent_back' => ['isActive' => true]]]),
+        ];
+    }
+
+    /**
      * @param  Collection<int, int>|null  $visibleIds
      * @return array{key: string, label: string, priority: string, count: int, url: string|null}
      */
@@ -352,7 +468,7 @@ class RecruitmentActionCenterService
     {
         $count = RecruitmentFollowup::query()
             ->where('status', FollowupStatus::Pending)
-            ->whereBetween('followup_date', [now(), now()->endOfDay()])
+            ->whereBetween('followup_date', [now(), MetricPeriod::now()->endOfDay()])
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds))
             ->count();
 
@@ -362,6 +478,28 @@ class RecruitmentActionCenterService
             'priority' => 'attention',
             'count' => $count,
             'url' => RecruitmentFollowupResource::getUrl('index', ['filters' => ['status' => ['value' => FollowupStatus::Pending->value]]]),
+        ];
+    }
+
+    /**
+     * Open requisitions whose planned closing date has gone by: extend the date, put them on hold or
+     * close them.
+     *
+     * @return array{key: string, label: string, priority: string, count: int, url: string|null}
+     */
+    private function requisitionsPastClosingDate(?User $user): array
+    {
+        $count = RecruitmentRequisition::query()
+            ->when($user !== null, fn (Builder $q) => $q->visibleTo($user))
+            ->pastClosingDate()
+            ->count();
+
+        return [
+            'key' => 'requisitions_past_closing_date',
+            'label' => 'Open requisitions past their closing date',
+            'priority' => 'critical',
+            'count' => $count,
+            'url' => RecruitmentRequisitionResource::getUrl('index', ['filters' => ['past_closing_date' => ['isActive' => true]]]),
         ];
     }
 

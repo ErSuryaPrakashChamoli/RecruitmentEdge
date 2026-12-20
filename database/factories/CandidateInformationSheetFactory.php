@@ -6,6 +6,7 @@ use App\Models\Candidate;
 use App\Models\CandidateInformationSheet;
 use App\Models\Employee;
 use App\Services\InformationSheets\InformationSheetFields;
+use App\Services\InformationSheets\InformationSheetLinks;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
@@ -27,13 +28,13 @@ class CandidateInformationSheetFactory extends Factory
             'mobile' => fake()->unique()->numerify('98########'),
             'email' => fake()->unique()->safeEmail(),
             'sent_at' => now(),
-            'expires_at' => now()->addDays(14),
+            'expires_at' => now()->addHours(InformationSheetLinks::VALID_HOURS),
         ];
     }
 
     public function expired(): static
     {
-        return $this->state(['sent_at' => now()->subDays(20), 'expires_at' => now()->subDays(6)]);
+        return $this->state(['sent_at' => now()->subDays(2), 'expires_at' => now()->subDay()]);
     }
 
     /**
@@ -50,6 +51,16 @@ class CandidateInformationSheetFactory extends Factory
     public function needsCheck(): static
     {
         return $this->filledIn()->state(['matched_candidate_id' => Candidate::factory()]);
+    }
+
+    /**
+     * Filled in, and sent back to the candidate. After received() or needsCheck().
+     *
+     * @param  list<string>  $parts
+     */
+    public function changesAsked(array $parts = ['photo'], ?string $note = null): static
+    {
+        return $this->state(['changes_requested' => $parts, 'changes_note' => $note, 'changes_requested_at' => now()]);
     }
 
     private function filledIn(): static
@@ -74,6 +85,7 @@ class CandidateInformationSheetFactory extends Factory
 
         return InformationSheetFields::tidy([
             'full_name' => $name,
+            'aadhaar' => '999941057058',
             'mobile' => $mobile,
             'email' => $email,
             'date_of_birth' => '1996-04-18',

@@ -35,6 +35,7 @@ use Database\Seeders\RolePermissionSeeder;
  * re-checked when a delayed run or an escalation fires.
  */
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
     $this->manager = Employee::factory()->create();
     User::factory()->create(['employee_id' => $this->manager->id])->assignRole('manager');

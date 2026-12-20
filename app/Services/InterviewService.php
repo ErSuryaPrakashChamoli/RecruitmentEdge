@@ -13,14 +13,18 @@ use App\Events\InterviewConfirmed;
 use App\Events\InterviewMarkedNoShow;
 use App\Events\InterviewRescheduled;
 use App\Events\InterviewScheduled;
-use App\Filament\Resources\Interviews\InterviewResource;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
+use App\Models\InterviewScorecard;
 use App\Models\RecruitmentRejectionReason;
+use App\Services\InformationSheets\InformationFormGate;
+use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Notices\StaffNotices;
+use App\Services\Openings\RequisitionOpenings;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -37,16 +41,22 @@ class InterviewService
 {
     public function __construct(
         private readonly StageTransitionService $stageTransitions,
-        private readonly NotificationDispatchService $notifications,
+        private readonly StaffNotices $notices,
+        private readonly InformationFormGate $informationForms,
+        private readonly InterviewRatingService $ratings,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
      * Schedules a new interview round for an active application, advancing the application to
      * Interview Scheduled when it hasn't reached that stage yet (an application already past it —
      * e.g. scheduling round 2 after Interview 1 — keeps its stage), then notifies the interviewer
-     * and the application's recruiter.
+     * and the application's recruiter. The first interview is refused until the candidate's
+     * information form is received. The round type is given as scorecard_id, or by its
+     * name in round_name. A further round is refused while the rounds before it are rated below the pass mark, and every
+     * interview once all openings of the requisition are filled.
      *
-     * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
+     * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, scorecard_id?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
      */
     public function schedule(CandidateApplication $application, array $data, ?Employee $actor = null): Interview
     {
@@ -54,7 +64,13 @@ class InterviewService
             throw new DomainException("Cannot schedule an interview for an application that is not active (current status: {$application->status->label()}).");
         }
 
-        $mode = $data['mode'] instanceof InterviewMode ? $data['mode'] : InterviewMode::tryFrom((string) ($data['mode'] ?? ''));
+        if (($blocker = $this->openings->filledBlocker($application)) !== null) {
+            throw new DomainException($blocker);
+        }
+
+        $this->informationForms->ensureNotMissing($application);
+
+        $mode = ($data['mode'] ?? null) instanceof InterviewMode ? $data['mode'] : InterviewMode::tryFrom((string) ($data['mode'] ?? ''));
 
         if ($mode === null) {
             throw new DomainException('A valid interview mode is required.');
@@ -72,11 +88,16 @@ class InterviewService
         $interview = DB::transaction(function () use ($application, $data, $mode, $actor): Interview {
             $roundNumber = filled($data['round_number'] ?? null)
                 ? (int) $data['round_number']
-                : $application->interviews()->count() + 1;
+                : $this->nextRoundNumber($application);
+
+            if (($blocker = $this->ratings->nextRoundBlocker($application, $roundNumber)) !== null) {
+                throw new DomainException($blocker);
+            }
 
             $interview = $application->interviews()->create([
                 'round_number' => $roundNumber,
                 'round_name' => $data['round_name'] ?? null,
+                'scorecard_id' => $data['scorecard_id'] ?? InterviewScorecard::findByName($data['round_name'] ?? null)?->id,
                 'interviewer_id' => $data['interviewer_id'],
                 'scheduled_at' => Carbon::parse($data['scheduled_at']),
                 'mode' => $mode,
@@ -100,8 +121,10 @@ class InterviewService
         $this->notifyParticipants(
             $interview,
             'Interview scheduled',
-            "Interview round {$interview->round_number} with {$application->candidate->full_name} is scheduled for {$interview->scheduled_at->format('d M Y, h:i A')}.",
+            "Interview round {$interview->round_number} with {$application->candidate->full_name} is scheduled for {$interview->scheduled_at->format('d M Y, h:i A')}.{$this->whereabouts($interview)}",
             'info',
+            "interview-scheduled-{$interview->id}",
+            $actor,
         );
 
         return $interview;
@@ -112,9 +135,14 @@ class InterviewService
      */
     public function reschedule(Interview $interview, CarbonInterface $scheduledAt, ?string $remarks = null, ?Employee $actor = null, array $changes = []): Interview
     {
-        DB::transaction(function () use ($interview, $scheduledAt, $remarks, $actor, $changes): void {
+        $previousInterviewerId = null;
+        $wasSoon = false;
+
+        DB::transaction(function () use ($interview, $scheduledAt, $remarks, $actor, $changes, &$previousInterviewerId, &$wasSoon): void {
             $this->lockFresh($interview);
             $this->ensureNotTerminal($interview, 'reschedule');
+            $previousInterviewerId = $interview->interviewer_id;
+            $wasSoon = $interview->isSoon();
 
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 ...array_filter(array_intersect_key($changes, array_flip(['interviewer_id', 'mode', 'location', 'meeting_link'])), fn ($value) => $value !== null),
@@ -129,10 +157,26 @@ class InterviewService
         $this->notifyParticipants(
             $interview,
             'Interview rescheduled',
-            "The interview for {$interview->candidateApplication->candidate->full_name} has been rescheduled to {$interview->scheduled_at->format('d M Y, h:i A')}.",
+            "The interview for {$interview->candidateApplication->candidate->full_name} has been rescheduled to {$interview->scheduled_at->format('d M Y, h:i A')}.{$this->whereabouts($interview)}",
             'warning',
             "interview-rescheduled-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
+            $actor,
+            alsoByEmail: $wasSoon || $interview->isSoon(),
         );
+
+        if ($previousInterviewerId !== null && (int) $previousInterviewerId !== (int) $interview->interviewer_id) {
+            $this->notices->tell(
+                [Employee::query()->find($previousInterviewerId)?->user],
+                'Interviews',
+                'Interview given to someone else',
+                "You no longer interview {$interview->candidateApplication->candidate->full_name}. The interview was moved and given to another interviewer.",
+                'info',
+                $interview,
+                "interview-released-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
+                $actor?->user?->id,
+                alsoByEmail: $wasSoon,
+            );
+        }
 
         return $interview;
     }
@@ -161,13 +205,18 @@ class InterviewService
             InterviewCancelled::dispatch($interview, $actor, $cause);
         });
 
-        $this->notifyParticipants(
-            $interview,
-            'Interview cancelled',
-            "The interview for {$interview->candidateApplication->candidate->full_name} on {$interview->scheduled_at->format('d M Y, h:i A')} was cancelled.",
-            'danger',
-            "interview-cancelled-{$interview->id}",
-        );
+        // When the application closed, its recruiter hears of that instead, and an interview that is past takes nobody's time.
+        if ($cause === null || $interview->scheduled_at->isFuture()) {
+            $this->notifyParticipants(
+                $interview,
+                'Interview cancelled',
+                "The interview for {$interview->candidateApplication->candidate->full_name} on {$interview->scheduled_at->format('d M Y, h:i A')} was cancelled.",
+                'danger',
+                "interview-cancelled-{$interview->id}",
+                $actor,
+                tellRecruiter: $cause === null,
+            );
+        }
 
         return $interview;
     }
@@ -187,6 +236,15 @@ class InterviewService
                 'remarks' => $this->appendRemarks($interview, 'On hold', $remarks, $actor),
             ])->save());
         });
+
+        $this->notifyParticipants(
+            $interview,
+            'Interview put on hold',
+            "The interview for {$interview->candidateApplication->candidate->full_name} on {$interview->scheduled_at->format('d M Y, h:i A')} is on hold and will not take place as planned.".StaffNotices::reason($remarks),
+            'warning',
+            "interview-hold-{$interview->id}-{$interview->updated_at->getTimestamp()}",
+            $actor,
+        );
 
         return $interview;
     }
@@ -212,14 +270,15 @@ class InterviewService
 
         $application = $interview->candidateApplication;
 
-        $this->notifications->alert(
-            $application->recruiter?->user,
+        $this->notices->tell(
+            [$application->recruiter?->user],
             'Interviews',
             'Candidate no-show',
             "{$application->candidate->full_name} did not show up for their interview.",
             'danger',
-            InterviewResource::getUrl('edit', ['record' => $interview]),
+            $interview,
             "interview-no-show-{$interview->id}",
+            $actor?->user?->id,
         );
 
         return $interview;
@@ -267,6 +326,10 @@ class InterviewService
                 throw new DomainException("Cannot complete an interview that is already {$interview->status->label()}.");
             }
 
+            if ($result === InterviewResult::Selected && ($blocker = $this->ratings->completionBlocker($interview)) !== null) {
+                throw new DomainException($blocker.' Complete this round as On Hold or Rejected.');
+            }
+
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 'status' => InterviewStatus::Completed,
                 'result' => $result,
@@ -281,7 +344,7 @@ class InterviewService
             if ($result === InterviewResult::Rejected) {
                 $this->stageTransitions->reject($application, $rejectionReason, $actor, 'Rejected at interview round '.$interview->round_number);
             } else {
-                $this->stageTransitions->transitionTo($application, $this->stageForRound($interview->round_number), $actor);
+                $this->stageTransitions->recordRoundHeld($application, $interview->round_number, $actor);
             }
 
             InterviewCompleted::dispatch($interview, $actor);
@@ -293,6 +356,8 @@ class InterviewService
     /**
      * Marks an application Selected outright — a distinct, explicit decision from any single
      * round's result, since an org may run further rounds even after a positive round outcome.
+     * Refused while another round of the candidate is still to be held or has no feedback, and when every opening of the
+     * requisition is taken.
      */
     public function selectCandidate(Interview $interview, ?Employee $actor = null): void
     {
@@ -300,7 +365,23 @@ class InterviewService
             throw new DomainException('A candidate can only be selected from a completed interview that was not rejected.');
         }
 
-        $this->stageTransitions->transitionTo($interview->candidateApplication, CandidateStage::Selected, $actor, 'Selected after interview round '.$interview->round_number);
+        $application = $interview->candidateApplication;
+
+        DB::transaction(function () use ($interview, $application, $actor): void {
+            $this->openings->lock($application->requisition_id);
+            RowLock::fresh($application);
+
+            $this->stageTransitions->ensureInterviewFeedback($application);
+            $this->stageTransitions->transitionTo($application, CandidateStage::Selected, $actor, 'Selected after interview round '.$interview->round_number);
+        });
+    }
+
+    /**
+     * The round a new interview is when nobody says which: the one chosen for the candidate, else the next number.
+     */
+    public function nextRoundNumber(CandidateApplication $application): int
+    {
+        return $this->stageTransitions->roundToBook($application)->value ?? $application->interviews()->count() + 1;
     }
 
     public function canSelectCandidateFrom(Interview $interview): bool
@@ -344,28 +425,34 @@ class InterviewService
     }
 
     /**
-     * Interviewer and recruiter are often the same person (a recruiter interviewing their own
-     * candidate) — de-duplicated so nobody gets the same alert twice.
+     * Tells the interviewer and the recruiter, once when they are the same person, and not the one who made the change.
+     * By email too when the interview is today or tomorrow: otherwise somebody may turn up for nothing, or not at all.
      */
-    private function notifyParticipants(Interview $interview, string $title, string $body, string $color, ?string $dedupeKey = null): void
+    private function notifyParticipants(Interview $interview, string $title, string $body, string $color, string $key, ?Employee $actor, bool $tellRecruiter = true, ?bool $alsoByEmail = null): void
     {
-        $url = InterviewResource::getUrl('edit', ['record' => $interview]);
-
-        collect([
-            $interview->interviewer?->user,
-            $interview->candidateApplication->recruiter?->user,
-        ])
-            ->filter()
-            ->unique('id')
-            ->each(fn ($recipient) => $this->notifications->alert($recipient, 'Interviews', $title, $body, $color, $url, $dedupeKey));
+        $this->notices->tell(
+            [
+                $interview->interviewer?->user,
+                $tellRecruiter ? $interview->candidateApplication->recruiter?->user : null,
+            ],
+            'Interviews',
+            $title,
+            $body,
+            $color,
+            $interview,
+            $key,
+            $actor?->user?->id,
+            alsoByEmail: $alsoByEmail ?? $interview->isSoon(),
+        );
     }
 
-    private function stageForRound(int $roundNumber): CandidateStage
+    /**
+     * How and where, in the notice itself: an interviewer who does not manage interviews cannot open the record.
+     */
+    private function whereabouts(Interview $interview): string
     {
-        return match (true) {
-            $roundNumber <= 1 => CandidateStage::Interview1,
-            $roundNumber === 2 => CandidateStage::Interview2,
-            default => CandidateStage::FinalInterview,
-        };
+        $place = $interview->mode === InterviewMode::VideoCall ? $interview->meeting_link : $interview->location;
+
+        return " {$interview->mode->label()}".(filled($place) ? ": {$place}" : '').'.';
     }
 }

@@ -27,7 +27,7 @@
                         @endforeach
                     </select>
                 @else
-                    <input id="{{ $id }}" type="{{ $definition['type'] }}" name="{{ $name }}[{{ $field }}]" value="{{ $value }}" autocomplete="off"
+                    <input id="{{ $id }}" type="{{ $definition['type'] }}" name="{{ $name }}[{{ $field }}]" value="{{ $value }}" autocomplete="off" @if ($definition['type'] === 'text' && ! $secret) autocapitalize="words" @endif
                         @if ($options !== []) list="{{ $id }}-options" @endif
                         @if ($secret && filled($stored)) placeholder="Saved, ends in {{ mb_substr($stored, -4) }}. Leave empty to keep it." @endif
                         class="@include('portal.partials.input-class')">

@@ -10,6 +10,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Notifications\Notification;
@@ -108,6 +109,8 @@ class ManageRecruitmentConfiguration extends Page implements HasForms
                                 ->required(),
                             self::integerInput('self_scheduling_min_lead_hours', 'Self-scheduling minimum notice', 'hours', 0, 168)
                                 ->helperText('Candidates cannot book a slot starting sooner than this.'),
+                            self::integerInput('interview_pass_percent', 'Interview pass mark', '%', 0, 100)
+                                ->helperText('The interview rating a candidate needs to go ahead; below it, only someone with override permission can allow it. 0 = no pass mark. Factors and weightage are under Interview Ratings.'),
                             self::daysInput('self_scheduling_invitation_days', 'Self-scheduling link validity', 'How long a candidate\'s scheduling invitation link stays valid.'),
                         ]),
                     Section::make('Joining')
@@ -124,6 +127,9 @@ class ManageRecruitmentConfiguration extends Page implements HasForms
                             self::daysInput('notification_offer_expiry_warning_days', 'Offer expiry notification window'),
                             self::integerInput('notification_recruiter_shortfall_percent', 'Underperformance threshold', '%', 1, 100),
                             self::integerInput('notification_recruiter_critical_shortfall_percent', 'Critical underperformance threshold', '%', 1, 100),
+                            Toggle::make('notification_email_urgent')
+                                ->label('Email urgent notices')
+                                ->helperText('Approvals, HumIQ corrections and interviews changed at short notice also go to the person\'s email address. Everything else stays under the bell.'),
                         ]),
                     Section::make('Reason for this change')
                         ->description('Recorded in the setting history and the audit log. SLA and time-to-hire targets apply from now on; past periods keep the targets that were in force.')

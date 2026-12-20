@@ -32,7 +32,7 @@ test('completing round 1 as selected advances the application to Interview1', fu
         ->and($application->refresh()->current_stage)->toBe(CandidateStage::Interview1);
 });
 
-test('completing round 2 advances to Interview2 and round 3+ to FinalInterview', function (): void {
+test('completing round 2 or an extra round after it leads to Interview2, and the final round to FinalInterview', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Interview1]);
     $round2 = Interview::factory()->create(['candidate_application_id' => $application->id, 'round_number' => 2]);
     InterviewFeedback::factory()->create(['interview_id' => $round2->id]);
@@ -44,6 +44,12 @@ test('completing round 2 advances to Interview2 and round 3+ to FinalInterview',
     InterviewFeedback::factory()->create(['interview_id' => $round3->id]);
 
     $this->service->complete($round3, InterviewResult::Selected);
+    expect($application->refresh()->current_stage)->toBe(CandidateStage::Interview2);
+
+    $final = Interview::factory()->create(['candidate_application_id' => $application->id, 'round_number' => 5]);
+    InterviewFeedback::factory()->create(['interview_id' => $final->id]);
+
+    $this->service->complete($final, InterviewResult::Selected);
     expect($application->refresh()->current_stage)->toBe(CandidateStage::FinalInterview);
 });
 

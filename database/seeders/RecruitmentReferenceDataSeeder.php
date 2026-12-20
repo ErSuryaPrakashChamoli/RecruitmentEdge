@@ -11,16 +11,22 @@ use App\Enums\StageType;
 use App\Enums\TemplateStatus;
 use App\Models\CandidateSource;
 use App\Models\CommunicationTemplate;
+use App\Models\InterviewScorecard;
+use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\RecruitmentPipelineTemplate;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentSetting;
 use App\Models\RecruitmentStage;
+use App\Models\SalaryStructure;
+use App\Services\ClientRegion;
 use App\Services\Communication\CommunicationTemplateService;
 use App\Services\PipelineTemplateService;
+use App\Services\Salary\SalaryStructureDefinition;
 use App\Services\StageConfigurationService;
 use App\Services\StandardOfferLetterDocument;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 /**
  * Seeds the candidate sources (Section 33), rejection/dropout reasons (Section 14), and default
@@ -44,6 +50,9 @@ class RecruitmentReferenceDataSeeder extends Seeder
             'Naukri', 'Indeed', 'LinkedIn', 'Apna', 'WorkIndia', 'Website', 'Employee Referral',
             'Walk-in', 'WhatsApp', 'Facebook', 'Instagram', 'Agency', 'Internal Database', 'Other',
         ];
+
+        // Job boards that exist in India only. The others keep their codes (CareerApplicationService::SOURCE_CODES).
+        $sources = ClientRegion::isIndia() ? $sources : array_diff($sources, ['Apna', 'WorkIndia']);
 
         foreach ($sources as $index => $name) {
             CandidateSource::withTrashed()->firstOrCreate(
@@ -90,6 +99,7 @@ class RecruitmentReferenceDataSeeder extends Seeder
             );
         }
 
+        $this->seedInterviewScorecards();
         $this->seedHiringPipelines();
         $this->seedCommunicationTemplates();
 
@@ -105,6 +115,48 @@ class RecruitmentReferenceDataSeeder extends Seeder
                 'is_active' => true,
                 'is_default' => ! OfferLetterTemplate::query()->where('is_default', true)->exists(),
             ]);
+        }
+
+        $this->seedSalaryStructure();
+    }
+
+    /**
+     * A salary structure to start from, so a new client in India sees the breakup of a CTC at once. Clients from before
+     * got the same one from migration 2026_12_19_160000; a client that makes offers and has none took it away itself, and
+     * its letters must not change because a seeder ran again.
+     */
+    private function seedSalaryStructure(): void
+    {
+        if (! ClientRegion::isIndia() || SalaryStructure::query()->exists() || Offer::query()->exists()) {
+            return;
+        }
+
+        ['components' => $components, 'statutory' => $statutory] = SalaryStructureDefinition::presets()['standard'];
+
+        SalaryStructure::query()->create(['name' => 'Standard', 'components' => $components, 'statutory' => $statutory, 'is_default' => true, 'is_active' => true]);
+    }
+
+    /**
+     * The round types interviews are rated by, as editable starting points under Interview Ratings.
+     */
+    private function seedInterviewScorecards(): void
+    {
+        $hasDefault = InterviewScorecard::query()->where('is_default', true)->exists();
+
+        foreach (array_keys(InterviewScorecard::STARTERS) as $position => $code) {
+            ['name' => $name, 'factors' => $factors] = InterviewScorecard::STARTERS[$code];
+
+            InterviewScorecard::withTrashed()->firstOrCreate(
+                ['code' => $code],
+                [
+                    'name' => $name,
+                    'factors' => collect($factors)->map(fn (int $weight, string $factor): array => ['key' => Str::slug($factor, '_'), 'name' => $factor, 'weight' => $weight, 'description' => null])->values()->all(),
+                    'weight' => InterviewScorecard::DEFAULT_WEIGHT,
+                    'is_default' => $position === 0 && ! $hasDefault,
+                    'sort_order' => $position + 1,
+                    'is_active' => true,
+                ],
+            );
         }
     }
 

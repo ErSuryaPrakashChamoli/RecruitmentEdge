@@ -148,7 +148,10 @@ class DeliveryStatusService
 
         if (in_array($status, [CommunicationStatus::Failed, CommunicationStatus::Bounced], true)) {
             AuditLog::record($communication, 'communication_failed', null, ['provider' => $provider, 'status' => $status->value, 'error' => $error, 'source' => 'webhook']);
-            CommunicationFailed::dispatch($communication);
+            // The callback's transaction commits outside the tenant it was applied in, and the event goes out then.
+            DB::afterCommit(fn () => TenantContext::current()->run((int) $communication->tenant_id, function () use ($communication): void {
+                CommunicationFailed::dispatch($communication);
+            }));
         }
 
         return null;

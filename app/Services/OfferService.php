@@ -6,17 +6,20 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Events\OfferAccepted;
 use App\Events\OfferReleased;
 use App\Events\OfferRevisionReleased;
+use App\Events\OfferRevisionRequested;
 use App\Events\OfferStatusChanged;
-use App\Filament\Resources\Offers\OfferResource;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Offer;
+use App\Models\OfferLetterTemplate;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
+use App\Models\SalaryStructure;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqLists;
@@ -24,8 +27,11 @@ use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Openings\RequisitionOpenings;
+use App\Services\Salary\OfferSalary;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -35,7 +41,9 @@ use Throwable;
  * must never be silently overwritten. Phase 8.3: offers are raised only on eligible applications
  * (offerBlocker), released terms change only through audited revisions, and the model refuses any
  * other write to status, application or released terms. The pay figures always add up to one yearly
- * CTC (OfferCompensation), the figure HumIQ receives.
+ * CTC (OfferCompensation), the figure HumIQ receives, and the salary breakup is always worked out here from that CTC
+ * (Salary\OfferSalary), never taken from a form. There are never more offers than the requisition has openings: raising,
+ * releasing and accepting one each ask RequisitionOpenings, which a transaction locks before the application.
  */
 class OfferService
 {
@@ -59,19 +67,26 @@ class OfferService
      */
     public const array OPEN_STATUSES = [OfferStatus::Draft, OfferStatus::Initiated, OfferStatus::Released, OfferStatus::Accepted];
 
+    /**
+     * The remark on an application that closed because its offer was rejected.
+     */
+    public const string DECLINED_REMARK = 'Offer rejected';
+
     public function __construct(
         private readonly StageTransitionService $stageTransitions,
-        private readonly NotificationDispatchService $notifications,
         private readonly CandidateJoiningService $joinings,
         private readonly OfferLetterIssuanceService $letters,
         private readonly HumiqOutbox $humiq,
         private readonly HumiqCatalogues $humiqLists,
+        private readonly OfferSalary $salary,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
      * Phase 8.3 — the one offer-eligibility rule (Filament, service, Copilot, automation): the
-     * application is active, has been Selected (or is further along the offer stages), and has no
-     * other offer still open. Returns the reason an offer cannot be raised, or null.
+     * application is active, has been Selected (or is further along the offer stages), has no
+     * other offer still open, and the requisition has an opening left for it. Returns the reason an
+     * offer cannot be raised, or null.
      */
     public function offerBlocker(CandidateApplication $application): ?string
     {
@@ -80,7 +95,7 @@ class OfferService
             $application->current_stage->order() < CandidateStage::Selected->order() => "An offer can only be raised once the candidate is Selected (currently {$application->current_stage->label()}).",
             $application->current_stage->order() >= CandidateStage::OfferAccepted->order() => 'This application already has an accepted offer.',
             $application->offers()->whereIn('status', array_map(fn (OfferStatus $status) => $status->value, self::OPEN_STATUSES))->exists() => 'This application already has an open offer — withdraw it or revise it instead.',
-            default => null,
+            default => $this->openings->blocker($application, OpeningStep::Offered),
         };
     }
 
@@ -90,7 +105,7 @@ class OfferService
     }
 
     /**
-     * Applications an offer may be raised on, as a query (for pickers).
+     * Applications an offer may be raised on, as a query (for pickers). Whether an opening is left is said on saving.
      *
      * @param  Builder<CandidateApplication>  $query
      * @return Builder<CandidateApplication>
@@ -116,17 +131,14 @@ class OfferService
      */
     public function create(array $attributes, ?Employee $actor = null): Offer
     {
-        $application = CandidateApplication::query()->find($attributes['candidate_application_id'] ?? null);
-
-        if ($application === null) {
-            throw new DomainException('Choose the application this offer is for.');
-        }
+        $application = $this->applicationFor($attributes);
 
         if (($blocker = $this->offerBlocker($application)) !== null) {
             throw new DomainException($blocker);
         }
 
         return DB::transaction(function () use ($application, $attributes, $actor): Offer {
+            $this->openings->lock($application->requisition_id);
             // Phase 8.9 (P89-DQ-006): two offers raised at once wait on the application's lock; the
             // second then sees the first and is refused by the same eligibility rule.
             RowLock::fresh($application);
@@ -135,10 +147,14 @@ class OfferService
                 throw new DomainException($blocker);
             }
 
+            $this->openings->ensurePlace($application, OpeningStep::Offered);
+
             $this->checkHumiqChoices(new Offer, $attributes);
+            $this->checkChoices(new Offer, $attributes);
+            $this->checkWording(new Offer, $attributes, (bool) $actor?->user?->can('offer-letters.manage'));
 
             $offer = Offer::query()->create([
-                ...OfferCompensation::settle($attributes),
+                ...$this->salary->settle($attributes, $application),
                 'status' => $attributes['status'] ?? OfferStatus::Draft,
                 'created_by' => $attributes['created_by'] ?? $actor?->id,
             ]);
@@ -152,6 +168,32 @@ class OfferService
 
             return $offer;
         });
+    }
+
+    /**
+     * "Raise offer": the offer is initiated as it is made, and the application's stage with it, so nobody marks either
+     * by hand (owner, 2026-12-19).
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function raise(array $attributes, ?Employee $actor = null): Offer
+    {
+        $requisitionId = $this->applicationFor($attributes)->requisition_id;
+
+        return DB::transaction(function () use ($requisitionId, $attributes, $actor): Offer {
+            $this->openings->lock($requisitionId);
+
+            return $this->moveTo($this->create($attributes, $actor), OfferStatus::Initiated, $actor);
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function applicationFor(array $attributes): CandidateApplication
+    {
+        return CandidateApplication::query()->find($attributes['candidate_application_id'] ?? null)
+            ?? throw new DomainException('Choose the application this offer is for.');
     }
 
     public function moveTo(
@@ -169,7 +211,15 @@ class OfferService
             throw new DomainException('A rejection reason is required to reject an offer.');
         }
 
-        return DB::transaction(fn (): Offer => LifecycleGuard::allow(function () use ($offer, $to, $actor, $remarks, $rejectionReason): Offer {
+        $openingStep = match ($to) {
+            OfferStatus::Released => OpeningStep::Released,
+            OfferStatus::Accepted => OpeningStep::Accepted,
+            default => null,
+        };
+        $requisitionId = $openingStep !== null ? $offer->candidateApplication->requisition_id : null;
+
+        return DB::transaction(fn (): Offer => LifecycleGuard::allow(function () use ($offer, $to, $actor, $remarks, $rejectionReason, $openingStep, $requisitionId): Offer {
+            $this->openings->lock($requisitionId);
             // Phase 8.7 (D8.7-005): decide on the offer's current status under its row lock, so two
             // concurrent moves (a double click, the candidate portal and a recruiter) cannot both
             // pass the transition check. Phase 8.9: the application is locked first (one lock order
@@ -183,8 +233,17 @@ class OfferService
                 throw new DomainException("Cannot move an offer from {$from->label()} to {$to->label()}.");
             }
 
+            if ($openingStep !== null) {
+                $this->openings->ensurePlace($offer->candidateApplication, $openingStep);
+            }
+
             if ($to === OfferStatus::Released && ($blocker = OfferCompensation::blocker($offer)) !== null) {
                 throw new DomainException("{$blocker} Open the offer, check the pay and save it before releasing it.");
+            }
+
+            if ($to === OfferStatus::Released) {
+                // Worked out once more with the structure and the rules as they are now; from here on it stays.
+                $offer->fill(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), ['offered_ctc', 'variable_salary', 'fixed_salary', 'salary_options', 'salary_breakup']));
             }
 
             $offer->forceFill([
@@ -220,8 +279,6 @@ class OfferService
 
             OfferStatusChanged::dispatch($offer, $from, $to, $actor, $remarks);
 
-            $this->notifyStatusChange($offer, $to);
-
             return $offer;
         }));
     }
@@ -232,12 +289,13 @@ class OfferService
      * edit loaded while the offer was a Draft can never land after it was released (its letter and
      * hash already issued); released terms change only through requestRevision()/releaseRevision().
      * What is chosen for HumIQ (Offer::HUMIQ) is no term: HumIQ hears of a change once the offer is released.
+     * The letter's own wording changes only with an actor who may write it (OfferPolicy::customizeLetter).
      *
      * @param  array<string, mixed>  $attributes
      */
-    public function updateTerms(Offer $offer, array $attributes): Offer
+    public function updateTerms(Offer $offer, array $attributes, ?User $actor = null): Offer
     {
-        return DB::transaction(function () use ($offer, $attributes): Offer {
+        return DB::transaction(function () use ($offer, $attributes, $actor): Offer {
             RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
             RowLock::fresh($offer);
 
@@ -248,7 +306,9 @@ class OfferService
             }
 
             $this->checkHumiqChoices($offer, $attributes);
-            $offer->update(OfferCompensation::settle($attributes, $offer));
+            $this->checkChoices($offer, $attributes);
+            $this->checkWording($offer, $attributes, (bool) $actor?->can('customizeLetter', $offer));
+            $offer->update($this->salary->settle($attributes, $offer->candidateApplication, $offer));
 
             if ($offer->wasChanged(array_keys(Offer::HUMIQ)) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
                 $this->humiq->offerRevised($offer);
@@ -271,6 +331,34 @@ class OfferService
             if (filled($code) && $code !== $offer->getAttribute($column) && $this->humiqLists->lists()?->entry($list, (string) $code) === null) {
                 throw new DomainException('HumIQ does not offer the '.strtolower(HumiqLists::LABELS[$list])." {$code}: choose one from its lists.");
             }
+        }
+    }
+
+    /**
+     * A salary structure or offer letter newly chosen must be one in use.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function checkChoices(Offer $offer, array $attributes): void
+    {
+        foreach (['salary_structure_id' => [SalaryStructure::class, 'salary structure'], 'offer_letter_template_id' => [OfferLetterTemplate::class, 'offer letter']] as $column => [$model, $name]) {
+            $chosen = $attributes[$column] ?? null;
+
+            if (filled($chosen) && (int) $chosen !== (int) $offer->getAttribute($column) && ! $model::query()->whereKey($chosen)->where('is_active', true)->exists()) {
+                throw new DomainException("This {$name} is not in use any more: choose another one.");
+            }
+        }
+    }
+
+    /**
+     * Own wording for the letter is written, changed or discarded only by who may customise it; others choose a letter.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function checkWording(Offer $offer, array $attributes, bool $mayCustomize): void
+    {
+        if (! $mayCustomize && array_key_exists('offer_letter_body', $attributes) && $attributes['offer_letter_body'] !== $offer->offer_letter_body) {
+            throw new DomainException('Only someone who manages the offer letters can change their wording. Choose one of the approved letters instead.');
         }
     }
 
@@ -318,11 +406,14 @@ class OfferService
                 throw new DomainException('A revision of this offer is already awaiting release.');
             }
 
-            $terms = OfferCompensation::settle($terms, $offer);
+            $this->checkChoices($offer, $terms);
+            $this->checkWording($offer, $terms, $actor->can('customizeLetter', $offer));
+            $terms = $this->salary->settle($terms, $offer->candidateApplication, $offer);
+            $inForce = OfferRevision::termsOf($offer);
 
             if ($offer->revisions()->doesntExist()) {
                 $offer->revisions()->create([
-                    ...collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => $offer->getRawOriginal($term)])->all(),
+                    ...$inForce,
                     'revision' => 1,
                     'status' => OfferRevisionStatus::Released,
                     'reason' => 'Terms as originally released',
@@ -330,7 +421,7 @@ class OfferService
                 ]);
             }
 
-            $proposed = collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => array_key_exists($term, $terms) ? $terms[$term] : $offer->getRawOriginal($term)])->all();
+            $proposed = [...$inForce, ...Arr::only($terms, OfferRevision::TERMS)];
 
             $revision = $offer->revisions()->create([
                 ...$proposed,
@@ -341,8 +432,10 @@ class OfferService
             ]);
 
             AuditLog::record($offer, 'offer_revision_requested', null, [
-                'revision' => $revision->revision, 'changed_terms' => $this->changedTerms($offer, $proposed), 'reason' => $revision->reason, 'by_user_id' => $actor->id,
+                'revision' => $revision->revision, 'changed_terms' => OfferRevision::differences($inForce, OfferRevision::termsOf($revision->fresh())), 'reason' => $revision->reason, 'by_user_id' => $actor->id,
             ]);
+
+            OfferRevisionRequested::dispatch($offer->id, $revision->id, $actor->id);
 
             return $revision;
         });
@@ -377,8 +470,8 @@ class OfferService
                 throw new DomainException("The offer is no longer released (it is {$offer->status->label()}); cancel this revision instead.");
             }
 
-            $terms = collect(OfferRevision::TERMS)->mapWithKeys(fn (string $term) => [$term => $current->getRawOriginal($term)])->all();
-            $changed = $this->changedTerms($offer, $terms);
+            $terms = OfferRevision::termsOf($current);
+            $changed = OfferRevision::differences(OfferRevision::termsOf($offer), $terms);
 
             $offer->revisions()->where('status', OfferRevisionStatus::Released->value)->get()
                 ->each(fn (OfferRevision $previous) => $previous->update(['status' => OfferRevisionStatus::Superseded]));
@@ -428,21 +521,6 @@ class OfferService
 
             return $current;
         });
-    }
-
-    /**
-     * Names of the terms that differ — never their values (compensation stays out of the audit log).
-     *
-     * @param  array<string, mixed>  $terms
-     * @return array<int, string>
-     */
-    private function changedTerms(Offer $offer, array $terms): array
-    {
-        return collect($terms)
-            ->filter(fn (mixed $value, string $term) => (string) $value !== (string) $offer->getRawOriginal($term))
-            ->keys()
-            ->values()
-            ->all();
     }
 
     private function withdrawOtherOpenOffers(Offer $accepted, ?Employee $actor): void
@@ -498,57 +576,19 @@ class OfferService
         return array_map(OfferStatus::from(...), self::ALLOWED_TRANSITIONS[$offer->status->value]);
     }
 
-    private function notifyStatusChange(Offer $offer, OfferStatus $to): void
-    {
-        $application = $offer->candidateApplication;
-        $recruiter = $application->recruiter;
-        $candidateName = $application->candidate->full_name;
-        $url = OfferResource::getUrl('edit', ['record' => $offer]);
-        // Phase 8.7: one alert per transition — a retried request never repeats it, while a later
-        // release of a revised offer (a new history row) still alerts.
-        $transition = $offer->statusHistory()->count();
-
-        match ($to) {
-            OfferStatus::Released => $this->notifications->alert(
-                $recruiter?->user,
-                'Offers',
-                'Offer released',
-                "The offer for {$candidateName} has been released and is awaiting a response.",
-                'info',
-                $url,
-                "offer-released-{$offer->id}-{$transition}",
-            ),
-            OfferStatus::Accepted => $this->notifications->alert(
-                $recruiter?->user,
-                'Offers',
-                'Offer accepted',
-                "{$candidateName} has accepted their offer.",
-                'success',
-                $url,
-                "offer-accepted-{$offer->id}-{$transition}",
-            ),
-            OfferStatus::Rejected => $this->notifications->alert(
-                $recruiter?->user,
-                'Offers',
-                'Offer rejected',
-                "{$candidateName} has rejected their offer.",
-                'danger',
-                $url,
-                "offer-rejected-{$offer->id}-{$transition}",
-            ),
-            default => null,
-        };
-    }
-
     private function syncApplicationStage(Offer $offer, OfferStatus $to, ?Employee $actor, ?RecruitmentRejectionReason $rejectionReason): void
     {
         $application = $offer->candidateApplication;
+        RowLock::fresh($application);
 
         match ($to) {
-            OfferStatus::Initiated => $this->stageTransitions->transitionTo($application, CandidateStage::OfferInitiated, $actor),
+            // An offer raised after one that lapsed or was withdrawn finds the candidate at Offer Released already.
+            OfferStatus::Initiated => $application->current_stage->order() <= CandidateStage::OfferInitiated->order()
+                ? $this->stageTransitions->transitionTo($application, CandidateStage::OfferInitiated, $actor)
+                : null,
             OfferStatus::Released => $this->stageTransitions->transitionTo($application, CandidateStage::OfferReleased, $actor),
             OfferStatus::Accepted => $this->stageTransitions->transitionTo($application, CandidateStage::OfferAccepted, $actor),
-            OfferStatus::Rejected => $this->stageTransitions->reject($application, $rejectionReason, $actor, 'Offer rejected'),
+            OfferStatus::Rejected => $this->stageTransitions->reject($application, $rejectionReason, $actor, self::DECLINED_REMARK),
             default => null,
         };
     }

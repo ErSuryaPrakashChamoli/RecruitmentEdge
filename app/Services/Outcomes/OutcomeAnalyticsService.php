@@ -458,7 +458,7 @@ class OutcomeAnalyticsService
             $inactive = (int) ($counts[OutcomeResult::Inactive->value] ?? 0);
             $separated = (int) ($counts[OutcomeResult::SeparatedBeforeCheckpoint->value] ?? 0);
             $notObserved = (int) ($counts[OutcomeResult::NotObserved->value] ?? 0) + (int) ($counts[OutcomeResult::Unknown->value] ?? 0);
-            $notDue = $cohort()->whereDate('joined_on', '>', CarbonImmutable::today()->subDays($window))->count();
+            $notDue = $cohort()->whereDate('joined_on', '>', MetricPeriod::now()->subDays($window)->toDateString())->count();
             $observed = $active + $inactive + $separated;
             $band = OutcomeSampleBand::forSize($observed);
 

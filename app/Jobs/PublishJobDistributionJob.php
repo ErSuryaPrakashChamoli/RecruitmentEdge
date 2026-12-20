@@ -109,6 +109,7 @@ class PublishJobDistributionJob implements ShouldBeUniqueUntilProcessing, Should
 
         if (($row = JobDistribution::query()->find($this->distributionId)) !== null && $row->status === DistributionStatus::Pending) {
             $row->forceFill(['status' => DistributionStatus::Failed, 'last_error' => 'The job board could not be reached after several attempts.'])->save();
+            app(JobDistributionService::class)->tellPublisher($row);
         }
     }
 

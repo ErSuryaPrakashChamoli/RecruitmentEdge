@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\InterviewService;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->service = app(InterviewService::class);
 });
 

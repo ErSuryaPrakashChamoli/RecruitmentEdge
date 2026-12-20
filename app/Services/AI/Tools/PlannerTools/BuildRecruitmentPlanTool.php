@@ -11,7 +11,6 @@ use App\Services\AI\Tools\Concerns\CallsLanguageModel;
 use App\Services\AI\Tools\Contracts\AiTool;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
-use Carbon\CarbonImmutable;
 
 /**
  * "We need 50 sales executives in Delhi within 45 days" — deterministic sourcing math (never asks
@@ -69,7 +68,7 @@ class BuildRecruitmentPlanTool implements AiTool
         $targetHires = max(1, (int) ($arguments['target_hires'] ?? 1));
         $days = max(1, (int) ($arguments['days'] ?? 1));
 
-        $end = CarbonImmutable::now();
+        $end = MetricPeriod::now();
         // Phase 8.5: the cohort funnel's application -> joined rate over the last 90 days
         // (pipeline.funnel), across every requisition in the viewer's scope — role and location are
         // not used to narrow it (stated in the plan's basis).

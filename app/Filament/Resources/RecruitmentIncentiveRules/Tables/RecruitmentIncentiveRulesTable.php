@@ -5,7 +5,7 @@ namespace App\Filament\Resources\RecruitmentIncentiveRules\Tables;
 use App\Enums\IncentivePayoutType;
 use App\Enums\IncentiveTriggerEvent;
 use App\Models\RecruitmentIncentiveRule;
-use App\Services\IndianRupees;
+use App\Services\ClientCurrency;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -28,7 +28,7 @@ class RecruitmentIncentiveRulesTable
                     ->label('Payout')
                     ->badge()
                     ->formatStateUsing(fn (IncentivePayoutType $state, RecruitmentIncentiveRule $record): string => match ($state) {
-                        IncentivePayoutType::Fixed => 'Fixed '.IndianRupees::format((float) $record->fixed_amount).' per '.$record->trigger_event->occurrenceNoun(),
+                        IncentivePayoutType::Fixed => 'Fixed '.ClientCurrency::format((float) $record->fixed_amount).' per '.$record->trigger_event->occurrenceNoun(),
                         IncentivePayoutType::SlabByCount => 'Slab by '.$record->trigger_event->countNoun().' · '.$record->slab_upgrade_mode->label(),
                         IncentivePayoutType::SlabByAchievement => 'Slab by '.($record->achievement_metric?->label() ?? 'achievement').' % · '.$record->slab_upgrade_mode->label(),
                     }),

@@ -27,7 +27,7 @@ class PaymentsRelationManager extends RelationManager
             ->recordTitleAttribute('payment_reference')
             ->columns([
                 TextColumn::make('amount')
-                    ->money('INR'),
+                    ->money(),
                 TextColumn::make('payment_date')
                     ->date(),
                 TextColumn::make('payment_reference')

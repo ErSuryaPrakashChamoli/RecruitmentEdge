@@ -2,27 +2,24 @@
 
 namespace App\Filament\Pages;
 
-use App\Enums\InterviewResult;
 use App\Enums\InterviewStatus;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
-use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\InterviewService;
+use App\Services\Metrics\MetricPeriod;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -61,9 +58,9 @@ class InterviewWorkspace extends Page
 
     public function mount(): void
     {
-        $this->selectedDate = now()->toDateString();
-        $this->month = now()->startOfMonth()->toDateString();
-        $this->weekStart = now()->startOfWeek()->toDateString();
+        $this->selectedDate = MetricPeriod::now()->toDateString();
+        $this->month = MetricPeriod::now()->startOfMonth()->toDateString();
+        $this->weekStart = MetricPeriod::now()->startOfWeek()->toDateString();
     }
 
     public static function canAccess(): bool
@@ -89,13 +86,10 @@ class InterviewWorkspace extends Page
     public function getTodaySummary(): array
     {
         $todayInterviews = $this->scopedInterviews()
-            ->whereDate('scheduled_at', today())
+            ->whereDate('scheduled_at', MetricPeriod::now()->toDateString())
             ->get(['status']);
 
-        $feedbackPending = $this->scopedInterviews()
-            ->where('status', InterviewStatus::Completed)
-            ->whereNull('result')
-            ->count();
+        $feedbackPending = $this->scopedInterviews()->awaitingFeedback()->count();
 
         return [
             'today' => $todayInterviews->count(),
@@ -118,8 +112,8 @@ class InterviewWorkspace extends Page
         $query->with(['candidateApplication.candidate', 'candidateApplication.requisition.designation', 'interviewer']);
 
         match ($this->activeView) {
-            'today' => $query->whereDate('scheduled_at', today()),
-            'tomorrow' => $query->whereDate('scheduled_at', now()->addDay()->toDateString()),
+            'today' => $query->whereDate('scheduled_at', MetricPeriod::now()->toDateString()),
+            'tomorrow' => $query->whereDate('scheduled_at', MetricPeriod::now()->addDay()->toDateString()),
             'day' => $query->whereDate('scheduled_at', $this->selectedDate),
             'week' => $query->whereBetween('scheduled_at', $this->weekRange()),
             default => null,
@@ -170,18 +164,7 @@ class InterviewWorkspace extends Page
             ->color('success')
             ->icon('heroicon-o-check-circle')
             ->modalDescription('At least one feedback entry must be recorded before an interview can be completed.')
-            ->schema([
-                Select::make('result')
-                    ->options(collect(InterviewResult::cases())->mapWithKeys(fn ($r) => [$r->value => $r->label()]))
-                    ->live()
-                    ->required(),
-                Select::make('rejection_reason_id')
-                    ->label('Rejection Reason')
-                    ->options(fn (): array => RecruitmentRejectionReason::groupedActiveOptions())
-                    ->searchable()
-                    ->required(fn (Get $get) => $get('result') === InterviewResult::Rejected->value)
-                    ->visible(fn (Get $get) => $get('result') === InterviewResult::Rejected->value),
-            ])
+            ->schema(fn (array $arguments): array => InterviewsTable::completeSchema($this->resolveInterview($arguments['record'])))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performComplete($this->resolveInterview($arguments['record']), $data));
     }
 
@@ -200,7 +183,7 @@ class InterviewWorkspace extends Page
         return Action::make('addFeedback')
             ->label('Add Feedback')
             ->icon('heroicon-o-chat-bubble-left-right')
-            ->schema(InterviewsTable::feedbackSchema())
+            ->schema(fn (array $arguments): array => InterviewsTable::feedbackSchema($this->resolveInterview($arguments['interviewId'])->ratingScorecard()->snapshot()))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performAddFeedback(
                 $this->resolveInterview($arguments['interviewId']),
                 $data,
@@ -214,6 +197,7 @@ class InterviewWorkspace extends Page
             ->icon('heroicon-o-calendar-days')
             ->schema([
                 InterviewForm::applicationSelect(),
+                InterviewForm::informationFormNotice(),
                 Grid::make(2)->schema(InterviewForm::schedulingFields()),
             ])
             ->action(function (array $data): void {
@@ -261,7 +245,7 @@ class InterviewWorkspace extends Page
 
     public function goToCurrentWeek(): void
     {
-        $this->weekStart = now()->startOfWeek()->toDateString();
+        $this->weekStart = MetricPeriod::now()->startOfWeek()->toDateString();
     }
 
     /**
@@ -293,8 +277,8 @@ class InterviewWorkspace extends Page
 
     public function goToToday(): void
     {
-        $this->month = now()->startOfMonth()->toDateString();
-        $this->selectedDate = now()->toDateString();
+        $this->month = MetricPeriod::now()->startOfMonth()->toDateString();
+        $this->selectedDate = MetricPeriod::now()->toDateString();
     }
 
     /**
@@ -387,8 +371,8 @@ class InterviewWorkspace extends Page
     {
         [$start, $end] = match ($this->activeView) {
             'week' => $this->weekRange(),
-            'today', 'unconfirmed' => [today()->toImmutable()->startOfDay(), today()->toImmutable()->endOfDay()],
-            'tomorrow' => [today()->toImmutable()->addDay()->startOfDay(), today()->toImmutable()->addDay()->endOfDay()],
+            'today', 'unconfirmed' => [MetricPeriod::now()->startOfDay(), MetricPeriod::now()->endOfDay()],
+            'tomorrow' => [MetricPeriod::now()->addDay()->startOfDay(), MetricPeriod::now()->addDay()->endOfDay()],
             default => [CarbonImmutable::parse($this->selectedDate)->startOfDay(), CarbonImmutable::parse($this->selectedDate)->endOfDay()],
         };
 
@@ -429,7 +413,7 @@ class InterviewWorkspace extends Page
     {
         return $this->scopedInterviews()
             ->whereIn('status', InterviewStatus::unconfirmed())
-            ->where('scheduled_at', '>=', today()->startOfDay());
+            ->where('scheduled_at', '>=', MetricPeriod::now()->toDateString());
     }
 
     /**

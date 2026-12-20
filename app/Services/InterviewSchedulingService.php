@@ -19,7 +19,10 @@ use App\Models\InterviewAvailabilitySlot;
 use App\Models\InterviewSchedulingInvitation;
 use App\Models\InterviewSlotBooking;
 use App\Models\RecruitmentSetting;
+use App\Services\InformationSheets\InformationFormGate;
 use App\Services\Integrations\Calendar\CalendarSyncService;
+use App\Services\InterviewRatings\InterviewRatingService;
+use App\Services\Openings\RequisitionOpenings;
 use Carbon\CarbonInterface;
 use DateTimeZone;
 use DomainException;
@@ -51,6 +54,9 @@ class InterviewSchedulingService
         private readonly InterviewService $interviews,
         private readonly CandidateTimelineService $timeline,
         private readonly CalendarSyncService $calendarSync,
+        private readonly InformationFormGate $informationForms,
+        private readonly InterviewRatingService $ratings,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
@@ -147,6 +153,17 @@ class InterviewSchedulingService
             throw new DomainException('Only an active application can be invited to self-schedule.');
         }
 
+        if (($blocker = $this->openings->filledBlocker($application)) !== null) {
+            throw new DomainException($blocker);
+        }
+
+        $this->informationForms->ensureNotMissing($application);
+
+        // Booking would be refused (InterviewService::schedule), so the candidate is not sent a link that cannot work.
+        if (($blocker = $this->ratings->nextRoundBlocker($application, $this->interviews->nextRoundNumber($application))) !== null) {
+            throw new DomainException($blocker);
+        }
+
         $days = $validDays ?? (int) RecruitmentSetting::get('self_scheduling_invitation_days', 7);
 
         return DB::transaction(function () use ($application, $actor, $interviewer, $roundName, $days): InterviewSchedulingInvitation {
@@ -209,6 +226,15 @@ class InterviewSchedulingService
         }
 
         $application = $invitation->candidateApplication;
+
+        // Said to the candidate here; an invitation can be older than the rules.
+        if ($this->openings->filledBlocker($application) !== null) {
+            throw new DomainException('This position has been filled in the meantime. Please contact your recruiter.');
+        }
+
+        if ($this->informationForms->isMissing($application)) {
+            throw new DomainException('Please fill in your information form first, then choose a time. Ask your recruiter for the link if you do not have it.');
+        }
 
         $booking = DB::transaction(function () use ($invitation, $slot, $channel, $actor, $note, $application): InterviewSlotBooking {
             $locked = $this->lockBookableSlot($slot, $application);

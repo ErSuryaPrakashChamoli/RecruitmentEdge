@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\CostPerHireService;
 use App\Services\Entitlements\EntitlementService;
 use App\Services\Export\ReportExportService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\Metrics\MetricResult;
 use App\Services\Metrics\MetricService;
 use App\Services\RecruitmentAnalyticsService;
@@ -69,8 +70,8 @@ class RecruitmentReports extends Page implements HasForms
     public function mount(): void
     {
         $this->form->fill([
-            'start' => now()->startOfMonth()->toDateString(),
-            'end' => now()->endOfMonth()->toDateString(),
+            'start' => MetricPeriod::now()->startOfMonth()->toDateString(),
+            'end' => MetricPeriod::now()->endOfMonth()->toDateString(),
         ]);
     }
 

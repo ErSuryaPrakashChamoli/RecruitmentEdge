@@ -9,6 +9,7 @@ use App\Services\AI\DTO\ToolResult;
 use App\Services\AI\Tools\Concerns\ProjectsForAi;
 use App\Services\AI\Tools\Contracts\AiTool;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\PerformanceEngine;
 use App\Services\RecruiterDailyMetricsService;
 use Carbon\CarbonImmutable;
@@ -64,7 +65,7 @@ class GetRecruiterPerformanceTool implements AiTool
             return ToolResult::fail('Recruiter not found, or not visible to you.');
         }
 
-        $end = filled($arguments['end_date'] ?? null) ? CarbonImmutable::parse($arguments['end_date']) : CarbonImmutable::now();
+        $end = filled($arguments['end_date'] ?? null) ? CarbonImmutable::parse($arguments['end_date']) : MetricPeriod::now();
         $start = filled($arguments['start_date'] ?? null) ? CarbonImmutable::parse($arguments['start_date']) : $end->startOfMonth();
 
         $performance = $this->performance->computeFor($recruiter, $start, $end);

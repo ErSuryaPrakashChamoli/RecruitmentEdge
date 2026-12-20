@@ -2,6 +2,9 @@
 
 namespace App\Http\Requests\Portal;
 
+use App\Rules\MobileNumber;
+use App\Services\NameCase;
+use App\Services\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -16,12 +19,26 @@ class UpdateProfileRequest extends FormRequest
     }
 
     /**
+     * Names and the number as they are kept, however they were typed (NameCase, PhoneNumber).
+     */
+    protected function prepareForValidation(): void
+    {
+        $this->merge(collect($this->only(['alternate_mobile', 'current_city', 'location', 'current_company', 'current_designation']))
+            ->filter(fn (mixed $value): bool => is_string($value))
+            ->map(fn (string $value, string $field): ?string => match ($field) {
+                'alternate_mobile' => PhoneNumber::stored($value),
+                'current_city', 'location' => NameCase::person($value),
+                default => NameCase::words($value),
+            })->all());
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'alternate_mobile' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]{7,20}$/'],
+            'alternate_mobile' => ['nullable', 'string', 'max:20', new MobileNumber],
             'current_city' => ['nullable', 'string', 'max:255'],
             'location' => ['nullable', 'string', 'max:255'],
             'current_company' => ['nullable', 'string', 'max:255'],

@@ -22,6 +22,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
     $this->rules = app(AutomationRuleService::class);
     $this->admin = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('vp_hr');

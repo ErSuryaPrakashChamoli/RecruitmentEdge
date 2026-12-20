@@ -13,12 +13,14 @@ use App\Models\HumiqHandover;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Location;
 use App\Models\Offer;
+use App\Models\SalaryStructure;
 use App\Models\Tenant;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqLists;
 use App\Services\OfferService;
+use App\Services\Salary\OfferSalary;
 use App\Services\Tenancy\TenantContext;
 use Database\Factories\HumiqCatalogueFactory;
 use Filament\Actions\Testing\TestAction;
@@ -249,6 +251,34 @@ test('the same choices are asked when handing over from the candidate page', fun
         ->assertNotified('Hand-over HO-2026-000001 sent to HumIQ');
 
     expect(HumiqWorld::sentEvents()[0]['data']['offer']['salary_template'])->toBe('SENIOR');
+});
+
+test('the HumIQ structure linked to the offer\'s own salary structure is taken by itself, and the approver is told what to set there for this person', function (): void {
+    humiqListsStored(['salary_structure' => [HumiqCatalogueFactory::structure('ONE', 'One'), HumiqCatalogueFactory::structure('TWO', 'Two')]]);
+    $joining = HumiqWorld::readyForHandover();
+    $structure = SalaryStructure::factory()->create(['humiq_structure_code' => 'TWO']);
+    $structure->update(['statutory' => array_replace_recursive($structure->statutory, ['gratuity' => ['in_ctc' => true], 'variable' => ['in_ctc' => true]])]);
+    $options = ['given' => ['pf' => false], 'amounts' => ['conveyance_allowance' => 1600]];
+    $breakup = app(OfferSalary::class)->withStructure($structure, 600000, 60000, $options, null, '2027-01-04')->toArray();
+    lifecycleFixture(fn () => $joining->offer->forceFill(['salary_breakup' => $breakup, 'salary_options' => $options])->save());
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee([
+            'Salary structure: Two (TWO)',
+            'Part of the CTC on this offer, so it has to be in HumIQ too: gratuity (the company\'s setting) and variable pay (the salary structure).',
+            'Enter in HumIQ for this person too: Conveyance allowance ₹1,600 a month.',
+            'Not given on this offer: PF. Switch it off for this person in HumIQ too.',
+        ])
+        ->fillForm(['humiq_grade_code' => 'G1'])
+        ->callMountedAction()
+        ->assertHasNoErrors();
+
+    // HumIQ works the salary out itself: it gets the CTC and the structure, never our breakup.
+    expect(HumiqWorld::sentEvents()[0]['data']['offer'])
+        ->salary_template->toBe('TWO')
+        ->not->toHaveKeys(['statutory', 'salary_breakup']);
 });
 
 test('a salary structure the chosen grade rules out is taken back before it can be sent', function (): void {

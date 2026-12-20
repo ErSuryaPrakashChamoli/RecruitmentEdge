@@ -8,6 +8,7 @@ use App\Mail\WebsiteEnquiryMail;
 use App\Models\User;
 use App\Models\WebsiteEnquiry;
 use App\Services\Export\ReportExportService;
+use App\Services\NameCase;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
@@ -37,7 +38,7 @@ final class WebsiteEnquiryService
     public function submit(array $data, ?string $ip, ?string $path): WebsiteEnquiry
     {
         $enquiry = TenantContext::current()->runWithoutTenant(fn (): WebsiteEnquiry => WebsiteEnquiry::query()->create([
-            'name' => mb_substr(trim((string) $data['name']), 0, 120),
+            'name' => mb_substr((string) NameCase::person((string) $data['name']), 0, 120),
             'email' => mb_strtolower(trim((string) $data['email'])),
             'company' => self::text($data['company'] ?? null, 160),
             'job_title' => self::text($data['job_title'] ?? null, 120),
