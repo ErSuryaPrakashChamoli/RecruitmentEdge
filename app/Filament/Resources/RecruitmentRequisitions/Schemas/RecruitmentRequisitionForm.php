@@ -9,6 +9,7 @@ use App\Filament\Support\AmountInput;
 use App\Filament\Support\ProfileOptionSelect;
 use App\Models\Employee;
 use App\Models\RecruitmentPipelineTemplate;
+use App\Models\RecruitmentRequisition;
 use App\Models\Shift;
 use App\Services\Metrics\MetricPeriod;
 use Filament\Forms\Components\DatePicker;
@@ -158,7 +159,10 @@ class RecruitmentRequisitionForm
                         DatePicker::make('opening_date')
                             ->default(fn (): string => MetricPeriod::now()->toDateString())
                             ->required(),
-                        DatePicker::make('closing_date'),
+                        DatePicker::make('closing_date')
+                            ->hint(fn (?RecruitmentRequisition $record): ?string => $record?->closingDateOverdueLabel())
+                            ->hintIcon(fn (?RecruitmentRequisition $record): ?string => $record?->closingDateOverdueLabel() !== null ? 'heroicon-o-exclamation-triangle' : null)
+                            ->hintColor('danger'),
                     ]),
                 Section::make('Hiring Pipeline')
                     ->description('The stages this requisition\'s candidates move through. The template is copied onto the requisition, so later template changes never alter it.')

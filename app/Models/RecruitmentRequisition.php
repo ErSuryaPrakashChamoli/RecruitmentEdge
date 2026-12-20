@@ -358,6 +358,41 @@ class RecruitmentRequisition extends Model
         return $this->opening_date !== null && $this->opening_date->toDateString() > MetricPeriod::now()->toDateString();
     }
 
+    /**
+     * Still Open although its planned closing date has gone by (the closing day itself is not late).
+     * On Hold, Closed and Cancelled requisitions are not late: somebody has already dealt with them.
+     *
+     * @param  Builder<RecruitmentRequisition>  $query
+     */
+    #[Scope]
+    protected function pastClosingDate(Builder $query): void
+    {
+        $query->where($query->qualifyColumn('status'), RequisitionStatus::Open->value)
+            ->whereDate($query->qualifyColumn('closing_date'), '<', MetricPeriod::now()->toDateString());
+    }
+
+    /**
+     * Whole days since the planned closing date of a requisition that is still Open; 0 when it is not
+     * late. The single-record twin of pastClosingDate().
+     */
+    public function daysPastClosingDate(): int
+    {
+        if ($this->status !== RequisitionStatus::Open || $this->closing_date === null) {
+            return 0;
+        }
+
+        $closing = CarbonImmutable::parse($this->closing_date->toDateString(), MetricPeriod::timezone());
+
+        return max(0, (int) $closing->diffInDays(MetricPeriod::now()->startOfDay(), false));
+    }
+
+    public function closingDateOverdueLabel(): ?string
+    {
+        $days = $this->daysPastClosingDate();
+
+        return $days > 0 ? "Overdue by {$days} ".str('day')->plural($days) : null;
+    }
+
     public function hasUnknownCloseDate(): bool
     {
         return in_array($this->status, [RequisitionStatus::Closed, RequisitionStatus::Cancelled], true) && $this->closed_at === null;

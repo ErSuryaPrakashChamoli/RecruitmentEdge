@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\AccessState;
 use App\Enums\CandidateStage;
 use App\Enums\FollowupStatus;
 use App\Enums\InterviewStatus;
@@ -19,7 +20,9 @@ use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruitmentFollowup;
+use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentSetting;
+use App\Models\User;
 use App\Services\Automation\AutomationRuleService;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\NotificationDispatchService;
@@ -29,19 +32,20 @@ use App\Services\RecruitmentSlaService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Throwable;
 
 /**
  * Threshold/time-driven proactive alerts (Section 40) that have no single triggering write —
- * vacancy ageing, SLA breaches, follow-up/interview/joining reminders, offer expiry, joiner
+ * vacancy ageing, requisitions past their closing date, SLA breaches, follow-up/interview/joining reminders, offer expiry, joiner
  * escalations, and recruiter/team underperformance. Every check reuses an existing service/query
  * rather than recomputing its own business rule, and every send goes through
  * NotificationDispatchService with a per-day (or per-date) dedupe key so repeated runs never
  * duplicate a notification. Scheduled hourly in routes/console.php.
  */
 #[Signature('notifications:dispatch-alerts')]
-#[Description('Scan for SLA breaches, ageing vacancies, due follow-ups, upcoming interviews/joinings, expiring offers, and underperformance, and raise persistent notifications for them')]
+#[Description('Scan for SLA breaches, ageing vacancies, requisitions past their closing date, due follow-ups, upcoming interviews/joinings, expiring offers, and underperformance, and raise persistent notifications for them')]
 class DispatchRecruitmentAlerts extends Command
 {
     public function handle(
@@ -53,6 +57,7 @@ class DispatchRecruitmentAlerts extends Command
     ): int {
         $checks = [
             'vacancy_ageing' => fn () => $this->checkVacancyAgeing($notifications, $analytics),
+            'requisition_closing_date' => fn () => $this->checkRequisitionsPastClosingDate($notifications),
             'open_sla_breaches' => fn () => $this->checkOpenSlaBreaches($notifications, $sla),
             'pipeline_stage_sla' => fn () => $this->checkPipelineStageSlaBreaches($notifications, $sla),
             'selected_without_offer' => fn () => $this->checkSelectedWithoutOffer($notifications),
@@ -116,6 +121,66 @@ class DispatchRecruitmentAlerts extends Command
                 "vacancy-ageing-{$requisition->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Tells every administrator (a requisitions.approve holder who may see it), and the recruiters
+     * and managers named on it, that an Open requisition is past its closing date and whom it was
+     * given to. Whoever may edit it is asked to act; the others are asked to go to their manager.
+     * Keyed on the closing date itself: told once, and again only if the date is moved and passes
+     * again. Until then it stays marked on the requisitions list, its menu badge and the Action Center.
+     */
+    private function checkRequisitionsPastClosingDate(NotificationDispatchService $notifications): int
+    {
+        $count = 0;
+        $administrators = null;
+
+        $requisitions = RecruitmentRequisition::query()
+            ->pastClosingDate()
+            ->with('designation', 'recruiters')
+            ->lazyById(500);
+
+        foreach ($requisitions as $requisition) {
+            $administrators ??= User::query()
+                ->membersOfCurrentTenant(fn (Builder $membership) => $membership->where('status', AccessState::Active->value))
+                ->get()
+                ->filter(fn (User $user): bool => $user->can('requisitions.approve'));
+
+            $recruiters = $requisition->recruiters->map(fn (Employee $recruiter): string => $recruiter->fullName())->join(', ', ' and ');
+            $position = $requisition->designation !== null ? "{$requisition->code} ({$requisition->designation->name})" : $requisition->code;
+            $assignment = $recruiters !== '' ? "given to {$recruiters}" : 'with no recruiter assigned';
+
+            $involved = Employee::query()
+                ->whereKey($requisition->involvedEmployeeIds())
+                ->with('user')
+                ->get()
+                ->map(fn (Employee $employee): ?User => $employee->user)
+                ->filter(fn (?User $user): bool => $user !== null && $user->can('view', $requisition));
+
+            $recipients = $administrators
+                ->filter(fn (User $user): bool => $user->can('approve', $requisition))
+                ->toBase()
+                ->merge($involved)
+                ->unique('id');
+
+            foreach ($recipients as $recipient) {
+                $mayEdit = $recipient->can('update', $requisition);
+
+                $notifications->alert(
+                    $recipient,
+                    'Recruitment',
+                    'Requisition past its closing date',
+                    "{$position}, {$assignment}, was due to close on {$requisition->closing_date->format('d M Y')} and is still open. "
+                        .($mayEdit ? 'Extend the closing date, put it on hold or close it.' : 'Ask your manager to extend the closing date, put it on hold or close it.'),
+                    'danger',
+                    RecruitmentRequisitionResource::getUrl($mayEdit ? 'edit' : 'view', ['record' => $requisition]),
+                    "requisition-past-closing-{$requisition->id}-{$requisition->closing_date->toDateString()}",
+                );
+                $count++;
+            }
         }
 
         return $count;

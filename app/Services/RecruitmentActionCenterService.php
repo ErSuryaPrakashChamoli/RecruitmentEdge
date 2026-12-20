@@ -23,6 +23,7 @@ use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruiterAction;
 use App\Models\RecruitmentFollowup;
+use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\Metrics\MetricPeriod;
@@ -62,6 +63,7 @@ class RecruitmentActionCenterService
             $this->selectedWithoutOffer($visibleIds),
             $this->offersExpiringSoon($visibleIds),
             $this->joiningDatePassedNotJoined($visibleIds),
+            $this->requisitionsPastClosingDate($user),
             $this->acceptedWithoutJoiningConfirmation($visibleIds),
             $this->offerAcceptancePending($visibleIds),
             $this->followupsDueToday($visibleIds),
@@ -363,6 +365,28 @@ class RecruitmentActionCenterService
             'priority' => 'attention',
             'count' => $count,
             'url' => RecruitmentFollowupResource::getUrl('index', ['filters' => ['status' => ['value' => FollowupStatus::Pending->value]]]),
+        ];
+    }
+
+    /**
+     * Open requisitions whose planned closing date has gone by: extend the date, put them on hold or
+     * close them.
+     *
+     * @return array{key: string, label: string, priority: string, count: int, url: string|null}
+     */
+    private function requisitionsPastClosingDate(?User $user): array
+    {
+        $count = RecruitmentRequisition::query()
+            ->when($user !== null, fn (Builder $q) => $q->visibleTo($user))
+            ->pastClosingDate()
+            ->count();
+
+        return [
+            'key' => 'requisitions_past_closing_date',
+            'label' => 'Open requisitions past their closing date',
+            'priority' => 'critical',
+            'count' => $count,
+            'url' => RecruitmentRequisitionResource::getUrl('index', ['filters' => ['past_closing_date' => ['isActive' => true]]]),
         ];
     }
 
