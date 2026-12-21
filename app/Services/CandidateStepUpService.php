@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Mail\CandidateStepUpCode;
 use App\Models\AuditLog;
+use App\Models\Candidate;
 use App\Models\CandidatePortalAccount;
 use DomainException;
 use Illuminate\Contracts\Session\Session;
@@ -16,7 +17,8 @@ use InvalidArgumentException;
 /**
  * Phase 8.8 (D8.8-001): the candidate email one-time-code step-up — the only implementation of it.
  *
- * - One active code per portal account: issuing replaces (invalidates) the previous one.
+ * - One active code per portal account: issuing replaces (invalidates) the previous one. A candidate
+ *   who answers an offer needs no account: the code is then theirs, sent to the email on their record.
  * - The code is 6 random digits (CSPRNG), emailed only, valid 10 minutes, 5 attempts.
  * - Only an HMAC of the code is kept, in the shared cache, bound to the account, the purpose and
  *   that issue's id — never the code itself, never in a log or audit row.
@@ -28,11 +30,14 @@ class CandidateStepUpService
 {
     public const string SESSION_KEY = 'portal.step_up';
 
-    public function issue(CandidatePortalAccount $account, string $purpose): void
+    /** Accepting or declining an offer opened with a link that staff copied (OfferResponseService). */
+    public const string OFFER_ANSWER = 'offer_answer';
+
+    public function issue(CandidatePortalAccount|Candidate $account, string $purpose): void
     {
         $this->ensurePurpose($purpose);
 
-        $limiterKey = "portal-step-up-issue:{$account->getKey()}";
+        $limiterKey = "portal-step-up-issue:{$this->subject($account)}";
 
         if (RateLimiter::tooManyAttempts($limiterKey, (int) config('portal.step_up.issue_limit'))) {
             AuditLog::asCandidate($account, fn () => AuditLog::record($account, 'portal_step_up_throttled', null, ['purpose' => $purpose]));
@@ -54,16 +59,20 @@ class CandidateStepUpService
             'expires_at' => now()->addMinutes($ttlMinutes)->getTimestamp(),
         ], now()->addMinutes($ttlMinutes)));
 
-        AuditLog::asCandidate($account, fn () => AuditLog::record($account, 'portal_step_up_issued', null, ['purpose' => $purpose, 'issue_id' => $issueId, 'channel' => 'email']));
+        AuditLog::asCandidate($account, fn () => AuditLog::record($account, 'portal_step_up_issued', null, ['purpose' => $purpose, 'issue_id' => $issueId, 'channel' => 'email',
+            // Staff can change a candidate's email, so where the code went stays on record.
+            ...($account instanceof Candidate ? ['email' => $account->email] : [])]));
 
-        Mail::to($account->email)->send(new CandidateStepUpCode((string) $account->candidate?->full_name, $code, $ttlMinutes));
+        $candidate = $account instanceof Candidate ? $account : $account->candidate;
+
+        Mail::to($account->email)->send(new CandidateStepUpCode((string) $candidate?->full_name, $code, $ttlMinutes, forOffer: $purpose === self::OFFER_ANSWER));
     }
 
     /**
      * True when $code is the account's active code for $purpose; the code is then consumed and the
      * step-up recorded in $session. Every other outcome counts as an attempt (or finds no code).
      */
-    public function verify(CandidatePortalAccount $account, string $purpose, string $code, Session $session): bool
+    public function verify(CandidatePortalAccount|Candidate $account, string $purpose, string $code, Session $session): bool
     {
         $this->ensurePurpose($purpose);
 
@@ -99,7 +108,7 @@ class CandidateStepUpService
 
         if ($verified) {
             $session->migrate(true);
-            $session->put(self::SESSION_KEY, ['account' => $account->getKey(), 'purpose' => $purpose, 'verified_at' => now()->getTimestamp()]);
+            $session->put(self::SESSION_KEY, ['account' => $this->subject($account), 'purpose' => $purpose, 'verified_at' => now()->getTimestamp()]);
         }
 
         return $verified;
@@ -108,13 +117,13 @@ class CandidateStepUpService
     /**
      * Whether this session completed a step-up for this account and purpose within the window.
      */
-    public function isSatisfied(CandidatePortalAccount $account, string $purpose, Session $session, ?int $freshForMinutes = null): bool
+    public function isSatisfied(CandidatePortalAccount|Candidate $account, string $purpose, Session $session, ?int $freshForMinutes = null): bool
     {
         $state = $session->get(self::SESSION_KEY);
         $window = ($freshForMinutes ?? (int) config('portal.step_up.fresh_for_minutes')) * 60;
 
         return is_array($state)
-            && ($state['account'] ?? null) === $account->getKey()
+            && ($state['account'] ?? null) === $this->subject($account)
             && ($state['purpose'] ?? null) === $purpose
             && is_int($state['verified_at'] ?? null)
             && $state['verified_at'] >= now()->getTimestamp() - $window;
@@ -127,18 +136,26 @@ class CandidateStepUpService
         }
     }
 
-    private function hash(CandidatePortalAccount $account, string $purpose, string $issueId, string $code): string
+    private function hash(CandidatePortalAccount|Candidate $account, string $purpose, string $issueId, string $code): string
     {
-        return hash_hmac('sha256', implode('|', ['candidate-step-up', $account->getKey(), $account->public_id, $purpose, $issueId, $code]), (string) config('app.key'));
+        return hash_hmac('sha256', implode('|', ['candidate-step-up', $this->subject($account), $account instanceof Candidate ? $account->candidate_code : $account->public_id, $purpose, $issueId, $code]), (string) config('app.key'));
     }
 
-    private function codeKey(CandidatePortalAccount $account): string
+    private function codeKey(CandidatePortalAccount|Candidate $account): string
     {
-        return "portal:step-up:{$account->getKey()}";
+        return "portal:step-up:{$this->subject($account)}";
     }
 
-    private function lockKey(CandidatePortalAccount $account): string
+    private function lockKey(CandidatePortalAccount|Candidate $account): string
     {
-        return "portal:step-up-lock:{$account->getKey()}";
+        return "portal:step-up-lock:{$this->subject($account)}";
+    }
+
+    /**
+     * Keeps the codes of an account and of a candidate with the same id apart.
+     */
+    private function subject(CandidatePortalAccount|Candidate $account): int|string
+    {
+        return $account instanceof Candidate ? "candidate-{$account->getKey()}" : $account->getKey();
     }
 }

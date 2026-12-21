@@ -8,6 +8,7 @@ use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTab
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
@@ -85,6 +86,7 @@ class CandidateActions
             ...self::entries('offer', [
                 [OffersTable::releaseAction(), 'Release offer', 'send approve issue offer letter', 'offers.release'],
                 [OffersTable::sendOfferLinkAction(), 'Send offer link again', 'resend email candidate accept decline answer', 'offers.manage'],
+                [OffersTable::copyOfferLinkAction(), 'Copy offer link', 'share whatsapp url candidate accept decline', 'offers.manage'],
                 [OffersTable::changeStatusAction(), 'Update offer status', 'change accepted rejected declined negotiation', 'offers.manage'],
                 [OffersTable::chooseOfferLetterAction(), 'Choose offer letter', 'select template format', 'offers.manage'],
                 [OffersTable::customizeOfferLetterAction(), 'Edit offer letter', 'customize customise wording template', 'offer-letters.manage'],
@@ -94,6 +96,7 @@ class CandidateActions
             ...self::entries('joining', [
                 [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar passport national id family address education experience shift manager employment joining', 'joining.confirm'],
                 [RequestPreboardingAction::make(), 'Send preboarding link', 'ask candidate joining form details documents kyc email', 'joining.confirm'],
+                [VerifyJoiningDetailsAction::make(), 'Verify joining details', 'check approve kyc onboarding preboarding documentation', 'joining.confirm'],
                 [CandidateJoiningsTable::confirmAction()->requiresConfirmation(), 'Confirm joining', 'joining date doj confirmed', 'joining.confirm'],
                 [CandidateJoiningsTable::markJoinedAction(), 'Mark candidate as joined', 'onboard joined doj', 'joining.confirm'],
                 [CandidateJoiningsTable::markDocumentsCompletedAction(), 'Mark documents completed', 'verified papers joining', 'joining.confirm'],

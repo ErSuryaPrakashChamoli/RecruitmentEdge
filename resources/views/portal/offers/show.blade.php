@@ -31,7 +31,25 @@
 
     @if ($blocker !== null)
         <x-portal.card :title="$accepted ? 'Offer accepted' : 'Nothing to answer'">
-            <p class="text-sm">{{ $blocker }}@if ($accepted && $offer->accepted_at) Your recruiter will contact you about joining.@endif</p>
+            <p class="text-sm">{{ $blocker }}@if ($accepted && $offer->accepted_at) {{ filled($offer->candidateApplication->candidate->email) ? 'Next, we email you a link to fill in your joining details and upload your documents.' : 'Your recruiter will contact you about joining.' }}@endif</p>
+        </x-portal.card>
+    @elseif ($answerUrl === null)
+        <x-portal.card title="Your answer" :description="'Please read the offer letter first. Before you accept or decline, we make sure that it is you: we email a code to '.$maskedEmail.'.'">
+            <form method="POST" action="{{ $codeUrl }}">
+                @csrf
+                <button type="submit" class="{{ session('codeSent') ? 'rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted' : 'rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90' }}">{{ session('codeSent') ? 'Email me a new code' : 'Email me the code' }}</button>
+            </form>
+
+            <form method="POST" action="{{ $checkCodeUrl }}" class="mt-6 flex flex-col gap-4 border-t border-line pt-4">
+                @csrf
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                    6-digit code from the email
+                    <input type="text" name="code" inputmode="numeric" maxlength="12" autocomplete="one-time-code" required class="@include('portal.partials.input-class')">
+                </label>
+                <button type="submit" class="self-start rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90">Continue</button>
+            </form>
+
+            <p class="mt-4 text-xs text-ink-muted">Not your email address? Please contact your recruiter.</p>
         </x-portal.card>
     @else
         <x-portal.card title="Your answer" description="Please read the offer letter first. Your answer is final: to change it later, contact your recruiter.">

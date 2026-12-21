@@ -19,6 +19,7 @@ use App\Models\CandidatePortalAccount;
 use App\Models\Employee;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqOutbox;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -29,14 +30,24 @@ use Illuminate\Validation\ValidationException;
  * Preboarding: a selected candidate's details for the HR system (OnboardingSections), asked from the candidate through
  * their portal and completed by the recruiter, before RMS hands the hire over to HumIQ.
  *
- * - request() emails the candidate the link and opens the form; asked again, it reopens a submitted one;
+ * - request() emails the candidate the link and opens the form; asked again, it reopens a submitted one. The first time
+ *   is by itself, once the offer is accepted (App\Listeners\AskForJoiningDetails);
+ * - remind() emails them again while they have not submitted;
  * - save() keeps any section, half finished or not: what is written must be well formed, nothing has to be there;
- * - submit() is the candidate's "this is all": only once nothing is missing. The form is then closed to them.
+ * - submit() is the candidate's "this is all": only once nothing is missing. The form is then closed to them;
+ * - markVerified() is the recruiter's "this is right" (JoiningVerificationService). Whatever changes later undoes it.
  *
  * Who filled what is audited by section, never by value. A change after the hand-over goes to HumIQ (HumiqOutbox).
  */
 class CandidateOnboardingService
 {
+    /** Days between two reminders, and between them for somebody who joins within SOON_DAYS. */
+    public const int REMIND_EVERY_DAYS = 7;
+
+    public const int REMIND_SOON_EVERY_DAYS = 3;
+
+    public const int SOON_DAYS = 21;
+
     public function __construct(
         private readonly CandidatePortalService $portal,
         private readonly CandidateTimelineService $timeline,
@@ -73,31 +84,97 @@ class CandidateOnboardingService
 
     /**
      * Emails the candidate the preboarding link: to set a password first if they have none. The link is never shown to
-     * staff (CandidatePortalService::invite()).
+     * staff (CandidatePortalService::invite()). The email names what they still have to correct.
+     *
+     * @param  Employee|null  $actor  null when RMS asks by itself
+     * @param  string|null  $note  what to correct in the details, in words the candidate reads
      *
      * @throws DomainException when the person is no longer to join, or has no usable email address
      */
-    public function request(CandidateJoining $joining, ?Employee $actor): void
+    public function request(CandidateJoining $joining, ?Employee $actor, ?string $note = null): void
     {
-        if (! in_array($joining->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true)) {
+        if (! $joining->isToCome()) {
             throw new DomainException("The joining is {$joining->status->label()}: there is nothing left to ask the candidate.");
         }
 
         $candidate = $joining->candidateApplication->candidate;
 
-        $account = DB::transaction(function () use ($candidate, $actor): CandidatePortalAccount {
+        $account = DB::transaction(function () use ($candidate, $actor, $note): CandidatePortalAccount {
             $account = $this->portal->grantAccess($candidate, $actor);
             $detail = $this->locked($candidate);
             $again = $detail->requested_at !== null;
-            $detail->fill(['requested_at' => now(), 'requested_by' => $actor?->id, 'submitted_at' => null])->save();
+            $detail->fill([
+                'requested_at' => now(), 'requested_by' => $actor?->id, 'reminded_at' => null, 'submitted_at' => null,
+                // An earlier note stands until the candidate submits again.
+                ...(filled($note) ? ['correction_note' => trim($note), 'details_verified_at' => null, 'details_verified_by' => null] : []),
+            ])->save();
 
             AuditLog::record($candidate, $again ? 'preboarding_requested_again' : 'preboarding_requested', null, ['email' => $account->email]);
             $this->timeline->record($candidate, TimelineEventType::PortalAccess, $again ? 'Asked again for the joining details' : 'Asked for the joining details',
-                source: TimelineSource::Recruiter, actor: $actor);
+                source: $actor !== null ? TimelineSource::Recruiter : TimelineSource::System, actor: $actor);
 
             return $account;
         });
 
+        $this->mailLink($joining, $candidate, $account);
+    }
+
+    /**
+     * Emails the link once more to a candidate who has not submitted, when it is time to (joinings:remind-details). Taken
+     * first, so that two runs never send it twice.
+     *
+     * @return bool whether the candidate was reminded
+     */
+    public function remind(CandidateJoining $joining): bool
+    {
+        $candidate = $joining->candidateApplication?->candidate;
+        $detail = $candidate?->onboardingDetail;
+
+        if ($detail === null || ! $this->isReminderDue($joining, $detail)) {
+            return false;
+        }
+
+        // Access that staff took away stays away.
+        $account = CandidatePortalAccount::query()->where('candidate_id', $candidate->id)->where('is_active', true)->first();
+
+        if ($account === null) {
+            return false;
+        }
+
+        $isTaken = CandidateOnboardingDetail::query()->whereKey($detail->id)->whereNull('submitted_at')
+            ->where('requested_at', $detail->requested_at)->where('reminded_at', $detail->reminded_at)
+            ->update(['reminded_at' => now()]) === 0;
+
+        if ($isTaken) {
+            return false;
+        }
+
+        $this->mailLink($joining, $candidate, $account, isReminder: true);
+        AuditLog::record($candidate, 'preboarding_reminded', null, ['email' => $account->email]);
+
+        return true;
+    }
+
+    /**
+     * Counted in days of the business calendar since the candidate last heard from us: closer together shortly before
+     * they join, and no more once the joining date has passed.
+     */
+    private function isReminderDue(CandidateJoining $joining, CandidateOnboardingDetail $detail): bool
+    {
+        if (! $joining->isToCome() || $detail->requested_at === null || $detail->submitted_at !== null) {
+            return false;
+        }
+
+        $today = MetricPeriod::now()->toDateString();
+        $joinsOn = $joining->expected_doj?->toDateString();
+        $gap = $joinsOn !== null && $joinsOn <= MetricPeriod::now()->addDays(self::SOON_DAYS)->toDateString() ? self::REMIND_SOON_EVERY_DAYS : self::REMIND_EVERY_DAYS;
+        $lastHeard = MetricPeriod::businessDate(max($detail->requested_at, $detail->reminded_at ?? $detail->requested_at));
+
+        return ($joinsOn === null || $joinsOn >= $today) && $lastHeard <= MetricPeriod::now()->subDays($gap)->toDateString();
+    }
+
+    private function mailLink(CandidateJoining $joining, Candidate $candidate, CandidatePortalAccount $account, bool $isReminder = false): void
+    {
         $hasPassword = filled($account->getRawOriginal('password'));
 
         Mail::to($account->email)->send(new CandidatePreboardingLink(
@@ -105,7 +182,59 @@ class CandidateOnboardingService
             $hasPassword ? route('portal.preboarding.show') : $this->portal->passwordLink($account),
             $hasPassword,
             $joining->expected_doj?->format('j F Y'),
+            $this->corrections($candidate),
+            $isReminder,
         ));
+    }
+
+    /**
+     * What the recruiter asked the candidate to put right and they have not yet: the note on their details, and each
+     * refused document without a newer copy.
+     *
+     * @return list<string>
+     */
+    public function corrections(Candidate $candidate): array
+    {
+        $documents = CandidateDocument::query()->where('candidate_id', $candidate->id)->orderBy('id')->get()->toBase();
+
+        $refused = $documents
+            ->filter(fn (CandidateDocument $document): bool => $document->status === DocumentStatus::Rejected && filled($document->rejection_reason)
+                && ! $documents->contains(fn (CandidateDocument $newer): bool => $newer->id > $document->id
+                    && $newer->document_type === $document->document_type && $newer->status !== DocumentStatus::Rejected))
+            ->map(fn (CandidateDocument $document): string => "{$document->document_type->label()}: {$document->rejection_reason}");
+
+        return array_values(array_filter([$this->of($candidate)->correction_note, ...$refused->values()->all()]));
+    }
+
+    /**
+     * What an earlier joining of this person asked for and verified does not count for a new one.
+     */
+    public function startAgain(int $candidateId): void
+    {
+        CandidateOnboardingDetail::query()->where('candidate_id', $candidateId)->update([
+            'requested_at' => null, 'requested_by' => null, 'reminded_at' => null, 'submitted_at' => null,
+            'correction_note' => null, 'details_verified_at' => null, 'details_verified_by' => null,
+        ]);
+    }
+
+    /**
+     * The recruiter's check of the details (JoiningVerificationService::verifyDetails()).
+     *
+     * @throws DomainException naming what is missing
+     */
+    public function markVerified(Candidate $candidate, ?Employee $actor): void
+    {
+        DB::transaction(function () use ($candidate, $actor): void {
+            $detail = $this->locked($candidate);
+            $missing = $this->missing($candidate, array_values(array_diff($this->requiredSections(), [OnboardingSections::DOCUMENTS])));
+
+            if ($missing !== [] || ! $detail->exists) {
+                throw new DomainException($missing !== [] ? 'Still needed — '.implode(' ', OnboardingSections::lines($missing)) : 'There are no details to verify yet.');
+            }
+
+            $detail->fill(['details_verified_at' => now(), 'details_verified_by' => $actor?->id])->save();
+            AuditLog::record($candidate, 'onboarding_details_verified', null, ['verified_at' => $detail->details_verified_at->toIso8601String()]);
+        });
     }
 
     /**
@@ -152,8 +281,7 @@ class CandidateOnboardingService
                 return [];
             }
 
-            $detail->details_encrypted = $after;
-            $detail->save();
+            $detail->fill(['details_encrypted' => $after, 'details_verified_at' => null, 'details_verified_by' => null])->save();
 
             $record = fn () => AuditLog::record($candidate, 'onboarding_details_updated', null, ['sections' => $changed]);
             $by !== null ? AuditLog::asCandidate($by, $record) : $record();
@@ -185,11 +313,13 @@ class CandidateOnboardingService
                 throw new DomainException('These details are already submitted.');
             }
 
-            $detail->fill(['submitted_at' => now()])->save();
+            $detail->fill(['submitted_at' => now(), 'correction_note' => null])->save();
 
-            if ($joining->documents_status === DocumentStatus::Pending && $this->documentTypes($candidate) !== []) {
+            if (in_array($joining->documents_status, [DocumentStatus::Pending, DocumentStatus::Rejected], true) && $this->documentTypes($candidate) !== []) {
                 $joining->update(['documents_status' => DocumentStatus::Submitted]);
             }
+
+            app(JoiningVerificationService::class)->settleDocuments($joining);
 
             AuditLog::asCandidate($account, fn () => AuditLog::record($candidate, 'preboarding_submitted', null, ['submitted_at' => $detail->submitted_at->toIso8601String()]));
             $this->timeline->record($candidate, TimelineEventType::ProfileUpdated, 'You submitted your joining details', source: TimelineSource::CandidatePortal,
@@ -202,7 +332,7 @@ class CandidateOnboardingService
             $joining->candidateApplication->recruiter?->user,
             'Joining',
             'Joining details submitted',
-            "{$candidate->full_name} filled in their joining details. Check them, add the employment details and hand over.",
+            "{$candidate->full_name} filled in their joining details. Verify the documents and the details, add the employment details, then hand over.",
             'success',
             CandidateJoiningResource::getUrl('onboarding', ['record' => $joining]),
             "preboarding-submitted-{$joining->id}-".now()->timestamp,

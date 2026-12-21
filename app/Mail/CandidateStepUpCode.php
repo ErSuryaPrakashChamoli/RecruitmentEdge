@@ -42,6 +42,7 @@ class CandidateStepUpCode extends Mailable implements ShouldBeEncrypted, ShouldQ
         public readonly string $candidateName,
         public readonly string $code,
         public readonly int $validMinutes,
+        public readonly bool $forOffer = false,
     ) {
         $this->onQueue('security');
         $this->organisationName = Branding::tenantName();

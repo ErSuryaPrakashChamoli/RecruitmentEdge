@@ -317,6 +317,7 @@ final class TenantSchema
             'shift_id' => 'shifts',
         ],
         'candidate_onboarding_details' => [
+            'details_verified_by' => 'employees',
             'requested_by' => 'employees',
         ],
         'candidate_portal_accounts' => [

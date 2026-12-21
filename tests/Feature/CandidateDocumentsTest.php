@@ -79,14 +79,14 @@ test('the joining documents form saves status and remarks', function (): void {
     Livewire::test(JoiningDocumentsRelationManager::class, ['ownerRecord' => $joining, 'pageClass' => EditCandidateJoining::class])
         ->callAction(TestAction::make('create')->table(), data: [
             'document_type' => DocumentType::IdProof->value,
-            'status' => DocumentStatus::Rejected->value,
+            'status' => DocumentStatus::Pending->value,
             'remarks' => 'Blurry scan',
         ])
         ->assertHasNoFormErrors();
 
     $document = $joining->documents()->sole();
 
-    expect($document->status)->toBe(DocumentStatus::Rejected)
+    expect($document->status)->toBe(DocumentStatus::Pending)
         ->and($document->remarks)->toBe('Blurry scan')
         ->and($document->candidate_id)->toBe($joining->candidateApplication->candidate_id);
 });

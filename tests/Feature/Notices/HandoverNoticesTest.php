@@ -5,6 +5,7 @@ use App\Enums\EmployeeStatus;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Mail\StaffNoticeMail;
 use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\JoiningVerificationService;
 use App\Services\Lifecycle\LifecycleGuard;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
@@ -75,6 +76,19 @@ test('once the new copy is in RMS, whoever handed the person over is told to sen
         ->and(bellLinkOf($this->humiq->admin, 'New copies are ready for HumIQ'))->toBe(CandidateJoiningResource::getUrl('view', ['record' => $handover->candidate_joining_id]))
         ->and(bellOf($recruiter))->not->toHaveKey('New copies are ready for HumIQ')
         ->and(Mail::queued(StaffNoticeMail::class)->sole()->hasTo($this->humiq->admin->email))->toBeTrue();
+});
+
+test('a new copy is announced once the recruiter has verified it, as the hand-over waits for that', function (): void {
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    $recruiter = HumiqWorld::recruiterOf($handover->candidateApplication);
+    HumiqWorld::postFixture($this->humiq->connection, 'document.correction_requested')->assertStatus(202);
+    actingAs($recruiter);
+
+    $document = HumiqWorld::uploadIdProof($handover, "%PDF-1.4 clear scan\n", DocumentStatus::Submitted);
+    expect(bellOf($this->humiq->admin))->toBe([]);
+
+    app(JoiningVerificationService::class)->verifyDocument($document, $recruiter);
+    expect(bellOf($this->humiq->admin))->toHaveKey('New copies are ready for HumIQ');
 });
 
 test('nobody is told to send it while HumIQ would receive nothing new', function (string $content, DocumentStatus $status): void {

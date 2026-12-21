@@ -201,10 +201,10 @@ class HumiqIntegration extends Page implements HasTable
                     Toggle::make('handover_requires_confirmed_joining')->label('A hand-over needs the candidate\'s joining confirmed'),
                     Select::make('handover_documents')->label('A hand-over needs the joining documents')
                         ->options(HumiqHandovers::documentOptions())->required()
-                        ->helperText('HumIQ HR verifies every document again before the person joins.'),
+                        ->helperText('The recruiter verifies them in RMS, and HumIQ HR once more before the person joins.'),
                     CheckboxList::make('handover_details')->label('A hand-over needs these details filled in')
                         ->options(HumiqHandovers::detailOptions())->columns(2)->bulkToggleable()
-                        ->helperText('Filled by the candidate through the preboarding link, or by the recruiter. What HumIQ itself requires is always needed too.'),
+                        ->helperText('Filled by the candidate through the preboarding link, or by the recruiter, and verified by the recruiter. What HumIQ itself requires is always needed too.'),
                     Toggle::make('enabled')->label('Switch on now')->visible(fn (): bool => $this->connection() === null),
                 ])
                 ->action(function (array $data): void {

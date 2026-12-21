@@ -22,6 +22,7 @@ class EditOffer extends EditRecord
         return [
             OffersTable::releaseAction(),
             OffersTable::sendOfferLinkAction(),
+            OffersTable::copyOfferLinkAction(),
             OffersTable::requestRevisionAction(),
             OffersTable::customizeOfferLetterAction(),
             OffersTable::resetOfferLetterAction(),

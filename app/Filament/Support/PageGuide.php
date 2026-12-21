@@ -273,7 +273,8 @@ class PageGuide
                     'Click "New offer" and enter the CTC (per year or per month), the valid-until date and the expected joining date.',
                     'Check the offer letter, then use "Release Offer": the candidate gets an email with a private link. Releasing needs its own permission.',
                     'The candidate accepts or declines on that link, and the offer and the stage change by themselves. Use "Change Status" only for an answer given on paper or by phone, and "Request revision" if the terms change.',
-                    'An accepted offer creates the joining record for you.',
+                    'To send the link yourself, for example on WhatsApp, use "Copy offer link". Before answering, the candidate then enters a code we email them.',
+                    'An accepted offer creates the joining record for you, and the candidate is emailed the form for their joining details.',
                 ],
                 'next' => CandidateJoiningResource::class,
             ],
@@ -281,9 +282,11 @@ class PageGuide
                 'purpose' => 'From accepted offer to first day, documents and hand-over to HR.',
                 'steps' => [
                     'Confirm the joining date with the candidate.',
+                    'The candidate fills in their details and uploads their documents by an emailed link, with reminders until they submit. The Documentation column shows how far they are.',
+                    'Open "Onboarding details" and compare: verify each document, or reject it with a reason so the candidate can send a new one, then use "Verify details".',
+                    'Hand the person over to HumIQ once everything is verified, or ask the manager who may do it.',
                     'On the first day use "Mark Joined". If the person does not come, use "No Show" or "Dropout" with a reason.',
-                    'Check the documents and mark them completed.',
-                    'Open the record and hand it over to HumIQ if it is connected, or use "Convert to Employee".',
+                    'Without HumIQ: mark the documents completed and use "Convert to Employee".',
                     'When every opening is filled, close the requisition.',
                 ],
                 'next' => RecruitmentRequisitionResource::class,
@@ -418,7 +421,7 @@ class PageGuide
             LocationResource::class => ['purpose' => 'Your offices, used on requisitions and offers.', 'steps' => ['Add each office with its city.', 'Archive one that is no longer used; history keeps its name.']],
             ShiftResource::class => ['purpose' => 'Working hours people are hired for, chosen on a requisition.', 'steps' => ['Add each shift with the same code and timings it has in HumIQ.', 'Archive one that is no longer used; history keeps its name.']],
             UserResource::class => ['purpose' => 'Who can sign in and what they may do.', 'steps' => ['Invite a person by email and give them a role.', 'Change the role when their work changes.', 'Suspend access when someone leaves.']],
-            HumiqIntegration::class => ['purpose' => 'Connects RecruitmentEdge to HumIQ, so people who join are handed over to HR.', 'steps' => ['Enter the connection details from HumIQ and test them.', 'Hand over a joined candidate from the Joining & Handover record.'], 'next' => CandidateJoiningResource::class],
+            HumiqIntegration::class => ['purpose' => 'Connects RecruitmentEdge to HumIQ, so people who join are handed over to HR.', 'steps' => ['Enter the connection details from HumIQ and test them.', 'Hand over a selected candidate from their joining record, once their documents and details are verified.'], 'next' => CandidateJoiningResource::class],
         ];
     }
 }

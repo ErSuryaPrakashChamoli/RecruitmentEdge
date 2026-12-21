@@ -15,15 +15,16 @@ use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Offer;
 use App\Models\User;
+use App\Services\JoiningVerificationService;
 use App\Services\Notices\HandoverNotices;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * From "HumIQ needs a correction" to the hand-over that carries it. The recruiter corrects or uploads, but only somebody
- * who may hand over can send it to HumIQ (HumiqHandovers::mayApprove()), so that person is told as soon as the new copies
- * are in, or when the recruiter asks them to.
+ * From "HumIQ needs a correction" to the hand-over that carries it. The recruiter corrects, uploads and verifies, but only
+ * somebody who may hand over can send it to HumIQ (HumiqHandovers::mayApprove()), so that person is told as soon as the
+ * new copies are in and verified, or when the recruiter asks them to.
  *
  * HumIQ takes a corrected file with the next event that carries documents and knows it by its SHA-256. A request is
  * therefore settled once a later event carried another file of the same type, and its new copy is ready once RMS holds a
@@ -36,6 +37,7 @@ class HumiqCorrections
         private readonly HumiqDocuments $documents,
         private readonly HumiqHandovers $handovers,
         private readonly HandoverNotices $notices,
+        private readonly JoiningVerificationService $verification,
     ) {}
 
     /**
@@ -118,7 +120,8 @@ class HumiqCorrections
     }
 
     /**
-     * Once every file HumIQ asked for is in RMS, tells whoever may hand over to send it; not while one is still missing.
+     * Once every file HumIQ asked for is in RMS and verified, tells whoever may hand over to send it; not while one is still
+     * missing or to be verified, as the hand-over would be refused.
      */
     public function tellWhenReady(int $candidateId, ?int $uploadedByUserId): void
     {
@@ -127,7 +130,7 @@ class HumiqCorrections
         foreach ($handovers as $handover) {
             $corrections = $this->open((int) $handover->candidate_application_id);
 
-            if ($corrections->isNotEmpty() && $corrections->every->isReplaced) {
+            if ($corrections->isNotEmpty() && $corrections->every->isReplaced && ! $this->awaitsVerification($handover)) {
                 $this->notices->correctionsReady($handover, $corrections, $uploadedByUserId);
             }
         }
@@ -229,6 +232,11 @@ class HumiqCorrections
         $candidate = Candidate::query()->withTrashed()->find($event?->candidate_id);
 
         return collect($offer !== null && $candidate !== null ? $this->documents->files($offer, $candidate) : []);
+    }
+
+    private function awaitsVerification(HumiqHandover $handover): bool
+    {
+        return HumiqHandovers::needsDocuments() && $handover->candidate !== null && $this->verification->waitingDocuments($handover->candidate)->isNotEmpty();
     }
 
     private function isClosed(int $applicationId): bool

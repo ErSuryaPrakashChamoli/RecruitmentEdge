@@ -58,6 +58,9 @@ Route::middleware('throttle:portal-actions')->prefix('offers/{offer}')->name('of
     Route::get('/', [OfferController::class, 'show'])->name('show');
     Route::get('letter', [OfferController::class, 'letter'])->name('letter');
     Route::post('answer', [OfferController::class, 'answer'])->name('answer');
+    // Opened with a link the recruiter copied: an answer also needs a code emailed to the candidate.
+    Route::post('code', [OfferController::class, 'sendCode'])->name('code');
+    Route::post('code/check', [OfferController::class, 'checkCode'])->name('code.check');
 });
 
 // Self-scheduling: a valid signature OR the owning signed-in candidate (checked in the controller).

@@ -5,8 +5,11 @@ namespace App\Filament\Resources\CandidateJoinings\Pages;
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\CandidateJoinings\RelationManagers\DocumentsRelationManager;
 use App\Filament\Resources\CandidateJoinings\Schemas\OnboardingDetailsForm;
+use App\Filament\Resources\Candidates\RelationManagers\DocumentsRelationManager as CandidateDocumentsRelationManager;
 use App\Models\CandidateJoining;
 use App\Models\Offer;
 use App\Models\User;
@@ -22,12 +25,14 @@ use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\On;
 
 /**
  * "Onboarding details" of a joining: what the HR team needs before the person is handed over — the employment details the
- * recruiter settles, and the candidate's own, filled by them through the preboarding link or here.
+ * recruiter settles, the candidate's own, filled by them through the preboarding link or here, and their documents.
  */
 class OnboardingDetails extends EditRecord
 {
@@ -45,11 +50,19 @@ class OnboardingDetails extends EditRecord
     public function getSubheading(): string
     {
         $detail = app(CandidateOnboardingService::class)->of($this->joining()->candidateApplication->candidate);
+        $on = fn (Carbon $moment): string => $moment->copy()->setTimezone(MetricPeriod::timezone())->format('d M Y, h:i A');
 
-        return match (true) {
-            $detail->submitted_at !== null => 'The candidate submitted their details on '.$detail->submitted_at->setTimezone(MetricPeriod::timezone())->format('d M Y, h:i A').'.',
-            $detail->requested_at !== null => 'Preboarding link sent on '.$detail->requested_at->setTimezone(MetricPeriod::timezone())->format('d M Y, h:i A').'. The candidate has not submitted yet.',
+        $progress = match (true) {
+            $detail->submitted_at !== null => "The candidate submitted their details on {$on($detail->submitted_at)}.",
+            $detail->requested_at !== null => "Preboarding link sent on {$on($detail->requested_at)}. The candidate has not submitted yet."
+                .($detail->reminded_at !== null ? " Last reminder: {$on($detail->reminded_at)}." : ''),
             default => 'The candidate has not been asked yet: send the preboarding link, or fill everything in here.',
+        };
+
+        return $progress.match (true) {
+            $detail->details_verified_at !== null => " Details verified on {$on($detail->details_verified_at)}".($detail->detailsVerifiedBy !== null ? " by {$detail->detailsVerifiedBy->fullName()}" : '').'.',
+            $detail->submitted_at !== null => ' Verify the documents and the details before the hand-over.',
+            default => '',
         };
     }
 
@@ -58,19 +71,30 @@ class OnboardingDetails extends EditRecord
         return OnboardingDetailsForm::configure($schema, function (CandidateJoining $joining): array {
             $handovers = app(HumiqHandovers::class);
 
-            return [...$handovers->missingDetails($joining), ...($handovers->placement($joining)?->placeProblems($handovers->required()) ?? [])];
+            return [
+                ...$handovers->missingDetails($joining),
+                ...($handovers->placement($joining)?->placeProblems($handovers->required()) ?? []),
+                ...($joining->isToCome() ? $handovers->unverified($joining) : []),
+            ];
         });
     }
 
+    /**
+     * Shows what is still needed anew once a document in the table below was verified or rejected.
+     */
+    #[On(CandidateDocumentsRelationManager::DOCUMENTS_CHECKED)]
+    public function refreshWhatIsNeeded(): void {}
+
     public function getRelationManagers(): array
     {
-        return [];
+        return [DocumentsRelationManager::class];
     }
 
     protected function getHeaderActions(): array
     {
         return [
             RequestPreboardingAction::make(),
+            VerifyJoiningDetailsAction::make(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
         ];

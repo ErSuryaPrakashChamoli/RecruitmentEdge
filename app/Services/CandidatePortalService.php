@@ -474,7 +474,7 @@ class CandidatePortalService
         return CandidateDocument::query()
             ->where('candidate_id', $account->candidate_id)
             ->latest()
-            ->get(['id', 'document_type', 'status', 'created_at']);
+            ->get(['id', 'document_type', 'status', 'rejection_reason', 'created_at']);
     }
 
     /**

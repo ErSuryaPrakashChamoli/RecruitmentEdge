@@ -4,8 +4,11 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\OfferStatus;
 use App\Enums\RejectionCategory;
+use App\Filament\Resources\Offers\Pages\EditOffer;
 use App\Filament\Resources\Offers\Pages\ListOffers;
+use App\Filament\Resources\Offers\Pages\ViewOffer;
 use App\Mail\CandidateOfferLink;
+use App\Mail\CandidateStepUpCode;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
@@ -180,7 +183,7 @@ test('the candidate downloads the letter as it was issued', function (): void {
     expect($this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf')->getContent())->toBe(offerResponses()->letter($offer)->contents());
 });
 
-test('staff can send the link again but never see it', function (): void {
+test('staff can send the emailed link again but never see it', function (): void {
     $offer = releasedOffer();
     actingAs($this->user);
 
@@ -191,4 +194,92 @@ test('staff can send the link again but never see it', function (): void {
         ->assertNotified('Offer link sent');
 
     Mail::assertQueued(CandidateOfferLink::class, 2);
+});
+
+test('a link that staff copied shows the offer, but takes no answer without the emailed code', function (): void {
+    $offer = releasedOffer();
+
+    $this->get(offerResponses()->linkForStaff($offer))->assertOk()->assertSee($offer->offer_code)->assertSee('Email me the code')
+        ->assertDontSee('rahul@example.test')->assertDontSee('Accept the offer');
+
+    $this->post(offerResponses()->signed('portal.offers.answer', $offer, isCopied: true, parameters: ['release' => 1]), ['answer' => 'accept', 'agree' => '1'])
+        ->assertSessionHasErrors('code');
+
+    expect($offer->fresh()->status)->toBe(OfferStatus::Released);
+});
+
+test('with the emailed code the candidate answers through a copied link', function (): void {
+    $offer = releasedOffer();
+    $link = offerResponses()->linkForStaff($offer);
+    $check = offerResponses()->signed('portal.offers.code.check', $offer, isCopied: true);
+
+    $this->post(offerResponses()->signed('portal.offers.code', $offer, isCopied: true))->assertSessionHas('status');
+    $code = Mail::queued(CandidateStepUpCode::class, fn (CandidateStepUpCode $mail): bool => $mail->hasTo('rahul@example.test'))->sole()->code;
+
+    $this->post($check, ['code' => $code === '000000' ? '111111' : '000000'])->assertSessionHasErrors('code');
+    $this->get($link)->assertDontSee('Accept the offer');
+
+    $this->post($check, ['code' => $code])->assertSessionHasNoErrors();
+    preg_match('/<form method="POST" action="([^"]+)"/', (string) $this->get($link)->assertSee('Accept the offer')->getContent(), $form);
+    $this->post(html_entity_decode($form[1]), ['answer' => 'accept', 'agree' => '1'])->assertSessionHasNoErrors();
+
+    expect($offer->fresh()->status)->toBe(OfferStatus::Accepted)
+        ->and(AuditLog::query()->where('action', 'offer_accepted_by_candidate')->sole()->getAttribute('changes')['proved_by'])->toBe('emailed code');
+});
+
+test('the code of one candidate does not open the answer of another offer', function (): void {
+    $offer = releasedOffer();
+    $other = Offer::factory()->create(['status' => OfferStatus::Released, 'offer_expiry' => null]);
+
+    $this->post(offerResponses()->signed('portal.offers.code', $offer, isCopied: true));
+    $code = Mail::queued(CandidateStepUpCode::class)->sole()->code;
+    $this->post(offerResponses()->signed('portal.offers.code.check', $offer, isCopied: true), ['code' => $code])->assertSessionHasNoErrors();
+
+    $this->post(offerResponses()->signed('portal.offers.answer', $other, isCopied: true, parameters: ['release' => 0]), ['answer' => 'accept', 'agree' => '1'])
+        ->assertSessionHasErrors('code');
+
+    expect($other->fresh()->status)->toBe(OfferStatus::Released);
+});
+
+test('a copied link cannot be passed off as the emailed one', function (): void {
+    $offer = releasedOffer();
+    $answer = offerResponses()->signed('portal.offers.answer', $offer, isCopied: true, parameters: ['release' => 1]);
+
+    expect($answer)->toContain('copied=1&');
+    $this->post(str_replace('copied=1&', '', $answer), ['answer' => 'accept', 'agree' => '1'])->assertNotFound();
+
+    expect($offer->fresh()->status)->toBe(OfferStatus::Released);
+});
+
+test('the link can be sent again and copied from the offer\'s own pages, while it waits for an answer', function (string $page): void {
+    $offer = releasedOffer();
+    actingAs($this->user);
+
+    Livewire::test($page, ['record' => $offer->getRouteKey()])->assertActionVisible('sendOfferLink')->assertActionVisible('copyOfferLink');
+
+    lifecycleFixture(fn () => $offer->forceFill(['status' => OfferStatus::Accepted])->save());
+    Livewire::test($page, ['record' => $offer->getRouteKey()])->assertActionHidden('sendOfferLink')->assertActionHidden('copyOfferLink');
+})->with([ViewOffer::class, EditOffer::class]);
+
+test('staff copy a link of their own to send on, and every copy is on record', function (): void {
+    $offer = releasedOffer();
+    actingAs($this->user);
+
+    $page = Livewire::test(ListOffers::class)
+        ->mountAction(TestAction::make('copyOfferLink')->table($offer))
+        ->assertMountedActionModalSee(['Share on WhatsApp', 'we email a code to rahul@example.test']);
+
+    expect($page->instance()->mountedActions[0]['data']['link'])->toContain('copied=1')
+        ->and(AuditLog::query()->where('action', 'offer_link_copied')->sole()->user_id)->toBe($this->user->id);
+});
+
+test('there is no link to copy for a candidate without an email address, as the code could not reach them', function (): void {
+    $offer = releasedOffer();
+    $this->candidate->update(['email' => null]);
+    actingAs($this->user);
+
+    Livewire::test(ListOffers::class)
+        ->mountAction(TestAction::make('copyOfferLink')->table($offer))
+        ->assertActionNotMounted()
+        ->assertNotified('No link for this offer');
 });

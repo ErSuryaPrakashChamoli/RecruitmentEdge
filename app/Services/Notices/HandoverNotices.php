@@ -71,9 +71,9 @@ class HandoverNotices
 
         $next = match (true) {
             $handover !== null && ! $handover->status->isOpen() => 'The hand-over is closed, so RMS sends nothing more: give the new copy to HumIQ\'s HR directly.',
-            $handover === null => 'Ask for a new copy and upload it: it goes to HumIQ with the hand-over.',
-            $recruiter === null || $this->mayHandOver($recruiter, $application) => 'Ask for a new copy, upload it and send the hand-over again.',
-            default => "Ask for a new copy and upload it. {$this->named($senders)} is then told to send it to HumIQ.",
+            $handover === null => 'Ask for a new copy and verify it: it goes to HumIQ with the hand-over.',
+            $recruiter === null || $this->mayHandOver($recruiter, $application) => 'Ask for a new copy, verify it and send the hand-over again.',
+            default => "Ask for a new copy and verify it. {$this->named($senders)} is then told to send it to HumIQ.",
         };
 
         DB::afterCommit(fn () => $this->notices->tell(

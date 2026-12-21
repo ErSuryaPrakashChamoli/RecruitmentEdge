@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\DocumentationStatus;
 use App\Enums\FollowupStatus;
 use App\Enums\IncentiveCalculationStatus;
 use App\Enums\InterviewStatus;
@@ -64,6 +65,8 @@ class RecruitmentActionCenterService
 
     public const string REFERRALS_TO_REVIEW = 'referrals_to_review';
 
+    public const string JOINING_DETAILS_TO_VERIFY = 'joining_details_to_verify';
+
     /**
      * The items that wait for a decision of the person themselves.
      *
@@ -71,7 +74,7 @@ class RecruitmentActionCenterService
      */
     public const array DECISIONS = [
         self::REQUISITIONS_TO_APPROVE, self::OFFERS_TO_RELEASE, self::REVISIONS_TO_RELEASE,
-        self::INCENTIVES_TO_APPROVE, self::INCENTIVES_TO_PAY, self::REFERRALS_TO_REVIEW,
+        self::INCENTIVES_TO_APPROVE, self::INCENTIVES_TO_PAY, self::REFERRALS_TO_REVIEW, self::JOINING_DETAILS_TO_VERIFY,
     ];
 
     public function __construct(private readonly HierarchyService $hierarchy) {}
@@ -233,6 +236,16 @@ class RecruitmentActionCenterService
                 'Referrals to review',
                 EmployeeReferral::query()->visibleTo($user)->whereIn('status', [ReferralStatus::Submitted, ReferralStatus::UnderReview]),
                 EmployeeReferralResource::getUrl('index', ['filters' => ['pending_review' => ['isActive' => true]]]),
+            );
+        }
+
+        // Of their own candidates: the check is the recruiter's, not everybody's above them.
+        if ($user->can('joining.confirm') && $user->employee_id !== null) {
+            $items[] = $decision(
+                self::JOINING_DETAILS_TO_VERIFY,
+                'Joining details to verify',
+                CandidateJoining::query()->whereDocumentation(DocumentationStatus::ToVerify)->whereHas('candidateApplication', fn (Builder $application) => $application->where('recruiter_id', $user->employee_id)),
+                CandidateJoiningResource::getUrl('index', ['filters' => ['documentation' => ['value' => DocumentationStatus::ToVerify->value]]]),
             );
         }
 

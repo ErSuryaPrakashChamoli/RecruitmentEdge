@@ -47,6 +47,16 @@ class HumiqDocuments
 
     public function __construct(private readonly OfferLetterIssuanceService $letters) {}
 
+    /**
+     * The types of candidate documents that go to HumIQ.
+     *
+     * @return list<string>
+     */
+    public static function types(): array
+    {
+        return array_values(array_diff((array) config('humiq.documents.types', []), array_map(fn (DocumentType $type): string => $type->value, self::NEVER_HANDED_OVER)));
+    }
+
     public static function linkExpiry(): Carbon
     {
         return now()->addHours(min(24, max(1, (int) config('humiq.documents.link_hours', 24))))->startOfSecond();
@@ -98,9 +108,7 @@ class HumiqDocuments
             $documents[] = ['resume', IntegrationDocumentTransfer::SOURCE_RESUME, $candidate->id, $candidate->resume_path, null, null];
         }
 
-        $types = array_values(array_diff((array) config('humiq.documents.types', []), array_map(fn (DocumentType $type): string => $type->value, self::NEVER_HANDED_OVER)));
-
-        CandidateDocument::query()->where('candidate_id', $candidate->id)->whereIn('document_type', $types)
+        CandidateDocument::query()->where('candidate_id', $candidate->id)->whereIn('document_type', self::types())
             ->where(fn ($query) => $query->whereNull('status')->orWhere('status', '!=', DocumentStatus::Rejected->value))
             ->orderBy('id')->get()
             ->each(function (CandidateDocument $document) use (&$documents): void {

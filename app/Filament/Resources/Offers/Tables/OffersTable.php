@@ -17,6 +17,7 @@ use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
+use App\Services\InformationSheets\InformationSheetLinks;
 use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferLetterRenderer;
 use App\Services\OfferResponseService;
@@ -33,6 +34,7 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
@@ -103,6 +105,7 @@ class OffersTable
             ->recordActions([
                 self::releaseAction(),
                 self::sendOfferLinkAction(),
+                self::copyOfferLinkAction(),
                 self::changeStatusAction(),
                 self::chooseOfferLetterAction(),
                 self::customizeOfferLetterAction(),
@@ -149,8 +152,8 @@ class OffersTable
     }
 
     /**
-     * The link went out with the release; this sends it once more. It is never shown here, so that an answer through
-     * it is the candidate's own (OfferResponseService).
+     * The link went out with the release; this sends it once more. The emailed link is never shown here, so that an
+     * answer through it is the candidate's own (OfferResponseService); the one staff may have is copyOfferLinkAction().
      */
     public static function sendOfferLinkAction(): Action
     {
@@ -168,6 +171,33 @@ class OffersTable
 
                 Notification::make()->title('Offer link sent')->success()->send();
             });
+    }
+
+    /**
+     * A link to send on by hand. The candidate can read the offer with it; before they answer, they are asked for a code
+     * from their own email.
+     */
+    public static function copyOfferLinkAction(): Action
+    {
+        return Action::make('copyOfferLink')
+            ->label('Copy offer link')
+            ->icon('heroicon-o-link')
+            ->color('gray')
+            ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released && (bool) auth()->user()?->can('update', $record))
+            ->modalHeading('Offer link for the candidate')
+            ->modalDescription(fn (Offer $record): string => "Send this link to the candidate only: whoever has it can read the offer. Before the candidate accepts or declines, we email a code to {$record->candidateApplication->candidate->email}.")
+            ->fillForm(fn (Offer $record): array => ['link' => self::guarded('No link for this offer', fn (): string => app(OfferResponseService::class)->linkForStaff($record))])
+            ->schema([
+                TextInput::make('link')->label('Link')->readOnly()->dehydrated(false)->copyable(copyMessage: 'Link copied'),
+            ])
+            ->extraModalFooterActions([
+                Action::make('whatsApp')
+                    ->label('Share on WhatsApp')
+                    ->icon('heroicon-m-chat-bubble-left-right')
+                    ->url(fn (Offer $record): string => app(InformationSheetLinks::class)->whatsAppUrl(app(OfferResponseService::class)->message($record), $record->candidateApplication->candidate->mobile), shouldOpenInNewTab: true),
+            ])
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Close');
     }
 
     /**

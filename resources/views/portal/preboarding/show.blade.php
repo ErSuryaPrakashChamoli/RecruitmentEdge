@@ -13,6 +13,16 @@
     </div>
 
     @if ($open)
+        @if ($corrections !== [])
+            <x-portal.card title="Please correct" description="Your recruiter asks you to put this right, then to submit again.">
+                <ul class="flex flex-col gap-3 text-sm font-medium">
+                    @foreach ($corrections as $correction)
+                        <li>{{ $correction }}</li>
+                    @endforeach
+                </ul>
+            </x-portal.card>
+        @endif
+
         <x-portal.card title="Details">
             <ul>
                 @foreach ($pages as $page => $state)
