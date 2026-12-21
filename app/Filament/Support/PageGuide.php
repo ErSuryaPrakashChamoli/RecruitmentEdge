@@ -9,6 +9,7 @@ use App\Filament\Pages\InterviewWorkspace;
 use App\Filament\Pages\Leaderboard;
 use App\Filament\Pages\Pipeline;
 use App\Filament\Pages\RecruitmentReports;
+use App\Filament\Pages\SalaryApprovalLevelsPage;
 use App\Filament\Pages\StatutoryRulesPage;
 use App\Filament\Pages\TemplateLibrary;
 use App\Filament\Resources\AutomationRules\AutomationRuleResource;
@@ -40,6 +41,7 @@ use App\Filament\Resources\RecruitmentPipelineTemplates\RecruitmentPipelineTempl
 use App\Filament\Resources\RecruitmentRejectionReasons\RecruitmentRejectionReasonResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
+use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Filament\Resources\SalaryStructures\SalaryStructureResource;
 use App\Filament\Resources\Shifts\ShiftResource;
 use App\Filament\Resources\SigningAuthorities\SigningAuthorityResource;
@@ -70,7 +72,7 @@ class PageGuide
             ['label' => 'Candidates', 'page' => CandidateResource::class, 'also' => [InformationSheetResource::class, EmployeeReferralResource::class, TalentPoolResource::class]],
             ['label' => 'Screening', 'page' => CandidateApplicationResource::class, 'also' => [Pipeline::class]],
             ['label' => 'Interview', 'page' => InterviewResource::class, 'also' => [InterviewWorkspace::class]],
-            ['label' => 'Offer', 'page' => OfferResource::class, 'also' => []],
+            ['label' => 'Offer', 'page' => OfferResource::class, 'also' => [SalaryApprovalResource::class]],
             ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => []],
         ];
     }
@@ -147,10 +149,10 @@ class PageGuide
     public static function chapters(): array
     {
         return [
-            'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class],
+            'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class, SalaryApprovalResource::class],
             'More ways to find people' => [InformationSheetResource::class, JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
             'Targets and incentives' => [RecruitmentDailyTargetResource::class, RecruitmentIncentiveRuleResource::class, RecruiterIncentiveCalculationResource::class, RecruiterIncentivePaymentResource::class],
-            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, SigningAuthorityResource::class, SalaryStructureResource::class, StatutoryRulesPage::class, UserResource::class],
+            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, SigningAuthorityResource::class, SalaryStructureResource::class, StatutoryRulesPage::class, SalaryApprovalLevelsPage::class, UserResource::class],
         ];
     }
 
@@ -272,12 +274,22 @@ class PageGuide
                 'purpose' => 'Make the offer to a selected candidate and follow it until it is accepted.',
                 'steps' => [
                     'Click "New offer" and enter the CTC (per year or per month), the valid-until date and the expected joining date.',
-                    'Check the offer letter and fill in what it still asks for, then use "Release Offer": the candidate gets an email with a private link. Releasing needs its own permission.',
+                    'Where your administrator has set who approves salaries, the whole salary goes to them first. They can change it. You are told once it is approved.',
+                    'Check the offer letter and fill in what it still asks for, then use "Release Offer": the candidate gets an email with a private link. Without salary approval, releasing needs its own permission.',
                     'The candidate accepts or declines on that link, and the offer and the stage change by themselves. Use "Change Status" only for an answer given on paper or by phone, and "Request revision" if the terms change.',
                     'To send the link yourself, for example on WhatsApp, use "Copy offer link". Before answering, the candidate then enters a code we email them.',
                     'An accepted offer creates the joining record for you, and the candidate is emailed the form for their joining details.',
                 ],
                 'next' => CandidateJoiningResource::class,
+            ],
+            SalaryApprovalResource::class => [
+                'purpose' => 'The salaries of selected candidates, approved level by level before the offer goes out.',
+                'steps' => [
+                    'Open a salary that waits for you: you see the CTC, every component, the company\'s contributions and the statutory items.',
+                    'Use "Approve", or "Change and approve" to correct the pay first. "Send back" returns it to the recruiter with your reason.',
+                    'It then goes to the next level. After the last one, the recruiter sends the offer with exactly the approved salary.',
+                ],
+                'next' => OfferResource::class,
             ],
             CandidateJoiningResource::class => [
                 'purpose' => 'From accepted offer to first day, documents and hand-over to HR.',
@@ -387,6 +399,11 @@ class PageGuide
                 'purpose' => 'The PF, ESI, gratuity, bonus, professional tax and labour welfare fund rules the salary breakup uses.',
                 'steps' => ['Check the rules of your states with your payroll adviser: the figures come with the system and are not legal advice.', 'When a law changes, use "Change from a date" and enter the new figures.', 'Offers already released keep their breakup.'],
                 'next' => SalaryStructureResource::class,
+            ],
+            SalaryApprovalLevelsPage::class => [
+                'purpose' => 'Who approves a salary before it is offered, and in which order.',
+                'steps' => ['Add a level for each approval and choose who decides there: people, a role, or the recruiter\'s manager.', 'Drag the levels into order. A salary goes to level 1 first.', 'Save. From then on, a recruiter can only offer a salary that every level has approved.'],
+                'next' => SalaryApprovalResource::class,
             ],
             RecruitmentPipelineTemplateResource::class => [
                 'purpose' => 'The stages a position goes through. Use different ones for different kinds of roles.',

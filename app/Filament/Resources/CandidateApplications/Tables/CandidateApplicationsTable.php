@@ -7,6 +7,7 @@ use App\Enums\CandidateStage;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Enums\Priority;
+use App\Enums\SalaryApprovalStatus;
 use App\Filament\Exports\CandidateApplicationExporter;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\Employees\EmployeeResource;
@@ -29,6 +30,7 @@ use App\Models\RequisitionPipelineStage;
 use App\Services\ApplicationAssignmentService;
 use App\Services\OfferService;
 use App\Services\Openings\RequisitionOpenings;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use App\Services\StageTransitionService;
 use Closure;
 use DomainException;
@@ -215,7 +217,7 @@ class CandidateApplicationsTable
                 $openingBlocker !== null => 'an opening is free',
                 $offerBlocker !== null => match ($offer?->status) {
                     OfferStatus::Released => 'the candidate accepts the offer',
-                    OfferStatus::Draft, OfferStatus::Initiated => 'the offer is released to the candidate',
+                    OfferStatus::Draft, OfferStatus::Initiated => app(SalaryApprovals::class)->blocker($offer) !== null ? 'the salary is approved' : 'the offer is released to the candidate',
                     default => 'the offer is raised',
                 },
                 default => null,
@@ -390,6 +392,10 @@ class CandidateApplicationsTable
     {
         $user = auth()->user();
 
+        if ($offer?->termsAreEditable() && ($offer->latestSalaryApproval() !== null || app(SalaryApprovals::class)->areNeeded())) {
+            return self::salaryApprovalNotice($offer);
+        }
+
         [$heading, $description] = match ($offer?->status) {
             OfferStatus::Released => ['Waiting for the candidate\'s answer', "Offer {$offer->offer_code} was released to the candidate".($offer->offer_expiry !== null ? " and is open until {$offer->offer_expiry->format('d M Y')}" : '').'. '
                 .(filled($record->candidate?->email) ? "The link to accept or decline goes to {$record->candidate->email}." : 'The candidate has no email address, so no link was sent: add it to their record, then send the link.')
@@ -421,6 +427,37 @@ class CandidateApplicationsTable
             ->description($description)
             ->info()
             ->actions([$settle->button()->size('sm')]);
+    }
+
+    /**
+     * The salary goes through the approvers before the offer goes to the candidate: where it is, and what comes next.
+     */
+    private static function salaryApprovalNotice(Offer $offer): Callout
+    {
+        $user = auth()->user();
+        $status = $offer->latestSalaryApproval()?->status;
+        $isWaiting = $status === SalaryApprovalStatus::Pending;
+
+        return Callout::make(match ($status) {
+            SalaryApprovalStatus::Pending => 'Waiting for the approval of the salary',
+            SalaryApprovalStatus::Approved => 'The salary is approved',
+            default => 'Send the salary for approval',
+        })
+            ->description($status === SalaryApprovalStatus::Approved
+                ? "Release offer {$offer->offer_code}: the candidate gets an email with a link to accept or decline it."
+                : (string) app(SalaryApprovals::class)->blocker($offer))
+            ->info()
+            ->actions([
+                ($status === SalaryApprovalStatus::Approved
+                    ? Action::make('releaseTheOffer')
+                        ->label('Release offer')
+                        ->url(fn (): string => CandidateActions::url('offerReleaseOffer', OffersTable::releaseAction(), $offer))
+                        ->visible(fn (): bool => (bool) $user?->can('view', $offer) && (bool) $user?->can('release', $offer))
+                    : Action::make('openTheOffer')
+                        ->label($isWaiting ? 'Open offer' : 'Open offer to send it')
+                        ->url(fn (): string => OfferResource::getUrl('edit', ['record' => $offer]))
+                        ->visible(fn (): bool => (bool) $user?->can('update', $offer)))->button()->size('sm'),
+            ]);
     }
 
     /**

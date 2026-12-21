@@ -6,17 +6,20 @@ use App\Enums\OfferRevisionStatus;
 use App\Models\Casts\StoredJson;
 use App\Models\Concerns\BelongsToTenant;
 use App\Services\Salary\SalaryBreakup;
+use App\Services\SalaryApprovals\OfferedSalary;
 use Database\Factories\OfferRevisionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 /**
  * Phase 8.3: one set of offer terms — the original release or a later revision. Written only by
  * OfferService. The terms never change once written; only the status moves on (a pending revision
- * is released or cancelled, a released one is superseded).
+ * is released or cancelled, a released one is superseded). While its salary is with the approvers
+ * they may still change that (SalaryApprovals, which keeps what each of them changed).
  */
 #[Fillable([
     'offer_id', 'revision', 'status', 'designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary',
@@ -64,7 +67,9 @@ class OfferRevision extends Model
     protected static function booted(): void
     {
         static::updating(function (self $revision): void {
-            if (array_diff(array_keys($revision->getDirty()), self::MUTABLE) !== []) {
+            $isWithApprovers = $revision->getOriginal('status') === OfferRevisionStatus::AwaitingApproval;
+
+            if (array_diff(array_keys($revision->getDirty()), self::MUTABLE, $isWithApprovers ? OfferedSalary::TERMS : []) !== []) {
                 throw new LogicException('Offer revision terms are immutable — request a new revision.');
             }
         });
@@ -92,6 +97,16 @@ class OfferRevision extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class)->withTrashed();
+    }
+
+    /**
+     * The request to approve its salary; none where it changes no pay, or where salaries need no approval.
+     *
+     * @return HasOne<SalaryApproval, $this>
+     */
+    public function salaryApproval(): HasOne
+    {
+        return $this->hasOne(SalaryApproval::class);
     }
 
     public function breakup(): ?SalaryBreakup

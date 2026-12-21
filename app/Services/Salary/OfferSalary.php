@@ -121,13 +121,19 @@ final class OfferSalary
      */
     public function staysAsReleased(?Offer $offer, array $terms): bool
     {
-        if ($offer === null || $offer->termsAreEditable()) {
-            return false;
-        }
+        return $offer !== null && ! $offer->termsAreEditable() && $this->changesNothing($offer, $terms);
+    }
 
-        $released = OfferRevision::termsOf($offer);
+    /**
+     * Whether these terms leave everything the offer's breakup follows from as it is.
+     *
+     * @param  array<string, mixed>  $terms  any of Offer::TERMS
+     */
+    public function changesNothing(Offer $offer, array $terms): bool
+    {
+        $now = OfferRevision::termsOf($offer);
 
-        return array_intersect(OfferRevision::differences($this->comparable($released), $this->comparable([...$released, ...$terms])), self::DEPENDS_ON) === [];
+        return array_intersect(OfferRevision::differences($this->comparable($now), $this->comparable([...$now, ...$terms])), self::DEPENDS_ON) === [];
     }
 
     /**

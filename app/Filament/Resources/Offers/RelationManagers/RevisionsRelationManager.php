@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Offers\RelationManagers;
 
 use App\Enums\OfferRevisionStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
+use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\Offer;
 use App\Models\OfferRevision;
@@ -22,7 +23,7 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * Phase 8.3: every set of terms released or proposed for the offer. Revisions are requested from
  * the offer ("Request revision"), released here by someone with offers.release, or cancelled —
- * never edited. Terms are visible to whoever may manage the offer, like the offer itself.
+ * never edited, except by the approvers of its salary before that (SalaryApprovals). Terms are visible to whoever may manage the offer, like the offer itself.
  */
 class RevisionsRelationManager extends RelationManager
 {
@@ -42,9 +43,9 @@ class RevisionsRelationManager extends RelationManager
         $seesPay = fn (): bool => (bool) auth()->user()?->can('compensation.view');
 
         return $table
-            ->recordTitleAttribute('revision')
             // The relationship itself runs from the first revision to the last.
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->reorder())
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('salaryApproval')->reorder())
+            ->recordTitleAttribute('revision')
             ->columns([
                 TextColumn::make('revision')->prefix('#'),
                 TextColumn::make('status')->badge()->formatStateUsing(fn (OfferRevisionStatus $state) => $state->label())->color(fn (OfferRevisionStatus $state) => $state->color()),
@@ -68,6 +69,12 @@ class RevisionsRelationManager extends RelationManager
                     ->modalContent(fn (OfferRevision $record): View => SalaryBreakupPanel::render($record->breakup()))
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Close'),
+                Action::make('openSalaryApproval')
+                    ->label('Salary approval')
+                    ->icon('heroicon-o-check-badge')
+                    ->color('gray')
+                    ->visible(fn (OfferRevision $record): bool => $record->salaryApproval !== null && (bool) auth()->user()?->can('view', $record->salaryApproval))
+                    ->url(fn (OfferRevision $record): string => SalaryApprovalResource::getUrl('view', ['record' => $record->salaryApproval])),
                 Action::make('releaseRevision')
                     ->label('Release')
                     ->icon('heroicon-o-paper-airplane')
@@ -84,7 +91,7 @@ class RevisionsRelationManager extends RelationManager
                     ->label('Cancel')
                     ->icon('heroicon-o-x-mark')
                     ->color('gray')
-                    ->visible(fn (OfferRevision $record): bool => $record->status === OfferRevisionStatus::Pending && (bool) auth()->user()?->can('update', $this->offer()))
+                    ->visible(fn (OfferRevision $record): bool => in_array($record->status, OfferRevisionStatus::open(), true) && (bool) auth()->user()?->can('update', $this->offer()))
                     ->schema([Textarea::make('reason')->required()->rows(2)->maxLength(255)])
                     ->action(function (OfferRevision $record, array $data): void {
                         self::guarded('Revision could not be cancelled', fn () => app(OfferService::class)->cancelRevision($record, auth()->user(), $data['reason']));

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OfferStatus;
+use App\Enums\SalaryApprovalStatus;
 use App\Models\Casts\StoredJson;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
@@ -133,6 +134,32 @@ class Offer extends Model
     public function revisions(): HasMany
     {
         return $this->hasMany(OfferRevision::class)->orderBy('revision');
+    }
+
+    /**
+     * Every time its salary was sent for approval, the first one first.
+     *
+     * @return HasMany<SalaryApproval, $this>
+     */
+    public function salaryApprovals(): HasMany
+    {
+        return $this->hasMany(SalaryApproval::class)->orderBy('id');
+    }
+
+    /**
+     * The latest request about the salary the offer first goes out with; a revision has a request of its own.
+     */
+    public function latestSalaryApproval(): ?SalaryApproval
+    {
+        return $this->salaryApprovals->whereNull('offer_revision_id')->last();
+    }
+
+    /**
+     * Whether the approvers agreed to a salary for this offer, so that who manages it may send it out.
+     */
+    public function hasApprovedSalary(): bool
+    {
+        return $this->salaryApprovals->contains('status', SalaryApprovalStatus::Approved);
     }
 
     /**

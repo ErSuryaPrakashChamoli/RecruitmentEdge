@@ -11,6 +11,7 @@ use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\RecruiterActionType;
 use App\Enums\RiskSeverity;
+use App\Enums\SalaryApprovalStatus;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\HiringRisk;
@@ -22,6 +23,7 @@ use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -41,11 +43,12 @@ class NextBestActionService
      *
      * @var array<int|string, mixed>
      */
-    public const array RELATIONS = ['candidate:id,full_name', 'recruiter', 'joining', 'interviews.interviewer', 'interviews.feedback', 'offers'];
+    public const array RELATIONS = ['candidate:id,full_name', 'recruiter', 'joining', 'interviews.interviewer', 'interviews.feedback', 'offers.salaryApprovals'];
 
     public function __construct(
         private readonly HierarchyService $hierarchy,
         private readonly RecruitmentAnalyticsService $analytics,
+        private readonly SalaryApprovals $salaryApprovals,
     ) {}
 
     /**
@@ -104,6 +107,26 @@ class NextBestActionService
 
         $openOffer = $application->offers->first(fn (Offer $offer) => in_array($offer->status, [OfferStatus::Initiated, OfferStatus::Released], true));
 
+        // Where the administrator set who approves salaries, that comes before the release.
+        $unreleased = $application->offers->first(fn (Offer $offer) => $offer->termsAreEditable());
+        $salaryApproval = $unreleased?->latestSalaryApproval()?->status;
+        $isAboutSalary = $unreleased !== null && ($salaryApproval?->holdsTheSalary() || $this->salaryApprovals->areNeeded());
+
+        if ($isAboutSalary) {
+            $openOffer = $openOffer?->is($unreleased) ? null : $openOffer;
+            $evidence = "The salary of offer {$unreleased->offer_code} is ".match ($salaryApproval) {
+                SalaryApprovalStatus::Pending => 'waiting for approval.',
+                SalaryApprovalStatus::Approved => 'approved.',
+                SalaryApprovalStatus::SentBack => 'sent back by an approver.',
+                default => 'not approved yet.',
+            };
+            $actions[] = match ($salaryApproval) {
+                SalaryApprovalStatus::Pending => new NextBestAction('offer_salary_waiting', ActionPriority::Low, RecruiterActionType::InitiateOffer, 'Wait for the approval of the salary.', $evidence, $unreleased, $recruiter, suggestedTool: 'create_followup'),
+                SalaryApprovalStatus::Approved => new NextBestAction('offer_release', ActionPriority::High, RecruiterActionType::InitiateOffer, 'Send the offer to the candidate: its salary is approved.', $evidence, $unreleased, $recruiter, suggestedTool: 'create_followup'),
+                default => new NextBestAction('offer_salary_approval', ActionPriority::High, RecruiterActionType::InitiateOffer, 'Send the salary of the offer for approval.', $evidence, $unreleased, $recruiter, suggestedTool: 'create_followup'),
+            };
+        }
+
         if ($openOffer !== null) {
             $expired = $openOffer->offer_expiry !== null && $openOffer->offer_expiry->toDateString() < MetricPeriod::now()->toDateString();
             $validity = $openOffer->offer_expiry !== null ? ", valid until {$openOffer->offer_expiry->toDateString()}." : '.';
@@ -133,7 +156,7 @@ class NextBestActionService
             $actions[] = $this->fromRisk($risk, $application, $recruiter);
         }
 
-        $actions[] = $this->stageDefault($application, $upcoming !== null || $openOffer !== null);
+        $actions[] = $this->stageDefault($application, $upcoming !== null || $openOffer !== null || $isAboutSalary);
 
         return collect($actions)
             ->sortBy(fn (NextBestAction $action, int $index) => [$action->priority->rank(), $index])

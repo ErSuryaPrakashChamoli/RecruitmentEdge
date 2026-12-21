@@ -23,6 +23,7 @@ use App\Filament\Resources\RecruiterActions\RecruiterActionResource;
 use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
 use App\Filament\Resources\RecruitmentFollowups\RecruitmentFollowupResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
+use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Models\EmployeeReferral;
@@ -36,6 +37,7 @@ use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -54,6 +56,8 @@ class RecruitmentActionCenterService
     public const int UNCONFIRMED_INTERVIEW_WINDOW_DAYS = 2;
 
     public const string REQUISITIONS_TO_APPROVE = 'requisitions_to_approve';
+
+    public const string SALARIES_TO_APPROVE = 'salaries_to_approve';
 
     public const string OFFERS_TO_RELEASE = 'offers_to_release';
 
@@ -75,12 +79,15 @@ class RecruitmentActionCenterService
      * @var list<string>
      */
     public const array DECISIONS = [
-        self::REQUISITIONS_TO_APPROVE, self::OFFERS_TO_RELEASE, self::REVISIONS_TO_RELEASE,
+        self::REQUISITIONS_TO_APPROVE, self::SALARIES_TO_APPROVE, self::OFFERS_TO_RELEASE, self::REVISIONS_TO_RELEASE,
         self::INCENTIVES_TO_APPROVE, self::INCENTIVES_TO_PAY, self::REFERRALS_TO_REVIEW,
         self::FEEDBACK_TO_GIVE, self::JOINING_DETAILS_TO_VERIFY,
     ];
 
-    public function __construct(private readonly HierarchyService $hierarchy) {}
+    public function __construct(
+        private readonly HierarchyService $hierarchy,
+        private readonly SalaryApprovals $salaryApprovals,
+    ) {}
 
     /**
      * Critical items first, then attention items, each group keeping its declared order.
@@ -182,6 +189,24 @@ class RecruitmentActionCenterService
     }
 
     /**
+     * The salaries that wait for this person's approval. An approver need not have any other work here.
+     *
+     * @return array{key: string, label: string, priority: string, count: int, url: string|null}
+     */
+    private function salariesToApprove(User $user): array
+    {
+        $count = count($this->salaryApprovals->waitingFor($user));
+
+        return [
+            'key' => self::SALARIES_TO_APPROVE,
+            'label' => 'Salaries to approve',
+            'priority' => 'critical',
+            'count' => $count,
+            'url' => $count > 0 ? SalaryApprovalResource::getUrl('index') : null,
+        ];
+    }
+
+    /**
      * What only this person, or someone with the same authority, can decide: shown to nobody who may not.
      *
      * @param  Collection<int, int>|null  $visibleIds
@@ -217,12 +242,16 @@ class RecruitmentActionCenterService
             );
         }
 
-        if ($user->can('offers.release')) {
+        $items[] = $this->salariesToApprove($user);
+        $salariesAreApproved = $this->salaryApprovals->areNeeded();
+
+        // With an approved salary, whoever manages the offer sends it out.
+        if ($user->can('offers.release') || ($salariesAreApproved && $user->can('offers.manage'))) {
             $items[] = $decision(
                 self::OFFERS_TO_RELEASE,
                 'Offers to release',
-                Offer::query()->where('status', OfferStatus::Initiated)->whereHas('candidateApplication', $ofVisibleRecruiter),
-                OfferResource::getUrl('index', $withStatus(OfferStatus::Initiated->value)),
+                $this->salaryApprovals->readyToRelease(Offer::query())->whereHas('candidateApplication', $ofVisibleRecruiter),
+                OfferResource::getUrl('index', $salariesAreApproved ? ['filters' => ['ready_to_release' => ['isActive' => true]]] : $withStatus(OfferStatus::Initiated->value)),
             );
             $items[] = $decision(
                 self::REVISIONS_TO_RELEASE,

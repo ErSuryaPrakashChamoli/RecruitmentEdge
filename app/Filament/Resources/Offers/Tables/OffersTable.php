@@ -3,9 +3,12 @@
 namespace App\Filament\Resources\Offers\Tables;
 
 use App\Enums\OfferLetterTemplateFormat;
+use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
+use App\Enums\SalaryApprovalStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\OfferExporter;
+use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Resources\Offers\Schemas\OfferCompensationFields;
 use App\Filament\Resources\Offers\Schemas\OfferLetterSelect;
 use App\Filament\Resources\Offers\Schemas\OfferSalaryFields;
@@ -27,6 +30,7 @@ use App\Services\OfferResponseService;
 use App\Services\OfferService;
 use App\Services\Salary\OfferSalary;
 use App\Services\Salary\SalaryBreakup;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -48,8 +52,10 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OffersTable
@@ -99,12 +105,26 @@ class OffersTable
                     ->badge()
                     ->formatStateUsing(fn (OfferStatus $state) => $state->label())
                     ->color(fn (OfferStatus $state) => $state->color()),
+                TextColumn::make('salary_approval')
+                    ->label('Salary approval')
+                    ->visible(fn (): bool => app(SalaryApprovals::class)->areNeeded())
+                    ->state(fn (Offer $record): ?SalaryApprovalStatus => $record->latestSalaryApproval()?->status)
+                    ->badge()
+                    ->formatStateUsing(fn (SalaryApprovalStatus $state): string => $state->label())
+                    ->color(fn (SalaryApprovalStatus $state): string => $state->color())
+                    ->description(fn (Offer $record): ?string => ($step = $record->latestSalaryApproval()?->currentStep()) !== null ? "Level {$step->position}, {$step->name}" : null)
+                    ->placeholder(fn (Offer $record): string => $record->termsAreEditable() ? 'Not sent yet' : '—'),
             ])
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(OfferStatus::cases())->mapWithKeys(fn (OfferStatus $s) => [$s->value => $s->label()])),
+                Filter::make('ready_to_release')
+                    ->label('Ready to release')
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => app(SalaryApprovals::class)->readyToRelease($query)),
             ])
             ->recordActions([
+                SalaryApprovalActions::send(),
                 self::releaseAction(),
                 self::sendOfferLinkAction(),
                 self::copyOfferLinkAction(),
@@ -113,6 +133,8 @@ class OffersTable
                 self::customizeOfferLetterAction(),
                 self::requestRevisionAction(),
                 self::downloadOfferLetterAction(),
+                SalaryApprovalActions::open(),
+                SalaryApprovalActions::takeBack(),
                 EditAction::make(),
             ])
             ->toolbarActions([
@@ -130,7 +152,8 @@ class OffersTable
 
     /**
      * Dedicated action for the higher-trust Released transition — only shown to users holding
-     * `offers.release` (OfferPolicy::release). OfferService enforces the same rule server-side.
+     * `offers.release` (OfferPolicy::release), and, once the approvers agreed to the salary, to whoever manages the offer.
+     * OfferService enforces the same rule server-side.
      */
     public static function releaseAction(): Action
     {
@@ -138,7 +161,7 @@ class OffersTable
             ->label('Release Offer')
             ->icon('heroicon-o-paper-airplane')
             ->color('warning')
-            ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Initiated
+            ->visible(fn (Offer $record): bool => app(SalaryApprovals::class)->letsRelease($record)
                 && (bool) auth()->user()?->can('release', $record))
             ->requiresConfirmation()
             ->modalDescription(fn (Offer $record): string => (filled($record->candidateApplication->candidate->email)
@@ -203,13 +226,13 @@ class OffersTable
     }
 
     /**
-     * The letter and the salary the candidate is about to get, worked out as the release itself does.
+     * The letter and the salary the candidate is about to get: the approved one, else worked out as the release itself does.
      *
      * @return array<int, Component>
      */
     private static function whatGoesOut(): array
     {
-        $breakup = fn (Offer $record): ?SalaryBreakup => SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null);
+        $breakup = fn (Offer $record): ?SalaryBreakup => $record->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved ? $record->breakup() : SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null);
 
         $signedBy = fn (Offer $record): array => array_values(array_map(fn (SigningAuthority $person): string => $person->label(), array_filter(app(OfferLetterRenderer::class)->signatoriesOf($record))));
 
@@ -229,6 +252,10 @@ class OffersTable
                 ->listWithLineBreaks()
                 ->helperText('The letter goes out with their signature.')
                 ->visible(fn (Offer $record): bool => $signedBy($record) !== []),
+            TextEntry::make('approved')
+                ->label('Salary')
+                ->state('Approved. It goes out exactly as approved.')
+                ->visible(fn (Offer $record): bool => $record->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved),
             SalaryBreakupPanel::make($breakup, 'This offer has no salary breakup.')
                 ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view')),
         ];
@@ -356,7 +383,8 @@ class OffersTable
 
     /**
      * Phase 8.3: released terms are locked; a change is requested as a revision (with a reason) and
-     * takes effect only when someone with offers.release releases it.
+     * takes effect only when someone with offers.release releases it. Another salary goes to the approvers first, where
+     * the administrator has set any.
      */
     public static function requestRevisionAction(): Action
     {
@@ -383,10 +411,16 @@ class OffersTable
                     Textarea::make('reason')->label('Reason for the revision')->required()->rows(2)->maxLength(255)->columnSpanFull(),
                 ]),
             ])
-            ->modalDescription('The released terms stay in force and on record until this revision is released by someone with release permission.')
+            ->modalDescription(fn (): string => app(SalaryApprovals::class)->areNeeded()
+                ? 'The released terms stay in force and on record until this revision is released. If the salary changes, it goes to the approvers first.'
+                : 'The released terms stay in force and on record until this revision is released by someone with release permission.')
             ->action(function (Offer $record, array $data): void {
-                self::guarded('Revision could not be requested', fn () => app(OfferService::class)->requestRevision($record, collect($data)->only(OfferRevision::TERMS)->all(), $data['reason'], auth()->user()));
-                Notification::make()->title('Revision requested')->body('It takes effect once released.')->success()->send();
+                $revision = self::guarded('Revision could not be requested', fn () => app(OfferService::class)->requestRevision($record, collect($data)->only(OfferRevision::TERMS)->all(), $data['reason'], auth()->user()));
+                Notification::make()
+                    ->title('Revision requested')
+                    ->body($revision->status === OfferRevisionStatus::AwaitingApproval ? 'Its salary was sent for approval. Once approved, release the revision.' : 'It takes effect once released.')
+                    ->success()
+                    ->send();
             });
     }
 
@@ -444,7 +478,8 @@ class OffersTable
     }
 
     /**
-     * Released is only offered to users who may release (OfferPolicy::release).
+     * Released is only offered to users who may release (OfferPolicy::release), and where the approvers decide on the
+     * salary, an offer goes on from there with "Send salary for approval" and "Release Offer" only.
      *
      * @return array<string, string>
      */
@@ -454,6 +489,7 @@ class OffersTable
 
         return collect(app(OfferService::class)->allowedNextStatuses($record))
             ->reject(fn (OfferStatus $s): bool => $s === OfferStatus::Released && ! $canRelease)
+            ->reject(fn (OfferStatus $s): bool => in_array($s, [OfferStatus::Initiated, OfferStatus::Released], true) && app(SalaryApprovals::class)->areNeeded())
             ->mapWithKeys(fn (OfferStatus $s) => [$s->value => $s->label()])
             ->all();
     }
@@ -468,7 +504,7 @@ class OffersTable
     public static function performStatusChange(Offer $record, OfferStatus $to, array $data): void
     {
         try {
-            app(OfferService::class)->moveTo(
+            $to === OfferStatus::Released ? app(OfferService::class)->sendOut($record, auth()->user()?->employee, $data['remarks'] ?? null) : app(OfferService::class)->moveTo(
                 $record,
                 $to,
                 auth()->user()?->employee,

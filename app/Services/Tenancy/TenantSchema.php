@@ -119,6 +119,9 @@ final class TenantSchema
         'requisition_pipeline_stages',
         'role_dna_profiles',
         'role_dna_versions',
+        'salary_approval_levels',
+        'salary_approval_steps',
+        'salary_approvals',
         'salary_structures',
         'saved_table_views',
         'shifts',
@@ -867,6 +870,14 @@ final class TenantSchema
         ],
         'role_dna_versions' => [
             'role_dna_profile_id' => 'role_dna_profiles',
+        ],
+        'salary_approval_steps' => [
+            'level_id' => 'salary_approval_levels',
+            'salary_approval_id' => 'salary_approvals',
+        ],
+        'salary_approvals' => [
+            'offer_id' => 'offers',
+            'offer_revision_id' => 'offer_revisions',
         ],
         'talent_pool_memberships' => [
             'candidate_id' => 'candidates',

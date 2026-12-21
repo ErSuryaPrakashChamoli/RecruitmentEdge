@@ -1,0 +1,27 @@
+---
+paths:
+  - 'app/Services/SalaryApprovals/**,app/Models/SalaryApproval*.php,app/Enums/SalaryApprov*.php,app/Policies/SalaryApprovalPolicy.php,app/Listeners/NotifySalaryApprovalTeam.php,app/Services/OfferService.php,app/Filament/Resources/SalaryApprovals/**,app/Filament/Resources/Offers/**,app/Filament/Pages/SalaryApprovalLevelsPage.php,app/Filament/Support/SalaryApprovalTrail.php'
+---
+
+# Salary approvals
+
+## A salary is approved before it is offered, level by level
+Owner's requirement (2026-12-21). The client's administrator sets the levels, who decides at each and their order (Salary Approval Levels, SalaryApprovalLevels). The recruiter sends the whole salary: breakup, company contributions and every statutory item. Each level may change it before approving. After the last one the recruiter releases the offer with exactly that salary. Without a level, offers work as before and need offers.release; never invent a default level.
+
+## Who does what in the code
+SalaryApprovals answers "is it approved" and holds the request; OfferService asks it before an offer leaves Draft, before the pay changes and before a revision is released, so no other entry point needs a check of its own. SalaryApprovalService takes the decisions. OfferService::propose() makes an offer and sends its salary, sendForApproval() sends it again, sendOut() releases it. The offer stays a Draft and the candidate at Selected until then.
+
+## An approved salary goes out frozen
+moveTo(Released) works the breakup out again only when no approved request holds the salary. Never settle an approved one again: a structure or a statutory rule may have changed since. updateTerms() lets the rest of the offer change and refuses anything that leads to other amounts; changing the salary starts with takeBack().
+
+## Approving is no permission
+Who approves is what the administrator chose (people, a role, the recruiter's manager or the one above), read live; the levels of a request already sent stay. Nobody decides on a salary they sent themselves, and a level where nobody else can decide refuses the request when it is sent. An approver reads the requests that came to them without offers.manage or compensation.view, and nothing else of the offer.
+
+## A decision names the step that was on the screen
+approve() and sendBack() take the SalaryApprovalStep, not the request: somebody at two levels, or with an old page open, must not agree to figures they have not seen.
+
+## Another salary on a released offer goes the same way
+requestRevision() gives a revision that changes the pay the status AwaitingApproval; its terms may change only then, by the approvers. A revision of dates or the letter needs no approval.
+
+## Amounts stay on the request
+Notices, audit rows and the reasons the Copilot reads carry neither an amount, nor remarks, nor the name of a level. The remarks of approvers are read on the request itself.
