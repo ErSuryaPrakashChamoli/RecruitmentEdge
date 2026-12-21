@@ -65,9 +65,9 @@ class NotificationDispatchService
 
         // Phase 8.7 (P83-BACKLOG-010): two alerts sent together would both pass the table check, so the
         // key is claimed atomically first.
-        $claim = $dedupeKey !== null ? TenantCache::key('alert-dedupe:'.$recipient->getKey().':'.sha1($dedupeKey)) : null;
+        $claim = $dedupeKey !== null ? 'alert-dedupe:'.$recipient->getKey().':'.sha1($dedupeKey) : null;
 
-        if ($claim !== null && ($this->alreadySent($recipient, $dedupeKey) || ! Cache::add($claim, true, now()->addDays(self::DEDUPE_DAYS)))) {
+        if ($claim !== null && ($this->alreadySent($recipient, $dedupeKey) || ! Cache::add(TenantCache::key($claim), true, now()->addDays(self::DEDUPE_DAYS)))) {
             return;
         }
 
@@ -92,7 +92,7 @@ class NotificationDispatchService
         // stops the work it tells of.
         rescue(
             fn () => $recipient->notifyNow(new StaffDatabaseNotification($notification->getDatabaseMessage())),
-            fn () => $claim !== null ? Cache::forget($claim) : null,
+            fn () => $claim !== null ? Cache::forget(TenantCache::key($claim)) : null,
         );
 
         if ($alsoByEmail && $recipient instanceof User) {
