@@ -9,6 +9,7 @@ use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalc
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\IncentiveStatementService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruiterIncentiveCalculator;
 use DomainException;
 use Filament\Actions\Action;
@@ -88,7 +89,7 @@ class ListRecruiterIncentiveCalculations extends ListRecords
                     ->required(),
                 Select::make('month')
                     ->options(fn (): array => app(IncentiveStatementService::class)->monthOptions())
-                    ->default(now()->format('Y-m'))
+                    ->default(MetricPeriod::now()->format('Y-m'))
                     ->required(),
                 Select::make('beneficiary_type')
                     ->label('Statement')

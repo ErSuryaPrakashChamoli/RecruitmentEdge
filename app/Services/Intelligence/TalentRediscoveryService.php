@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Services\CandidateTimelineService;
 use App\Services\Communication\CommunicationPreferenceService;
 use App\Services\Intelligence\Data\EvidenceItem;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\SequenceCodeGenerator;
 use App\Services\TalentPoolService;
 use DomainException;
@@ -130,7 +131,7 @@ class TalentRediscoveryService
                 'requisition_id' => $requisition->id,
                 'recruiter_id' => $actor->employee_id ?? $requisition->recruiters()->value('employees.id'),
                 'current_stage' => CandidateStage::Sourced,
-                'application_date' => now()->toDateString(),
+                'application_date' => MetricPeriod::now()->toDateString(),
                 'status' => ApplicationStatus::Active,
                 'origin_channel' => 'rediscovery',
                 'remarks' => "Added from Talent Rediscovery run #{$result->rediscovery_run_id}",

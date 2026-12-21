@@ -37,7 +37,7 @@ class RecruitmentSetting extends Model
      * falls back to. The single source of truth for the Recruitment Configuration page and
      * RecruitmentReferenceDataSeeder — keep a reader's fallback default and this entry in sync.
      *
-     * @var array<string, array{type: string, group: string, default: int|float|string, description: string}>
+     * @var array<string, array{type: string, group: string, default: int|float|string|bool, description: string}>
      */
     public const array DEFINITIONS = [
         'sla_days_application_to_screening' => ['type' => 'int', 'group' => 'sla', 'default' => 2, 'description' => 'SLA days: application to screening'],
@@ -58,6 +58,7 @@ class RecruitmentSetting extends Model
         'self_scheduling_invitation_days' => ['type' => 'int', 'group' => 'pipeline', 'default' => 7, 'description' => 'Days a self-scheduling invitation link stays valid'],
         'offer_expiry_alert_days' => ['type' => 'int', 'group' => 'pipeline', 'default' => 3, 'description' => 'Days before offer expiry to flag it in the Action Center'],
         'interviewer_daily_capacity' => ['type' => 'int', 'group' => 'pipeline', 'default' => 4, 'description' => 'Maximum interviews per interviewer per day'],
+        'interview_pass_percent' => ['type' => 'int', 'group' => 'pipeline', 'default' => 0, 'description' => 'Pass mark: interview rating (%) a candidate needs to go ahead; 0 = none'],
         'joining_risk_followup_days' => ['type' => 'int', 'group' => 'joining', 'default' => 3, 'description' => 'Days before DOJ an unconfirmed joining turns yellow'],
         'joining_reminder_days' => ['type' => 'int', 'group' => 'joining', 'default' => 2, 'description' => 'Days before DOJ to remind the recruiter'],
         'notification_selected_no_offer_hours' => ['type' => 'int', 'group' => 'notifications', 'default' => 24, 'description' => 'Hours a selected candidate can wait for an offer before alerting'],
@@ -65,6 +66,7 @@ class RecruitmentSetting extends Model
         'notification_offer_expiry_warning_days' => ['type' => 'int', 'group' => 'notifications', 'default' => 2, 'description' => 'Days before offer expiry to notify the recruiter'],
         'notification_recruiter_shortfall_percent' => ['type' => 'int', 'group' => 'notifications', 'default' => 70, 'description' => 'Achievement % below which a recruiter or team is underperforming'],
         'notification_recruiter_critical_shortfall_percent' => ['type' => 'int', 'group' => 'notifications', 'default' => 50, 'description' => 'Achievement % below which underperformance escalates to the manager'],
+        'notification_email_urgent' => ['type' => 'bool', 'group' => 'notifications', 'default' => true, 'description' => 'Urgent notices (approvals, HumIQ corrections, interviews changed at short notice) also go by email'],
     ];
 
     /**

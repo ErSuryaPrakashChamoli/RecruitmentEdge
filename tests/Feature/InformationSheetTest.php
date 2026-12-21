@@ -41,7 +41,8 @@ use function Pest\Laravel\actingAs;
 /*
  * The information form a candidate fills in on their phone from a recruiter's link (owner, 2026-12-19): each recruiter
  * has their own link and gets only their own candidates, freshers are not asked about work, and the photo and signature
- * come with it.
+ * come with it. Since 2026-12-20 a link sent to one person works for 24 hours and closes once the form is in, the recruiter
+ * can send a form back for what is missing or wrong, and clients in India get the whole Aadhaar number.
  */
 beforeEach(function (): void {
     $this->travelTo(Carbon::parse('2026-12-19T09:00:00Z'));
@@ -74,6 +75,7 @@ function informationSheetAnswers(array $change = []): array
     return [
         'submission_key' => (string) str()->uuid(),
         'full_name' => 'Asha Verma',
+        'aadhaar' => '9999 4105 7058',
         'mobile' => '+91 98100 00011',
         'alternate_mobile' => '',
         'email' => 'Asha.Verma@example.com',
@@ -105,6 +107,7 @@ function informationSheetAnswers(array $change = []): array
         'same_address' => '1',
         'photo' => UploadedFile::fake()->image('photo.jpg', 480, 640),
         'signature' => UploadedFile::fake()->image('signature.png', 600, 200),
+        'resume' => UploadedFile::fake()->create('cv.pdf', 100, 'application/pdf'),
         'privacy_consent' => '1',
         ...$change,
     ];
@@ -201,17 +204,27 @@ describe('a filled form', function (): void {
     test('keeps what was written encrypted, and the photo, signature and resume as private files', function (): void {
         $recruiter = Employee::factory()->create();
 
-        $this->postJson(informationSheetLink($recruiter), informationSheetAnswers(['resume' => UploadedFile::fake()->create('cv.pdf', 100, 'application/pdf')]))->assertCreated();
+        $this->postJson(informationSheetLink($recruiter), informationSheetAnswers())->assertCreated();
 
         $sheet = CandidateInformationSheet::query()->sole();
         $folder = "tenants/{$this->tenant->id}/information-sheets/{$sheet->public_id}/";
         expect([$sheet->photo_path, $sheet->signature_path, $sheet->resume_path])->each->toStartWith($folder)
             ->and($sheet->candidate->resume_path)->toBe($sheet->resume_path)
             ->and((string) DB::table('candidate_information_sheets')->value('details_encrypted'))->not->toContain('Residency')
+            ->and((string) DB::table('candidate_information_sheets')->value('details_encrypted'))->not->toContain('999941057058')
             ->and(AuditLog::query()->pluck('changes')->toJson())->not->toContain('Residency')
             ->and($sheet->toArray())->not->toHaveKey('details_encrypted');
         Storage::disk('local')->assertExists([$sheet->photo_path, $sheet->signature_path, $sheet->resume_path]);
     });
+
+    test('takes the resume as a Word file too', function (string $name, string $type): void {
+        $this->postJson(informationSheetLink(Employee::factory()->create()), informationSheetAnswers(['resume' => UploadedFile::fake()->create($name, 100, $type)]))->assertCreated();
+
+        expect(Candidate::query()->sole()->resume_path)->not->toBeNull();
+    })->with([
+        'docx' => ['cv.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+        'doc' => ['cv.doc', 'application/msword'],
+    ]);
 
     test('lists the jobs latest first and reads the marks however they were typed', function (): void {
         $this->postJson(informationSheetLink(Employee::factory()->create()), informationSheetAnswers())->assertCreated();
@@ -263,6 +276,10 @@ describe('a filled form', function (): void {
 
         expect(Candidate::query()->count())->toBe(0);
     })->with([
+        'no Aadhaar number' => [['aadhaar' => ''], 'aadhaar', 'Please fill this in.'],
+        'a short Aadhaar number' => [['aadhaar' => '9999 4105'], 'aadhaar', 'Enter the 12 digits of your Aadhaar card.'],
+        'an Aadhaar number starting with 1' => [['aadhaar' => '1234 1234 1234'], 'aadhaar', 'Enter the 12 digits of your Aadhaar card.'],
+        'two digits of the Aadhaar number swapped' => [['aadhaar' => '9999 4015 7058'], 'aadhaar', 'This is not a valid Aadhaar number. Please check every digit.'],
         'a short mobile number' => [['mobile' => '98100'], 'mobile', 'Enter a 10-digit mobile number.'],
         'the same number twice' => [['alternate_mobile' => '9810000011'], 'alternate_mobile', 'Enter a number other than your own, or leave this empty.'],
         'a date that does not exist' => [['dob' => ['d' => '31', 'm' => '2', 'y' => '1996']], 'date_of_birth', 'Please check your date of birth.'],
@@ -275,8 +292,26 @@ describe('a filled form', function (): void {
         'no photo' => [['photo' => null], 'photo', 'Please take your photo.'],
         'no signature' => [['signature' => null], 'signature', 'Please sign in the box.'],
         'a photo that is not a picture' => [['photo' => UploadedFile::fake()->create('photo.jpg', 10, 'application/pdf')], 'photo', 'This photo cannot be used. Please take it again.'],
+        'no resume' => [['resume' => null], 'resume', 'Please add your resume.'],
+        'a photo of the resume' => [['resume' => UploadedFile::fake()->image('resume.jpg')], 'resume', 'Choose a PDF or Word file of up to 5 MB.'],
+        'a resume that is too large' => [['resume' => UploadedFile::fake()->create('cv.pdf', 5121, 'application/pdf')], 'resume', 'Choose a PDF or Word file of up to 5 MB.'],
         'no consent' => [['privacy_consent' => null], 'privacy_consent', 'Please tick this box to send the form.'],
     ]);
+
+    test('takes the numbers of the client\'s own country, and one from abroad with its country code', function (): void {
+        $this->tenant->update(['country' => 'AE']);
+        $this->actInTenant($this->tenant);
+        $address = ['line' => 'Flat 4, Marina Walk', 'city' => 'Dubai', 'country' => 'AE'];
+        $answers = informationSheetAnswers(['mobile' => '050 123 4567', 'address' => ['present' => $address], 'references' => [['name' => 'Meera Nair', 'relationship' => 'Reporting manager', 'company' => 'Example Travels', 'mobile' => '+91 98100 00012']]]);
+        $link = informationSheetLink(Employee::factory()->create());
+
+        $this->get($link)->assertOk()->assertSee('data-mobile-message="Enter a valid mobile number.', false)->assertDontSee('name="aadhaar"', false);
+        unset($answers['aadhaar']);
+        $this->postJson($link, [...$answers, 'mobile' => '98100 00011'])->assertUnprocessable()->assertJsonValidationErrors(['mobile' => 'Enter a valid mobile number.']);
+        $this->postJson($link, $answers)->assertCreated();
+
+        expect(Candidate::query()->sole()->mobile)->toBe('+971501234567');
+    });
 
     test('from a robot that fills in the hidden box is refused', function (): void {
         $this->postJson(informationSheetLink(Employee::factory()->create()), informationSheetAnswers(['website' => 'https://spam.example']))
@@ -333,18 +368,45 @@ describe('a form sent to one person', function (): void {
         expect(CandidateInformationSheet::query()->count())->toBe(1);
     });
 
-    test('a link that ran out or was changed opens the recruiter\'s own form, with nothing about the person', function (): void {
-        $sheet = CandidateInformationSheet::factory()->expired()->create();
-        $live = CandidateInformationSheet::factory()->create(['recruiter_id' => $sheet->recruiter_id]);
-        $links = app(InformationSheetLinks::class);
+    test('a link that was changed opens the recruiter\'s own form, with nothing about the person', function (): void {
+        $sheet = CandidateInformationSheet::factory()->create();
+        $link = app(InformationSheetLinks::class)->forSheet($sheet);
 
-        foreach ([$links->forSheet($sheet), substr($links->forSheet($live), 0, -2).'zz', substr($links->forSheet($live), 0, -2).'00'] as $link) {
-            $this->get($link)->assertOk()->assertDontSee($sheet->full_name)->assertDontSee($live->full_name)->assertSee('name="position"', false);
+        foreach (['z', str_ends_with($link, '0') ? '1' : '0'] as $ending) {
+            $this->get(substr($link, 0, -1).$ending)->assertOk()->assertDontSee($sheet->full_name)->assertSee('name="position"', false);
         }
     });
 
+    test('works for 24 hours; after that nothing opens and nothing is taken until it is sent again', function (): void {
+        Mail::fake();
+        $recruiter = Employee::factory()->create();
+        $links = app(InformationSheetLinks::class);
+        $sheet = $links->send($recruiter, ['full_name' => 'Asha Verma', 'email' => 'asha@example.com'], [CommunicationChannel::Email]);
+        $link = $links->forSheet($sheet);
+        Mail::assertQueued(CandidateInformationSheetLink::class, fn (CandidateInformationSheetLink $mail): bool => str_contains($mail->render(), 'works for 24 hours'));
+
+        $this->travel(23)->hours();
+        $this->get($link)->assertOk()->assertSee('id="information-form"', false);
+
+        $this->travel(61)->minutes();
+        $this->get($link)->assertStatus(410)->assertSee('This link has expired')->assertSee($recruiter->fullName())->assertDontSee('id="information-form"', false);
+        $this->postJson($link, informationSheetAnswers())->assertStatus(410)->assertJsonPath('message', 'This link has expired. Ask your recruiter to send it again. Your answers stay on this phone.');
+        expect($sheet->refresh())->submitted_at->toBeNull()->status()->toBe(InformationSheetStatus::Expired);
+
+        $links->sendAgain($sheet, []);
+        $this->postJson($link, informationSheetAnswers())->assertCreated();
+        expect($sheet->refresh()->status())->toBe(InformationSheetStatus::Received);
+    });
+
+    test('is not sent again for a recruiter who has left, as the link would be dead', function (): void {
+        $sheet = CandidateInformationSheet::factory()->expired()->create();
+        lifecycleFixture(fn () => $sheet->recruiter->update(['status' => EmployeeStatus::Inactive]));
+
+        expect(fn () => app(InformationSheetLinks::class)->sendAgain($sheet->fresh(), []))->toThrow(DomainException::class, 'has left');
+    });
+
     test('is texted through the configured provider', function (): void {
-        config(['services.twilio' => ['sid' => 'AC1', 'token' => 'tok', 'from' => '+15550001111'], 'communications.default_country_code' => '91']);
+        config(['services.twilio' => ['sid' => 'AC1', 'token' => 'tok', 'from' => '+15550001111']]);
         Http::preventStrayRequests();
         Http::fake(['api.twilio.com/*' => Http::response(['sid' => 'SM1', 'status' => 'queued'], 201)]);
         $recruiter = Employee::factory()->create();
@@ -536,7 +598,7 @@ describe('who sees it', function (): void {
 
     test('the list filters by where a form stands', function (InformationSheetStatus $status, string $state): void {
         $user = informationSheetRecruiter('chro');
-        $sheets = collect(['waiting' => CandidateInformationSheet::factory(), 'expired' => CandidateInformationSheet::factory()->expired(), 'needsCheck' => CandidateInformationSheet::factory()->needsCheck(), 'received' => CandidateInformationSheet::factory()->received()])
+        $sheets = collect(['waiting' => CandidateInformationSheet::factory(), 'expired' => CandidateInformationSheet::factory()->expired(), 'needsCheck' => CandidateInformationSheet::factory()->needsCheck(), 'received' => CandidateInformationSheet::factory()->received(), 'changesAsked' => CandidateInformationSheet::factory()->received()->changesAsked()])
             ->map(fn ($factory) => $factory->create());
         actingAs($user);
 
@@ -549,6 +611,7 @@ describe('who sees it', function (): void {
         'expired' => [InformationSheetStatus::Expired, 'expired'],
         'check needed' => [InformationSheetStatus::NeedsCheck, 'needsCheck'],
         'received' => [InformationSheetStatus::Received, 'received'],
+        'changes asked' => [InformationSheetStatus::ChangesAsked, 'changesAsked'],
     ]);
 
     test('a login without an employee record has no link and is told why', function (): void {
@@ -562,5 +625,392 @@ describe('who sees it', function (): void {
         actingAs($user);
 
         Livewire::test(ListInformationSheets::class)->mountAction('myFormLink')->assertSchemaStateSet(['link' => informationSheetLink($user->employee)]);
+    });
+});
+
+describe('a form sent back for changes', function (): void {
+    /**
+     * A form that came in through the recruiter's own link, with the recruiter signed in.
+     */
+    function informationSheetReceived(User $user, array $change = []): CandidateInformationSheet
+    {
+        test()->postJson(informationSheetLink($user->employee), informationSheetAnswers($change))->assertCreated();
+
+        return CandidateInformationSheet::query()->latest('id')->firstOrFail();
+    }
+
+    /**
+     * @param  list<string>  $parts
+     */
+    function informationSheetSentBack(CandidateInformationSheet $sheet, array $parts, ?string $note = null): string
+    {
+        app(InformationSheetLinks::class)->askForChanges($sheet, $parts, $note, []);
+
+        return app(InformationSheetLinks::class)->forSheet($sheet);
+    }
+
+    /**
+     * What every form sends, with only the parts given.
+     *
+     * @param  array<string, mixed>  $answers
+     * @return array<string, mixed>
+     */
+    function informationSheetChange(array $answers = []): array
+    {
+        return [...Arr::only(informationSheetAnswers(), ['submission_key', 'signature', 'privacy_consent']), ...$answers];
+    }
+
+    test('the recruiter chooses what to change and writes why, and the candidate gets the same link for that only', function (): void {
+        Mail::fake();
+        $user = informationSheetRecruiter();
+        $sheet = informationSheetReceived($user);
+        $link = app(InformationSheetLinks::class)->forSheet($sheet);
+        actingAs($user, 'web');
+
+        Livewire::test(ViewInformationSheet::class, ['record' => $sheet->getRouteKey()])
+            ->callAction('askForChanges', ['parts' => [], 'channels' => []])->assertHasFormErrors(['parts' => 'required'])
+            ->fillForm(['parts' => ['photo', 'resume'], 'note' => 'The photo is too dark.', 'channels' => ['email']])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertNotified('Form sent to Asha Verma')
+            ->assertActionMounted('shareForm');
+
+        Mail::assertQueued(CandidateInformationSheetLink::class, function (CandidateInformationSheetLink $mail) use ($link): bool {
+            $body = $mail->render();
+
+            return $mail->hasTo('asha.verma@example.com') && str_contains($mail->envelope()->subject, 'please change your information form')
+                && str_contains($body, 'Photo, Resume') && str_contains($body, 'The photo is too dark.') && str_contains($body, e($link));
+        });
+        expect($sheet->refresh())->status()->toBe(InformationSheetStatus::ChangesAsked)->submitted_at->not->toBeNull()
+            ->and(AuditLog::query()->where('action', 'information_sheet_changes_asked')->sole()->changes)->toMatchArray(['changes' => ['photo', 'resume']]);
+
+        auth()->logout();
+        $this->get($link)->assertOk()
+            ->assertSee('Photo, Resume')->assertSee('The photo is too dark.')
+            ->assertSee('data-field="photo"', false)->assertSee('data-field="resume"', false)->assertSee('data-field="signature"', false)
+            ->assertDontSee('name="full_name"', false)->assertDontSee('name="aadhaar"', false)->assertDontSee('name="qualification"', false)
+            ->assertDontSee('asha.verma@example.com')->assertDontSee('Residency');
+    });
+
+    test('brings the new files, keeps every other answer, and closes the link again', function (): void {
+        $user = informationSheetRecruiter();
+        $sheet = informationSheetReceived($user);
+        [$details, $photo, $signature, $resume] = [$sheet->details(), $sheet->photo_path, $sheet->signature_path, $sheet->resume_path];
+        $candidate = $sheet->candidate;
+        // Corrected by the recruiter since: not what the candidate was asked about.
+        $candidate->update(['expected_salary' => 39000]);
+        $link = informationSheetSentBack($sheet, ['photo', 'resume']);
+
+        $this->postJson($link, informationSheetChange(['photo' => UploadedFile::fake()->image('new.jpg', 480, 640)]))
+            ->assertUnprocessable()->assertJsonValidationErrors(['resume' => 'Please add your resume.']);
+        $answers = informationSheetChange([
+            'photo' => UploadedFile::fake()->image('new.jpg', 480, 640),
+            'resume' => UploadedFile::fake()->create('new.pdf', 90, 'application/pdf'),
+            // Not asked for, so not read.
+            'full_name' => 'Somebody Else', 'expected_salary' => '99,000',
+        ]);
+        $this->postJson($link, $answers)->assertCreated();
+        // Once more after a lost reply, and another one that comes too late.
+        $this->postJson($link, $answers)->assertCreated();
+        $this->postJson($link, informationSheetChange())->assertConflict()->assertJsonPath('message', 'This form was already filled in. Ask your recruiter if something has to change.');
+        $this->get($link)->assertOk()->assertDontSee('id="information-form"', false);
+
+        $sheet->refresh();
+        $candidate->refresh();
+        expect($sheet)->status()->toBe(InformationSheetStatus::Received)->changes_requested->toBeNull()->full_name->toBe('Asha Verma')
+            ->and($sheet->details())->toEqual($details)
+            ->and([$sheet->photo_path, $sheet->signature_path, $sheet->resume_path])->each->not->toBeIn([$photo, $signature, $resume])
+            ->and(Candidate::query()->count())->toBe(1)
+            ->and((float) $candidate->expected_salary)->toBe(39000.0)
+            ->and($candidate->resume_path)->toBe($sheet->resume_path)
+            // The earlier resume is not lost.
+            ->and($candidate->documents()->sole()->file_path)->toBe($resume)
+            ->and($user->notifications()->get()->pluck('data.title')->all())->toEqualCanonicalizing(['[Candidates] Information form received', '[Candidates] Information form changed']);
+        Storage::disk('local')->assertExists([$sheet->photo_path, $sheet->signature_path, $sheet->resume_path, $resume])->assertMissing([$photo, $signature]);
+    });
+
+    test('starts from what was written before, and changes the candidate\'s record with it', function (): void {
+        $sheet = informationSheetReceived(informationSheetRecruiter());
+        $link = informationSheetSentBack($sheet, ['work', 'family', 'aadhaar']);
+
+        $page = $this->get($link)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertSee('name="aadhaar"', false)
+            // Written again, never shown to whoever opens the link.
+            ->assertDontSee('999941057058')->assertDontSee('9999 4105 7058');
+        preg_match('/data-earlier>(.*?)<\/script>/s', $page->getContent(), $earlier);
+        expect(json_decode($earlier[1], true))
+            ->toContain(['experience', 'experienced'], ['jobs[0][company]', 'Example Travels'], ['jobs[0][from][m]', '1'], ['jobs[0][from][y]', '2023'], ['jobs[0][current]', '1'], ['jobs[1][to][m]', '11'], ['jobs[0][salary]', '35000'], ['marital_status', 'Single'], ['family[father][name]', 'Ramesh Verma'])
+            ->not->toContain(['full_name', 'Asha Verma'], ['address[present][city]', 'Bengaluru']);
+
+        $this->postJson($link, informationSheetChange([
+            'aadhaar' => '9999 7165 8847', 'experience' => 'fresher',
+            'marital_status' => 'Married', 'living_with' => 'Family',
+            'family' => [...informationSheetAnswers()['family'], 'spouse' => ['name' => 'Rohan Verma', 'occupation' => 'Business']],
+        ]))->assertCreated();
+
+        $details = $sheet->refresh()->details();
+        expect($details)->is_fresher->toBeTrue()->employment->toBe([])
+            ->and($details['personal'])->toMatchArray(['aadhaar' => '999971658847', 'marital_status' => 'Married', 'full_name' => 'Asha Verma'])
+            ->and(array_column($details['family'], 'relation'))->toBe(['Father', 'Mother', 'Husband or wife'])
+            ->and($details['education'])->toHaveCount(3)
+            ->and($sheet->candidate)->current_company->toBe('Fresher')->current_salary->toBeNull()->qualification->toBe('B.Com');
+    });
+
+    test('kept answers and the answers on the form say the same', function (array $change): void {
+        $sheet = informationSheetReceived(informationSheetRecruiter(), $change);
+
+        expect(InformationSheetFields::tidy(InformationSheetFields::answers($sheet->details())))->toEqual($sheet->details());
+    })->with([
+        'with experience' => [[]],
+        'a fresher' => [['experience' => 'fresher']],
+        'married, with a sister and another permanent address' => [[
+            'marital_status' => 'Married',
+            'family' => ['father' => ['name' => 'Ramesh Verma', 'occupation' => 'Retired'], 'mother' => ['name' => 'Sunita Verma', 'occupation' => 'Homemaker'], 'spouse' => ['name' => 'Rohan Verma', 'occupation' => 'Business']],
+            'relatives' => [['relation' => 'Sister', 'name' => 'Nisha Verma', 'occupation' => 'Student']],
+            'same_address' => '0',
+            'address' => ['present' => ['line' => '12 Residency Road', 'city' => 'Bengaluru', 'state' => 'Karnataka', 'pin' => '560025'], 'permanent' => ['line' => '4 Lake View', 'city' => 'Mysuru', 'state' => 'Karnataka', 'pin' => '570001']],
+        ]],
+    ]);
+
+    test('expires after 24 hours like the first one, and can be asked for again', function (): void {
+        $sheet = informationSheetReceived(informationSheetRecruiter());
+        $link = informationSheetSentBack($sheet, ['photo']);
+
+        $this->travel(25)->hours();
+        $this->get($link)->assertStatus(410);
+        $this->postJson($link, informationSheetChange(['photo' => UploadedFile::fake()->image('new.jpg', 480, 640)]))->assertStatus(410);
+        expect($sheet->refresh()->status())->toBe(InformationSheetStatus::ChangesAsked);
+
+        informationSheetSentBack($sheet, ['resume']);
+        $this->get($link)->assertOk()->assertSee('data-field="resume"', false)->assertDontSee('data-field="photo"', false);
+    });
+
+    test('held for a check, it is matched again with the corrected contact details', function (): void {
+        $known = Candidate::factory()->create(['mobile' => '9810000011', 'email' => 'known@example.com']);
+        $sheet = informationSheetReceived(informationSheetRecruiter());
+        $resume = $sheet->resume_path;
+        expect($sheet->status())->toBe(InformationSheetStatus::NeedsCheck);
+
+        $link = informationSheetSentBack($sheet, ['personal']);
+        $this->postJson($link, informationSheetChange([...Arr::only(informationSheetAnswers(), ['full_name', 'email', 'dob']), 'mobile' => '9810000077']))->assertCreated();
+
+        expect($sheet->refresh())->status()->toBe(InformationSheetStatus::Received)->matched_candidate_id->toBeNull()->candidate_id->not->toBe($known->id)
+            ->and($sheet->candidate)->mobile->toBe('9810000077')->resume_path->toBe($resume);
+    });
+
+    test('the recruiter can keep it as it is after all, which closes the link', function (): void {
+        $user = informationSheetRecruiter();
+        $sheet = informationSheetReceived($user);
+        $link = informationSheetSentBack($sheet, ['photo'], 'Too dark');
+        actingAs($user, 'web');
+
+        Livewire::test(ViewInformationSheet::class, ['record' => $sheet->getRouteKey()])
+            ->assertSee('Too dark')
+            ->callAction('withdrawChanges')
+            ->assertActionHidden('withdrawChanges');
+
+        expect($sheet->refresh())->status()->toBe(InformationSheetStatus::Received)->changes_note->toBeNull();
+        auth()->logout();
+        $this->get($link)->assertOk()->assertDontSee('id="information-form"', false);
+    });
+
+    test('is offered beside the form on the candidate\'s page, with what is missing already chosen', function (): void {
+        $user = informationSheetRecruiter();
+        $candidate = Candidate::factory()->create(['created_by' => $user->employee_id]);
+        $sheet = CandidateInformationSheet::factory()->received()->create(['recruiter_id' => $user->employee_id, 'candidate_id' => $candidate->id]);
+        $details = $sheet->details();
+        unset($details['personal']['aadhaar']);
+        $sheet->update(['details_encrypted' => $details]);
+        actingAs($user, 'web');
+
+        Livewire::test(ViewCandidate::class, ['record' => $candidate->getRouteKey()])
+            ->assertSeeInOrder(['Aadhaar number', 'Not given'])
+            ->mountAction(TestAction::make('askForChanges')->schemaComponent('informationForm'))
+            ->assertSchemaStateSet(['parts' => ['resume', 'aadhaar']])
+            ->fillForm(['channels' => []])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertActionMounted('shareForm');
+
+        expect($sheet->refresh()->changes_requested)->toBe(['resume', 'aadhaar']);
+    });
+
+    test('is not offered for a form still to be filled in, nor to another recruiter', function (): void {
+        $user = informationSheetRecruiter('chro');
+        $waiting = CandidateInformationSheet::factory()->create();
+        $received = CandidateInformationSheet::factory()->received()->create();
+        actingAs($user, 'web');
+
+        Livewire::test(ViewInformationSheet::class, ['record' => $waiting->getRouteKey()])->assertActionHidden('askForChanges')->assertActionVisible('sendAgain');
+        Livewire::test(ViewInformationSheet::class, ['record' => $received->getRouteKey()])->assertActionVisible('askForChanges')->assertActionHidden('sendAgain');
+        expect(fn () => app(InformationSheetLinks::class)->askForChanges($waiting, ['photo'], null, []))->toThrow(DomainException::class, 'has not filled in this form yet')
+            ->and(informationSheetRecruiter()->can('update', $received))->toBeFalse();
+    });
+});
+
+describe('the Aadhaar number', function (): void {
+    test('is shown with its last four digits only, and whole on request, which is on record', function (): void {
+        $user = informationSheetRecruiter();
+        $sheet = CandidateInformationSheet::factory()->received()->create(['recruiter_id' => $user->employee_id]);
+        actingAs($user, 'web');
+
+        foreach ([InformationSheetResource::getUrl('view', ['record' => $sheet]), InformationSheetResource::getUrl('index')] as $page) {
+            $this->get($page)->assertOk()->assertDontSee('999941057058')->assertDontSee('9999 4105 7058');
+        }
+        $page = Livewire::test(ViewInformationSheet::class, ['record' => $sheet->getRouteKey()])->assertSee('XXXX XXXX 7058');
+        expect(AuditLog::query()->where('action', 'information_sheet_aadhaar_viewed')->count())->toBe(0);
+
+        $page->mountAction('showAadhaar')->assertSchemaStateSet(['aadhaar' => '9999 4105 7058']);
+
+        $entry = AuditLog::query()->where('action', 'information_sheet_aadhaar_viewed')->sole();
+        expect($entry)->user_id->toBe($user->id)->and(json_encode($entry->changes))->not->toContain('7058');
+    });
+
+    test('does not stay in the session when a form is refused', function (): void {
+        $this->post(informationSheetLink(Employee::factory()->create()), informationSheetAnswers(['mobile' => '98']))->assertRedirect()->assertSessionHasErrors('mobile');
+
+        expect(session()->getOldInput())->toHaveKey('full_name')->not->toHaveKey('aadhaar');
+    });
+});
+
+describe('names', function (): void {
+    test('are kept with a capital on every word, however they were typed', function (): void {
+        $this->postJson(informationSheetLink(Employee::factory()->create()), informationSheetAnswers([
+            'full_name' => 'ASHA  kumari verma',
+            'family' => ['father' => ['name' => 'ramesh CHAND verma', 'occupation' => 'Retired'], 'mother' => ['name' => 'SUNITA VERMA', 'occupation' => 'Homemaker']],
+            'relatives' => [['relation' => InformationSheetFields::OTHER_RELATIONS[0], 'name' => 'rohan verma', 'occupation' => 'Business']],
+            'references' => [['name' => 'meera NAIR', 'relationship' => 'Reporting manager', 'company' => 'TCS', 'mobile' => '9810000012']],
+            'position_other' => 'travel consultant',
+            'address' => ['present' => ['line' => '12 residency road', 'city' => 'BENGALURU', 'state' => 'Karnataka', 'pin' => '560025']],
+        ]))->assertCreated();
+
+        $sheet = CandidateInformationSheet::query()->sole();
+        $details = $sheet->details();
+
+        expect($sheet->full_name)->toBe('Asha Kumari Verma')
+            ->and($sheet->candidate->full_name)->toBe('Asha Kumari Verma')
+            ->and(array_column($details['family'], 'name'))->toBe(['Ramesh Chand Verma', 'Sunita Verma', 'Rohan Verma'])
+            ->and($details['references'][0])->toMatchArray(['name' => 'Meera Nair', 'company' => 'TCS'])
+            ->and($details['job']['position'])->toBe('Travel Consultant')
+            ->and($details['address']['present'])->toMatchArray(['line' => '12 Residency Road', 'city' => 'Bengaluru']);
+    });
+});
+
+describe('the code texted to the mobile number', function (): void {
+    beforeEach(function (): void {
+        config(['services.twilio' => ['sid' => 'AC1', 'token' => 'tok', 'from' => '+15550001111']]);
+        Http::preventStrayRequests();
+        $this->link = informationSheetLink(Employee::factory()->create());
+    });
+
+    function informationSheetTexts(int $status = 201): void
+    {
+        Http::fake(['api.twilio.com/*' => Http::response(['sid' => 'SM1', 'status' => 'queued'], $status)]);
+    }
+
+    function informationSheetCode(): string
+    {
+        preg_match('/^\d{6}/', Http::recorded()->last()[0]['Body'], $code);
+
+        return $code[0];
+    }
+
+    test('is needed to send the form, and the recruiter reads that the number was verified', function (): void {
+        informationSheetTexts();
+        $this->get($this->link)->assertOk()->assertSee('data-mobile-code', false);
+        $this->postJson($this->link, informationSheetAnswers())->assertUnprocessable()->assertJsonValidationErrors(['mobile' => 'Please verify this number']);
+
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '98100 00011'])->assertOk()->assertExactJson(['sent' => true, 'proof' => null]);
+        Http::assertSent(fn ($request): bool => $request['To'] === '+919810000011');
+        $proof = $this->postJson("{$this->link}/mobile-code/check", ['mobile' => '+91 98100 00011', 'code' => informationSheetCode()])->assertOk()->json('proof');
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => $proof]))->assertCreated();
+
+        $sheet = CandidateInformationSheet::query()->sole();
+        expect($sheet->details()['personal']['mobile_verified_at'])->not->toBeNull()
+            ->and(AuditLog::query()->where('action', 'information_sheet_submitted')->sole()->changes)->toMatchArray(['mobile_verified' => true]);
+        $this->view('filament.components.information-sheet', ['sheet' => $sheet])->assertSee('9810000011 (verified by code on');
+    });
+
+    test('proves that one number only, and nothing made up is taken for it', function (): void {
+        informationSheetTexts();
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk();
+        $proof = $this->postJson("{$this->link}/mobile-code/check", ['mobile' => '9810000011', 'code' => informationSheetCode()])->assertOk()->json('proof');
+
+        $this->postJson($this->link, informationSheetAnswers(['mobile' => '9810000099', 'mobile_proof' => $proof]))->assertJsonValidationErrors('mobile');
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => 'verified']))->assertJsonValidationErrors('mobile');
+        $this->travel(4)->days();
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => $proof]))->assertJsonValidationErrors('mobile');
+        expect(CandidateInformationSheet::query()->count())->toBe(0);
+    });
+
+    test('works once, for ten minutes and five tries', function (Closure $spoil): void {
+        informationSheetTexts();
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk();
+        $code = informationSheetCode();
+        $check = fn (string $typed) => $this->postJson("{$this->link}/mobile-code/check", ['mobile' => '9810000011', 'code' => $typed]);
+
+        $spoil->call($this, $check, $code);
+
+        $check($code)->assertUnprocessable()->assertJsonPath('message', 'That code is not right, or it is no longer valid. Check it, or ask for a new one.');
+    })->with([
+        'already used' => [function (Closure $check, string $code): void {
+            $check($code)->assertOk();
+        }],
+        'too late' => [function (): void {
+            $this->travel(11)->minutes();
+        }],
+        'guessed' => [function (Closure $check, string $code): void {
+            foreach (range(1, 5) as $try) {
+                $check($code === '000000' ? '000001' : '000000')->assertUnprocessable();
+            }
+        }],
+    ]);
+
+    test('is sent three times at most, to a whole mobile number only', function (): void {
+        informationSheetTexts();
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '98100'])->assertJsonValidationErrors(['mobile' => 'Enter a 10-digit mobile number.']);
+        foreach (range(1, 3) as $time) {
+            $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk();
+        }
+
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertTooManyRequests()->assertJsonPath('message', fn (string $message): bool => str_starts_with($message, 'Too many codes were sent to this number.'));
+        Http::assertSentCount(3);
+    });
+
+    test('that cannot be sent keeps nobody from applying, and the number counts as not verified', function (): void {
+        informationSheetTexts(503);
+
+        $proof = $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertOk()->assertJsonPath('sent', false)->json('proof');
+        $this->postJson($this->link, informationSheetAnswers(['mobile_proof' => $proof]))->assertCreated();
+
+        $sheet = CandidateInformationSheet::query()->sole();
+        expect($sheet->details()['personal']['mobile_verified_at'])->toBeNull();
+        $this->view('filament.components.information-sheet', ['sheet' => $sheet])->assertSee('9810000011 (not verified by code)');
+    });
+
+    test('is not asked for while text messages are not set up', function (): void {
+        config(['services.twilio' => ['sid' => null, 'token' => null, 'from' => null]]);
+
+        $this->get($this->link)->assertOk()->assertDontSee('data-mobile-code', false);
+        $this->postJson("{$this->link}/mobile-code", ['mobile' => '9810000011'])->assertNotFound();
+        $this->postJson($this->link, informationSheetAnswers())->assertCreated();
+    });
+
+    test('is not asked for again on a form sent back, unless the number changes', function (): void {
+        informationSheetTexts();
+        $user = informationSheetRecruiter();
+        $link = informationSheetLink($user->employee);
+        $this->postJson("{$link}/mobile-code", ['mobile' => '9810000011'])->assertOk();
+        $proof = $this->postJson("{$link}/mobile-code/check", ['mobile' => '9810000011', 'code' => informationSheetCode()])->json('proof');
+        $this->postJson($link, informationSheetAnswers(['mobile_proof' => $proof]))->assertCreated();
+        $sheet = CandidateInformationSheet::query()->sole();
+        $verifiedAt = $sheet->details()['personal']['mobile_verified_at'];
+        app(InformationSheetLinks::class)->askForChanges($sheet, ['personal'], null, []);
+        $personal = Arr::only(informationSheetAnswers(), ['full_name', 'mobile', 'email', 'dob', 'signature', 'privacy_consent']);
+
+        $back = app(InformationSheetLinks::class)->forSheet($sheet);
+        $this->postJson($back, [...$personal, 'submission_key' => (string) str()->uuid(), 'mobile' => '9810000077'])->assertJsonValidationErrors('mobile');
+        $this->postJson($back, [...$personal, 'submission_key' => (string) str()->uuid()])->assertCreated();
+
+        expect($sheet->refresh()->details()['personal']['mobile_verified_at'])->toBe($verifiedAt);
     });
 });

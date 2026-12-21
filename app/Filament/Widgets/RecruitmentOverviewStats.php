@@ -77,7 +77,7 @@ class RecruitmentOverviewStats extends Widget
             ],
             ['label' => 'Positions Remaining', 'value' => (string) $remaining, 'icon' => 'heroicon-o-clock', 'color' => $remaining > 0 ? 'warning' : 'success', 'trend' => null, 'trendLabel' => 'open requisitions, today'],
             $this->stageCard('Applications', 'heroicon-o-inbox-arrow-down', 'info', CandidateStage::Sourced, $current, $activity, $previousActivity),
-            $this->stageCard('Shortlisted', 'heroicon-o-star', 'info', CandidateStage::Shortlisted, $current, $activity, $previousActivity),
+            $this->stageCard(CandidateStage::Shortlisted->label(), 'heroicon-o-star', 'info', CandidateStage::Shortlisted, $current, $activity, $previousActivity),
             $this->stageCard('Line-ups', 'heroicon-o-calendar-days', 'info', CandidateStage::InterviewScheduled, $current, $activity, $previousActivity),
             [
                 'label' => 'Turn-ups', 'value' => (string) $turnUp['turnups'], 'icon' => 'heroicon-o-arrow-trending-up', 'color' => 'info', 'trend' => null,

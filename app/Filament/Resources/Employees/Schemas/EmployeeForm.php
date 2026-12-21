@@ -4,6 +4,8 @@ namespace App\Filament\Resources\Employees\Schemas;
 
 use App\Enums\EmployeeStatus;
 use App\Filament\Support\ActiveMasterDataOptions;
+use App\Filament\Support\MobileInput;
+use App\Filament\Support\NameInput;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\HierarchyService;
@@ -28,12 +30,10 @@ class EmployeeForm
                     ->icon('heroicon-o-user-circle')
                     ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
-                        TextInput::make('first_name')
-                            ->required()
-                            ->maxLength(255),
-                        TextInput::make('last_name')
-                            ->required()
-                            ->maxLength(255),
+                        NameInput::make('first_name')
+                            ->required(),
+                        NameInput::make('last_name')
+                            ->required(),
                         TextInput::make('employee_code')
                             ->required()
                             ->maxLength(255)
@@ -42,9 +42,7 @@ class EmployeeForm
                             ->email()
                             ->maxLength(255)
                             ->scopedUnique(ignoreRecord: true),
-                        TextInput::make('mobile')
-                            ->tel()
-                            ->maxLength(20),
+                        MobileInput::make('mobile'),
                         FileUpload::make('photo_path')
                             ->label('Photo')
                             ->image()

@@ -2,8 +2,10 @@
 
 namespace App\Services\TemplateLibrary;
 
+use App\Services\ClientRegion;
+
 /**
- * Job descriptions of the Template Library: public advert text for the roles Indian teams hire most.
+ * Job descriptions of the Template Library: public advert text for the roles teams hire most.
  * They say nothing about the company, pay, location or experience; the careers page shows the last
  * three from the requisition itself.
  */
@@ -14,6 +16,8 @@ class JobDescriptionContent
      */
     public function all(): array
     {
+        [$taxFilings, $accountingSoftware] = ClientRegion::isIndia() ? ['GST and TDS filings', 'accounting software such as Tally'] : ['tax filings', 'accounting software'];
+
         return [
             $this->role(
                 'sales_executive', 'Sales Executive', 'Use it for field or inside sales roles with a monthly target.',
@@ -51,8 +55,8 @@ class JobDescriptionContent
                 'accounts_executive', 'Accounts Executive', 'Use it for day-to-day accounting, billing and tax filing support.',
                 'Keep our books accurate, our payments on time and our filings in order.',
                 'You will look after daily accounting work and support the finance manager with month-end closing and statutory filings.',
-                ['Record purchases, sales, receipts and payments', 'Prepare invoices and follow up on collections', 'Reconcile bank and vendor accounts', 'Prepare data for GST and TDS filings', 'Support audits with complete, organised records'],
-                ['A degree in commerce or a related field', 'Working knowledge of accounting software such as Tally', 'Good Excel skills', 'Care with numbers and with confidential information'],
+                ['Record purchases, sales, receipts and payments', 'Prepare invoices and follow up on collections', 'Reconcile bank and vendor accounts', 'Prepare data for '.$taxFilings, 'Support audits with complete, organised records'],
+                ['A degree in commerce or a related field', 'Working knowledge of '.$accountingSoftware, 'Good Excel skills', 'Care with numbers and with confidential information'],
                 'Experience of month-end closing.',
             ),
             $this->role(

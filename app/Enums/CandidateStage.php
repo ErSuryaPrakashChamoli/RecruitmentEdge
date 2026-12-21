@@ -37,7 +37,7 @@ enum CandidateStage: string
             self::Connected => 'Connected',
             self::Interested => 'Interested',
             self::Screened => 'Screened',
-            self::Shortlisted => 'Shortlisted',
+            self::Shortlisted => 'Profile Shortlisted',
             self::InterviewScheduled => 'Interview Scheduled',
             self::Interview1 => 'Interview 1',
             self::Interview2 => 'Interview 2',
@@ -60,6 +60,42 @@ enum CandidateStage: string
     public function order(): int
     {
         return array_search($this, self::cases(), strict: true);
+    }
+
+    /**
+     * The candidate is being interviewed: from here a person moves them on only once the interview
+     * has its feedback (StageTransitionService::interviewFeedbackBlocker()).
+     */
+    public function isInterviewStage(): bool
+    {
+        return in_array($this, [self::InterviewScheduled, self::Interview1, self::Interview2, self::FinalInterview], true);
+    }
+
+    /**
+     * This stage is one more interview round for a candidate at $current, so the recruiter decides
+     * whether it is held. The first round is not: it is what Interview Scheduled was for.
+     */
+    public function isFurtherRoundAfter(self $current): bool
+    {
+        return $current->isInterviewStage() && $this->isInterviewStage()
+            && ($current !== self::InterviewScheduled || $this->order() > self::Interview1->order());
+    }
+
+    /**
+     * Reached only after the first interview was scheduled, which waits for the candidate's information form
+     * (InformationFormGate): the interview stages and everything after them.
+     */
+    public function needsInformationForm(): bool
+    {
+        return $this->order() >= self::InterviewScheduled->order();
+    }
+
+    /**
+     * From here on the candidate takes up one of the requisition's openings (RequisitionOpenings).
+     */
+    public function takesOpening(): bool
+    {
+        return $this->order() >= self::Selected->order();
     }
 
     /**

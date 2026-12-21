@@ -190,13 +190,11 @@ class Dashboard extends BaseDashboard
         $user = Filament::auth()->user();
         $name = $user->employee?->fullName() ?? $user->name;
 
-        // Greeting is always IST regardless of the app's own timezone (config('app.timezone') is
-        // UTC) — this is a greeting shown to India-based users, not a data timestamp, so it must
-        // reflect their clock rather than the server's.
-        $nowIst = now('Asia/Kolkata');
+        // By the client's clock, not the server's (UTC).
+        $hour = MetricPeriod::now()->hour;
         $greeting = match (true) {
-            $nowIst->hour < 12 => 'Good Morning',
-            $nowIst->hour < 17 => 'Good Afternoon',
+            $hour < 12 => 'Good Morning',
+            $hour < 17 => 'Good Afternoon',
             default => 'Good Evening',
         };
 
@@ -210,7 +208,7 @@ class Dashboard extends BaseDashboard
      */
     public function getSubheading(): string|Htmlable
     {
-        $description = 'Recruitment Command Center — monitor hiring activity, recruiter performance and joining pipeline. '.now('Asia/Kolkata')->format('l, d F Y');
+        $description = 'Recruitment Command Center — monitor hiring activity, recruiter performance and joining pipeline. '.MetricPeriod::now()->format('l, d F Y');
 
         $quote = RecruitmentSetting::get('dashboard.quote_text');
 

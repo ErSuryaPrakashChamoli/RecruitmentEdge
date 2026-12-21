@@ -91,6 +91,9 @@ class NotificationCenter extends Page implements HasTable
                 SelectFilter::make('priority')
                     ->options(collect(ActionPriority::cases())->mapWithKeys(fn (ActionPriority $p) => [$p->value => $p->notificationLabel()])->all())
                     ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn (Builder $q, string $priority) => $q->where('data->viewData->priority', $priority))),
+                SelectFilter::make('category')
+                    ->options(fn (): array => self::ownCategories())
+                    ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn (Builder $q, string $category) => $q->where('data->viewData->category', $category))),
                 SelectFilter::make('source')
                     ->options(['automation' => 'Automation rules', 'system' => 'System alerts'])
                     ->query(fn (Builder $query, array $data) => match ($data['value'] ?? null) {
@@ -144,6 +147,25 @@ class NotificationCenter extends Page implements HasTable
     {
         return $notification->data['viewData']['category']
             ?? (preg_match('/^\[([^\]]+)\]/', (string) ($notification->data['title'] ?? ''), $m) === 1 ? $m[1] : 'General');
+    }
+
+    /**
+     * The categories among the person's own notifications.
+     *
+     * @return array<string, string>
+     */
+    private static function ownCategories(): array
+    {
+        return DatabaseNotification::query()
+            ->where('notifiable_type', (new User)->getMorphClass())
+            ->where('notifiable_id', Filament::auth()->id())
+            ->whereNotNull('data->viewData->category')
+            ->distinct()
+            ->select('data->viewData->category as category')
+            ->pluck('category')
+            ->mapWithKeys(fn (string $category): array => [$category => $category])
+            ->sort()
+            ->all();
     }
 
     public static function url(DatabaseNotification $notification): ?string

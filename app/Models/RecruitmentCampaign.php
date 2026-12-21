@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\CampaignStatus;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
+use App\Services\Metrics\MetricPeriod;
 use Database\Factories\RecruitmentCampaignFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -78,7 +79,7 @@ class RecruitmentCampaign extends Model
     public function isRunning(): bool
     {
         return $this->status === CampaignStatus::Active
-            && ($this->starts_on === null || $this->starts_on->startOfDay()->isPast())
-            && ($this->ends_on === null || $this->ends_on->endOfDay()->isFuture());
+            && ($this->starts_on === null || $this->starts_on->toDateString() <= MetricPeriod::now()->toDateString())
+            && ($this->ends_on === null || $this->ends_on->toDateString() >= MetricPeriod::now()->toDateString());
     }
 }

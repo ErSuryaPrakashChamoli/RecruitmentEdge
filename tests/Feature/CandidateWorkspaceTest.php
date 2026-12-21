@@ -8,7 +8,10 @@ use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\RequisitionStatus;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
+use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
+use App\Filament\Resources\CandidateApplications\Pages\ListCandidateApplications;
 use App\Filament\Resources\Candidates\CandidateResource;
+use App\Filament\Resources\Candidates\Pages\ListCandidates;
 use App\Filament\Resources\Candidates\Pages\ViewCandidate;
 use App\Filament\Support\CandidateActions;
 use App\Filament\Support\RecentCandidates;
@@ -19,6 +22,7 @@ use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
+use App\Models\InterviewFeedback;
 use App\Models\Offer;
 use App\Models\RecruitmentFollowup;
 use App\Models\RecruitmentRejectionReason;
@@ -36,6 +40,7 @@ use function Pest\Laravel\actingAs;
  * action on it, its interviews, offer, joining and follow-ups.
  */
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
 
     $this->recruiter = Employee::factory()->create();
@@ -65,6 +70,23 @@ function cardAction(string $name, mixed $record): TestAction
 {
     return TestAction::make($name)->arguments(['record' => $record->getKey()]);
 }
+
+test('the candidates list offers "Take action", which opens the candidate page', function (): void {
+    $candidate = $this->application->candidate;
+    $takeAction = TestAction::make('view')->table($candidate);
+
+    Livewire::test(ListCandidates::class)
+        ->assertActionHasLabel($takeAction, 'Take action')
+        ->assertActionHasUrl($takeAction, CandidateResource::getUrl('view', ['record' => $candidate]));
+});
+
+test('the applications list offers "Take action", which opens the application page', function (): void {
+    $takeAction = TestAction::make('view')->table($this->application);
+
+    Livewire::test(ListCandidateApplications::class)
+        ->assertActionHasLabel($takeAction, 'Take action')
+        ->assertActionHasUrl($takeAction, CandidateApplicationResource::getUrl('view', ['record' => $this->application]));
+});
 
 test('the candidate page shows the person, a card per application and the timeline', function (): void {
     $other = CandidateApplication::factory()->create(['candidate_id' => $this->application->candidate_id, 'recruiter_id' => $this->recruiter->id]);
@@ -214,6 +236,37 @@ test('a link opens the action on the right application, ready to fill in', funct
 
     expect(array_column(applicationCard($this->application, $query)->call('mountDefaultActions')->get('mountedActions'), 'name'))->toBe(['addFollowup'])
         ->and(applicationCard($other, $query)->call('mountDefaultActions')->get('mountedActions'))->toBe([]);
+});
+
+test('the move dialog waits for interview feedback and leads to the feedback form', function (): void {
+    lifecycleFixture(fn () => $this->application->forceFill(['current_stage' => CandidateStage::InterviewScheduled])->save());
+    $interview = Interview::factory()->create(['candidate_application_id' => $this->application->id, 'interviewer_id' => $this->recruiter->id]);
+
+    $dialog = applicationCard($this->application)->mountAction('advanceStage')
+        ->assertMountedActionModalSee(['Interview feedback is needed first', 'Interviewer: '.$this->recruiter->fullName(), 'Add feedback'])
+        ->assertMountedActionModalSeeHtml('action=interviewAddFeedback')
+        ->assertMountedActionModalDontSee('Save and move');
+
+    // Saving anyway (the dialog was already open) is refused, not an error.
+    $dialog->callMountedAction()->assertNotified('Application could not be updated');
+    expect($this->application->fresh()->current_stage)->toBe(CandidateStage::InterviewScheduled);
+
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id]);
+
+    applicationCard($this->application)->mountAction('advanceStage')
+        ->assertMountedActionModalSee('Save and move')
+        ->assertMountedActionModalDontSee('Interview feedback is needed first')
+        ->callMountedAction()
+        ->assertNotified('Stage updated');
+    expect($this->application->fresh()->current_stage)->toBe(CandidateStage::Interview1);
+});
+
+test('without any interview the move dialog leads to scheduling one', function (): void {
+    lifecycleFixture(fn () => $this->application->forceFill(['current_stage' => CandidateStage::InterviewScheduled])->save());
+
+    applicationCard($this->application)->mountAction('advanceStage')
+        ->assertMountedActionModalSee(['No interview has been held', 'Schedule interview'])
+        ->assertMountedActionModalDontSee('Save and move');
 });
 
 test('a form opened from the card says whom it is for', function (string $action, string $heading): void {

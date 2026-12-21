@@ -16,7 +16,7 @@ use Tests\Feature\Platform\PlatformWorld;
 /*
  * Platform commercial UI: creating a tenant from the platform panel goes through the same
  * provisioning service as tenants:provision — authorised, attributed, idempotent — and the wizard
- * never supplies a default of its own.
+ * never supplies a default of its own: the country decides the currency and the time zone.
  */
 beforeEach(function (): void {
     Mail::fake();
@@ -68,18 +68,31 @@ test('an administrator creates a tenant through the provisioning service: plan, 
     Mail::assertSent(TenantInvitationMail::class, fn (TenantInvitationMail $mail): bool => $mail->hasTo('owner@nova.test'));
 });
 
+test('choosing the country fills in its currency and time zone', function (): void {
+    $this->actingAs($this->world->administrator);
+
+    Livewire::test(CreateTenant::class)
+        ->fillForm(createTenantForm(['country' => 'AE']))
+        ->assertSchemaStateSet(['currency' => 'AED', 'timezone' => 'Asia/Dubai'])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Tenant::query()->where('slug', 'nova-hiring')->sole()->only(['country', 'currency', 'timezone']))->toBe(['country' => 'AE', 'currency' => 'AED', 'timezone' => 'Asia/Dubai']);
+});
+
 test('region values the operator enters are stored as given, for any country', function (): void {
     $this->actingAs($this->world->administrator);
 
     Livewire::test(CreateTenant::class)
-        ->fillForm(createTenantForm(['trial' => false, 'country' => 'gb', 'timezone' => 'Europe/London', 'currency' => 'gbp', 'locale' => 'en-GB']))
+        ->fillForm(createTenantForm(['trial' => false, 'country' => 'GB']))
+        ->fillForm(['timezone' => 'Europe/Jersey', 'currency' => 'eur', 'locale' => 'en-GB'])
         ->call('create')
         ->assertHasNoFormErrors();
 
     expect(Tenant::query()->where('slug', 'nova-hiring')->sole())
         ->country->toBe('GB')
-        ->timezone->toBe('Europe/London')
-        ->currency->toBe('GBP')
+        ->timezone->toBe('Europe/Jersey')
+        ->currency->toBe('EUR')
         ->locale->toBe('en-GB')
         ->trial_ends_at->toBeNull();
 });

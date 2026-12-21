@@ -75,7 +75,10 @@ class CandidatesTable
                 TrashedFilter::make(),
             ])
             ->recordActions([
-                ViewAction::make(),
+                // Not "View": everything done with a candidate is done on the page this opens (ViewCandidate).
+                ViewAction::make()
+                    ->label('Take action')
+                    ->icon('heroicon-o-arrow-top-right-on-square'),
                 EditAction::make(),
             ])
             ->toolbarActions([

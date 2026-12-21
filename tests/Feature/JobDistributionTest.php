@@ -171,6 +171,13 @@ describe('career site applications', function (): void {
         Event::assertDispatched(CandidateAppliedOnline::class);
     });
 
+    test('an applicant\'s names are put right and the number kept as ten digits, a shorter one is refused', function (): void {
+        $this->post(route('careers.apply', $this->posting->public_slug), applicationPayload(['mobile' => '98100']))->assertSessionHasErrors('mobile');
+        $this->post(route('careers.apply', $this->posting->public_slug), applicationPayload(['full_name' => 'ASHA kumari VERMA', 'mobile' => '+91 98100 00011', 'current_city' => 'new DELHI', 'current_company' => 'sample tours']))->assertSessionHasNoErrors();
+
+        expect(Candidate::query()->sole())->full_name->toBe('Asha Kumari Verma')->mobile->toBe('9810000011')->current_city->toBe('New Delhi')->current_company->toBe('Sample Tours');
+    });
+
     // Phase 8.8 containment (SEC-88-01): a contact match is not proof of identity, so a public
     // submission matching an existing candidate is held for the recruiter instead of being attached.
     test('an applicant matching an existing candidate by email is held, never attached to that candidate', function (): void {
@@ -216,6 +223,22 @@ describe('career site applications', function (): void {
         'executable resume' => [['resume' => UploadedFile::fake()->create('cv.exe', 10, 'application/x-msdownload')], 'resume'],
         'bad email' => [['email' => 'not-an-email'], 'email'],
     ]);
+
+    test('the resume is a PDF or Word file, never a photo', function (): void {
+        $this->get(route('careers.show', $this->posting->public_slug))
+            ->assertSee('Resume (PDF or Word file, up to 5 MB)')
+            ->assertSee('accept=".pdf,.doc,.docx"', false);
+
+        $apply = fn (?UploadedFile $resume) => $this->post(route('careers.apply', $this->posting->public_slug), applicationPayload(['resume' => $resume]));
+
+        $apply(null)->assertSessionHasErrors(['resume' => 'Please add your resume.']);
+        $apply(UploadedFile::fake()->image('resume.jpg'))->assertSessionHasErrors(['resume' => 'Choose a PDF or Word file of up to 5 MB.']);
+        $apply(UploadedFile::fake()->create('cv.pdf', 5121, 'application/pdf'))->assertSessionHasErrors(['resume' => 'Choose a PDF or Word file of up to 5 MB.']);
+        expect(CandidateApplication::query()->count())->toBe(0);
+
+        $apply(UploadedFile::fake()->create('cv.docx', 100, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'))->assertSessionHasNoErrors();
+        expect(CandidateApplication::query()->count())->toBe(1);
+    });
 
     test('an unpublished posting accepts no applications', function (): void {
         $this->distribution->unpublish($this->posting->fresh(), reason: 'Closed');

@@ -95,7 +95,7 @@ class RecruitmentStageForm
                             ->columnSpanFull(),
                     ]),
                 Section::make('Allowed transitions')
-                    ->description('Leave empty for the default rule: candidates move to the next stage only, one at a time. List stages here only when this stage must lead somewhere else.')
+                    ->description('Leave empty for the default rule: candidates move to the next stage only, one at a time, and the recruiter may leave out interview rounds after the first. List stages here only when this stage must lead somewhere else.')
                     ->schema([
                         Repeater::make('transitions')
                             ->hiddenLabel()

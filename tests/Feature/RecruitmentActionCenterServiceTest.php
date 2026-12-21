@@ -41,12 +41,14 @@ test('pendingWork does not count a future follow-up as overdue', function (): vo
     expect($this->service->pendingWork()->firstWhere('key', 'overdue_followups'))->toBeNull();
 });
 
-test('pendingWork surfaces completed interviews with no feedback', function (): void {
-    Interview::factory()->create(['status' => InterviewStatus::Completed, 'result' => null]);
+test('pendingWork surfaces interviews that are over and have no feedback', function (): void {
+    Interview::factory()->create(['status' => InterviewStatus::Confirmed, 'scheduled_at' => now()->subDay()]);
+    Interview::factory()->create(['status' => InterviewStatus::Confirmed, 'scheduled_at' => now()->addDay()]);
 
     $item = $this->service->pendingWork()->firstWhere('key', 'interview_feedback_pending');
 
-    expect($item['count'])->toBe(1);
+    expect($item['count'])->toBe(1)
+        ->and(urldecode($item['url']))->toContain('filters[rounds][value]=all');
 });
 
 test('pendingWork surfaces selected candidates with no offer yet', function (): void {
@@ -84,7 +86,8 @@ test('pendingWork surfaces upcoming scheduled or rescheduled interviews that are
     $item = $this->service->pendingWork()->firstWhere('key', 'unconfirmed_interviews');
 
     expect($item['count'])->toBe(2)
-        ->and($item['priority'])->toBe('critical');
+        ->and($item['priority'])->toBe('critical')
+        ->and(urldecode($item['url']))->toContain('filters[rounds][value]=all');
 });
 
 test('pendingWork surfaces released offers expiring within offer_expiry_alert_days', function (): void {
@@ -126,7 +129,7 @@ test('pendingWork surfaces active candidates with no stage change within candida
 test('pendingWork lists critical items before attention items', function (): void {
     RecruitmentFollowup::factory()->create(['status' => FollowupStatus::Pending, 'followup_date' => now()->endOfDay()]);
     Offer::factory()->create(['status' => OfferStatus::Released, 'offer_expiry' => now()->addMonth()]);
-    Interview::factory()->create(['status' => InterviewStatus::Completed, 'result' => null]);
+    Interview::factory()->create(['status' => InterviewStatus::Confirmed, 'scheduled_at' => now()->subDay()]);
 
     $priorities = $this->service->pendingWork()->pluck('priority')->all();
 

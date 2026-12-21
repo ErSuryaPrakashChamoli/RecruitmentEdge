@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CandidateApplications\RelationManagers;
 
 use App\Enums\CandidateStage;
+use App\Models\CandidateStageHistory;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
@@ -31,7 +32,9 @@ class StageHistoryRelationManager extends RelationManager
                     ->formatStateUsing(fn (?CandidateStage $state) => $state?->label() ?? '—'),
                 TextColumn::make('new_stage')
                     ->badge()
-                    ->formatStateUsing(fn (CandidateStage $state) => $state->label()),
+                    ->formatStateUsing(fn (CandidateStage $state) => $state->label())
+                    // A row that is not a move says what it is; the stage is the same on both sides.
+                    ->description(fn (CandidateStageHistory $record): ?string => $record->event?->isStageEntry() === false ? $record->event->label() : null),
                 TextColumn::make('changedBy.first_name')
                     ->label('Changed By')
                     ->formatStateUsing(fn ($record) => $record->changedBy?->fullName() ?? 'System'),

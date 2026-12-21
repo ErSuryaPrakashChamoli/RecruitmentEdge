@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\InformationSheets\Schemas;
 
 use App\Enums\InformationSheetStatus;
+use App\Filament\Resources\InformationSheets\Actions\InformationSheetActions;
 use App\Models\CandidateInformationSheet;
+use App\Services\InformationSheets\InformationSheetFields;
 use App\Services\InformationSheets\InformationSheetForm;
 use App\Services\Metrics\MetricPeriod;
 use Filament\Infolists\Components\TextEntry;
@@ -21,6 +23,11 @@ class InformationSheetInfolist
                 ->icon('heroicon-o-exclamation-triangle')
                 ->iconColor('warning')
                 ->visible(fn (CandidateInformationSheet $record): bool => $record->status() === InformationSheetStatus::NeedsCheck),
+            Section::make('Changes asked')
+                ->description(fn (CandidateInformationSheet $record): string => self::changesNote($record))
+                ->icon('heroicon-o-pencil-square')
+                ->iconColor('warning')
+                ->visible(fn (CandidateInformationSheet $record): bool => $record->status() === InformationSheetStatus::ChangesAsked),
             Section::make()
                 ->columns(['default' => 2, 'lg' => 4])
                 ->schema([
@@ -35,8 +42,8 @@ class InformationSheetInfolist
                         ->placeholder('Not chosen'),
                     TextEntry::make('source.name')->label('Source')->placeholder('—'),
                     TextEntry::make('sent_at')->label('Sent')->dateTime('j M Y, g:i a', MetricPeriod::timezone())->placeholder('Came through the recruiter\'s own link'),
-                    TextEntry::make('expires_at')->label('Link works until')->date('j M Y', MetricPeriod::timezone())
-                        ->visible(fn (CandidateInformationSheet $record): bool => $record->submitted_at === null),
+                    TextEntry::make('expires_at')->label('Link works until')->dateTime('j M Y, g:i a', MetricPeriod::timezone())
+                        ->visible(fn (CandidateInformationSheet $record): bool => $record->isOpen()),
                     TextEntry::make('submitted_at')->label('Received')->dateTime('j M Y, g:i a', MetricPeriod::timezone())
                         ->visible(fn (CandidateInformationSheet $record): bool => $record->submitted_at !== null),
                 ]),
@@ -44,6 +51,16 @@ class InformationSheetInfolist
                 ->schema(fn (CandidateInformationSheet $record): array => [View::make('filament.components.information-sheet')->viewData(['sheet' => $record])])
                 ->visible(fn (CandidateInformationSheet $record): bool => $record->submitted_at !== null),
         ]);
+    }
+
+    /**
+     * What the candidate was asked to change, and whether they still can.
+     */
+    public static function changesNote(CandidateInformationSheet $record): string
+    {
+        return 'Asked on '.$record->changes_requested_at->timezone(MetricPeriod::timezone())->format('j M Y, g:i a').' to change: '.InformationSheetFields::partNames($record->changes_requested).'. '
+            .($record->changes_note !== null ? "“{$record->changes_note}” " : '')
+            .InformationSheetActions::linkState($record).'.';
     }
 
     /**

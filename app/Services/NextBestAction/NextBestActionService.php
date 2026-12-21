@@ -21,6 +21,7 @@ use App\Models\RecruitmentFollowup;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -105,7 +106,7 @@ class NextBestActionService
         $openOffer = $application->offers->first(fn (Offer $offer) => in_array($offer->status, [OfferStatus::Initiated, OfferStatus::Released], true));
 
         if ($openOffer !== null) {
-            $expired = $openOffer->offer_expiry !== null && $openOffer->offer_expiry->endOfDay()->isPast();
+            $expired = $openOffer->offer_expiry !== null && $openOffer->offer_expiry->toDateString() < MetricPeriod::now()->toDateString();
             $validity = $openOffer->offer_expiry !== null ? ", valid until {$openOffer->offer_expiry->toDateString()}." : '.';
 
             $actions[] = match (true) {
@@ -203,7 +204,7 @@ class NextBestActionService
             CandidateStage::Interested => ['Screen the candidate against the requisition requirements.', RecruiterActionType::ReviewApplication, 'get_requisition'],
             CandidateStage::Screened => ['Decide whether to shortlist the candidate.', RecruiterActionType::ReviewApplication, 'move_candidates_stage'],
             CandidateStage::Shortlisted => ['Schedule the first interview round.', RecruiterActionType::Custom, 'schedule_interview'],
-            CandidateStage::InterviewScheduled, CandidateStage::Interview1, CandidateStage::Interview2 => ['Schedule or complete the next interview round.', RecruiterActionType::Custom, 'schedule_interview'],
+            CandidateStage::InterviewScheduled, CandidateStage::Interview1, CandidateStage::Interview2 => ['Schedule or complete the next interview round, or move the candidate on if no further round is needed.', RecruiterActionType::Custom, 'schedule_interview'],
             CandidateStage::FinalInterview => ['Review all interview feedback and make a selection decision.', RecruiterActionType::CollectFeedback, 'summarize_interview_feedback'],
             CandidateStage::Selected => ['Initiate an offer.', RecruiterActionType::InitiateOffer, null],
             CandidateStage::OfferInitiated => ['Get the offer approved and released.', RecruiterActionType::InitiateOffer, null],

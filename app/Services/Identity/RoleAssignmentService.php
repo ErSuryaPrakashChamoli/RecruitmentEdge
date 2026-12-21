@@ -306,6 +306,7 @@ class RoleAssignmentService
         RolePermissionSeeder::PHASE_4_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_5_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_6_ROLE_PERMISSIONS,
         RolePermissionSeeder::PHASE_7_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_1_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_2_ROLE_PERMISSIONS,
         RolePermissionSeeder::PHASE_8_3_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_4_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_5_ROLE_PERMISSIONS,
+        RolePermissionSeeder::OFFER_LETTER_ROLE_PERMISSIONS,
     ];
 
     /**

@@ -144,13 +144,6 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::SIDEBAR_NAV_END,
                 fn (): string => Filament::getTenant() === null ? '' : view('filament.components.recent', ['pages' => RecentPages::visit(request()->route())])->render(),
             )
-            // One search: the top-bar Search box opens the Ctrl/Cmd+K palette, which also finds every
-            // record Filament's global search did, so Filament's own field is off.
-            ->globalSearch(false)
-            ->renderHook(
-                PanelsRenderHook::GLOBAL_SEARCH_BEFORE,
-                fn (): string => view('filament.components.command-palette-trigger')->render(),
-            )
             // SaaS-3: a trial tenant sees when its trial ends.
             ->renderHook(
                 PanelsRenderHook::BODY_START,

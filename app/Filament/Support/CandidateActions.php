@@ -5,6 +5,7 @@ namespace App\Filament\Support;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTable;
+use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
@@ -57,6 +58,8 @@ class CandidateActions
                 [CandidateApplicationsTable::advanceStageAction(), 'Move to next stage', 'advance progress shortlist screening pipeline stage', 'pipeline.transition'],
                 [ApplicationActions::scheduleInterview(), 'Schedule interview', 'book new create interview round meeting', 'interviews.manage'],
                 [ApplicationActions::inviteToSelfSchedule(), 'Invite to self-schedule an interview', 'slot link candidate picks time', 'interview-slots.manage'],
+                [InterviewRatings::action(), 'See interview ratings', 'score factors weightage pass mark rounds feedback review', 'interviews.manage'],
+                [InterviewRatings::allowAction(), 'Let a low-rated candidate go ahead', 'allow permission override exception rating pass mark', 'pipeline.override'],
                 [ApplicationActions::selectCandidate(), 'Select candidate', 'final choose hire selected', 'pipeline.transition'],
                 [CandidateApplicationsTable::raiseOfferAction(), 'Raise offer', 'new create make offer letter salary ctc', 'offers.manage'],
                 [ApplicationActions::addFollowup(), 'Add follow-up', 'new create reminder call task callback', 'followups.manage'],
@@ -81,13 +84,15 @@ class CandidateActions
             ]),
             ...self::entries('offer', [
                 [OffersTable::releaseAction(), 'Release offer', 'send approve issue offer letter', 'offers.release'],
+                [OffersTable::sendOfferLinkAction(), 'Send offer link again', 'resend email candidate accept decline answer', 'offers.manage'],
                 [OffersTable::changeStatusAction(), 'Update offer status', 'change accepted rejected declined negotiation', 'offers.manage'],
-                [OffersTable::customizeOfferLetterAction(), 'Edit offer letter', 'customize customise wording template', 'offers.manage'],
+                [OffersTable::chooseOfferLetterAction(), 'Choose offer letter', 'select template format', 'offers.manage'],
+                [OffersTable::customizeOfferLetterAction(), 'Edit offer letter', 'customize customise wording template', 'offer-letters.manage'],
                 [OffersTable::requestRevisionAction(), 'Revise offer', 'request revision change salary ctc terms', 'offers.manage'],
                 [OffersTable::downloadOfferLetterAction(), 'Download offer letter', 'pdf print', 'offers.manage'],
             ]),
             ...self::entries('joining', [
-                [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar family address education experience shift manager employment joining', 'joining.confirm'],
+                [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar passport national id family address education experience shift manager employment joining', 'joining.confirm'],
                 [RequestPreboardingAction::make(), 'Send preboarding link', 'ask candidate joining form details documents kyc email', 'joining.confirm'],
                 [CandidateJoiningsTable::confirmAction()->requiresConfirmation(), 'Confirm joining', 'joining date doj confirmed', 'joining.confirm'],
                 [CandidateJoiningsTable::markJoinedAction(), 'Mark candidate as joined', 'onboard joined doj', 'joining.confirm'],
@@ -95,6 +100,7 @@ class CandidateActions
                 [CandidateJoiningsTable::markOnboardingCompletedAction(), 'Mark onboarding completed', 'induction joining', 'joining.confirm'],
                 [CandidateJoiningsTable::convertToEmployeeAction(), 'Convert to employee', 'create employee record', 'employees.convert'],
                 [HandOverToHumiqAction::make(), 'Hand over to HumIQ', 'handover hcm hrms send employee', 'joining.confirm'],
+                [AskForHandOverAction::make(), 'Ask to hand over to HumIQ', 'handover hcm hrms request manager send again correction corrected', 'joining.confirm'],
                 [CandidateJoiningsTable::markNoShowAction(), 'Mark joining as no-show', 'did not join absent', 'joining.confirm'],
                 [CandidateJoiningsTable::markDropoutAction(), 'Mark dropout before joining', 'backed out did not join', 'joining.confirm'],
             ]),

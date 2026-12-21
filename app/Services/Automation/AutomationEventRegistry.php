@@ -33,6 +33,7 @@ use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruitmentRequisition;
 use App\Services\Automation\Data\TriggerDefinition;
+use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -202,21 +203,21 @@ class AutomationEventRegistry
                 'A released offer has had no decision for longer than the threshold.',
                 sweep: fn (CarbonInterface $threshold): Builder => Offer::query()
                     ->where('status', OfferStatus::Released)
-                    ->whereDate('offer_date', '<=', $threshold->toDateString()),
+                    ->whereDate('offer_date', '<=', MetricPeriod::businessDate($threshold)),
                 anchor: fn (Offer $offer) => $offer->offer_date,
                 thresholdLabel: 'Released more than'),
             new TriggerDefinition('joining.upcoming', 'Joining date coming up', 'Time-based', 'schedule', CandidateJoining::class,
                 'An expected or confirmed joiner\'s date is within the threshold. Moving the date re-arms it.',
                 sweep: fn (CarbonInterface $threshold): Builder => CandidateJoining::query()
                     ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
-                    ->whereBetween('expected_doj', [now()->toDateString(), $threshold->toDateString()]),
+                    ->whereBetween('expected_doj', [MetricPeriod::now()->toDateString(), MetricPeriod::businessDate($threshold)]),
                 anchor: fn (CandidateJoining $joining) => $joining->expected_doj,
                 thresholdLabel: 'Joining within', thresholdIsLookahead: true),
             new TriggerDefinition('requisition.ageing', 'Vacancy ageing', 'Time-based', 'schedule', RecruitmentRequisition::class,
                 'An open requisition has been open for longer than the threshold.',
                 sweep: fn (CarbonInterface $threshold): Builder => RecruitmentRequisition::query()
                     ->where('status', RequisitionStatus::Open)
-                    ->whereDate('opening_date', '<=', $threshold->toDateString()),
+                    ->whereDate('opening_date', '<=', MetricPeriod::businessDate($threshold)),
                 anchor: fn (RecruitmentRequisition $requisition) => $requisition->opening_date,
                 thresholdLabel: 'Open for more than'),
             new TriggerDefinition('referral.awaiting_review', 'Referral awaiting review', 'Time-based', 'schedule', EmployeeReferral::class,

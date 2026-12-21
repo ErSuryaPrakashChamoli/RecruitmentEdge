@@ -41,6 +41,7 @@ test('the XML job feed follows job-board distribution, not the careers site', fu
 });
 
 test('after automation leaves the plan, a due escalation is cancelled and nothing is sent; built-in alerts take over again', function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
     $manager = Employee::factory()->create();
     User::factory()->create(['employee_id' => $manager->id])->assignRole('manager');

@@ -66,6 +66,26 @@ class RecruitmentRequisitionResource extends Resource
     }
 
     /**
+     * Open requisitions past their closing date, among those the viewer may see.
+     */
+    public static function getNavigationBadge(): ?string
+    {
+        $count = static::getEloquentQuery()->pastClosingDate()->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'danger';
+    }
+
+    public static function getNavigationBadgeTooltip(): ?string
+    {
+        return 'Open requisitions past their closing date';
+    }
+
+    /**
      * Requisitions a new application may be raised against: Open, and visible to the current user
      * via the same hierarchy scoping as the list. Used for the requisition select options and as
      * the server-side guard when an application is created.

@@ -65,6 +65,7 @@ class GetRequisitionTool implements AiTool
             data: [
                 'requisition' => $this->projector()->requisitionDetail($requisition),
                 'remaining_openings' => $requisition->remainingOpenings(),
+                'free_openings' => $requisition->freeOpenings(),
                 'ageing_days' => $requisition->ageingInDays(),
             ],
             summary: "Loaded requisition {$requisition->code}.",

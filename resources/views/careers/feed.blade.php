@@ -12,12 +12,12 @@
         <url><![CDATA[{!! $cdata(route('careers.show', ['slug' => $posting->public_slug, 'utm_source' => 'xml_feed'])) !!}]]></url>
         <company><![CDATA[{!! $cdata(\App\Services\Branding::tenantName()) !!}]]></company>
         <city><![CDATA[{!! $cdata($posting->requisition->location?->name) !!}]]></city>
-        <country><![CDATA[IN]]></country>
+        <country><![CDATA[{!! $cdata(\App\Filament\Support\ProfileOptionLists::countryCode($posting->requisition->location?->country) ?? \App\Services\ClientRegion::country()) !!}]]></country>
         <description><![CDATA[{!! $cdata($posting->description) !!}]]></description>
         <jobtype><![CDATA[{!! $cdata($posting->requisition->employment_type?->label()) !!}]]></jobtype>
         <category><![CDATA[{!! $cdata($posting->requisition->department?->name) !!}]]></category>
 @if ($posting->show_salary && $posting->requisition->salary_max)
-        <salary><![CDATA[{!! $cdata(number_format((float) $posting->requisition->salary_min).' - '.number_format((float) $posting->requisition->salary_max).' per year') !!}]]></salary>
+        <salary><![CDATA[{!! $cdata(number_format((float) $posting->requisition->salary_min).' - '.number_format((float) $posting->requisition->salary_max).' '.\App\Services\ClientCurrency::code().' per year') !!}]]></salary>
 @endif
     </job>
 @endforeach

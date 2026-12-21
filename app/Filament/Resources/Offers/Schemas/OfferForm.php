@@ -55,14 +55,14 @@ class OfferForm
                             ->required()
                             ->searchable()
                             ->preload()
-                            ->live(condition: HumiqPlacementFields::available(...))
+                            ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                         Select::make('location_id')
                             ->relationship('location', 'name', ActiveMasterDataOptions::scope('location_id'))
                             ->required()
                             ->searchable()
                             ->preload()
-                            ->live(condition: HumiqPlacementFields::available(...))
+                            ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
                 Section::make('Compensation')
@@ -70,6 +70,11 @@ class OfferForm
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
                     ->description(OfferCompensationFields::definition(...))
                     ->schema(OfferCompensationFields::make()),
+                Section::make('Salary breakup')
+                    ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
+                    ->visible(OfferSalaryFields::visible(...))
+                    ->description(OfferSalaryFields::description(...))
+                    ->schema(OfferSalaryFields::make()),
                 Section::make('Timeline')
                     ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
@@ -84,9 +89,13 @@ class OfferForm
                         DatePicker::make('expected_joining_date')
                             ->required()
                             ->afterOrEqual('offer_date')
-                            ->live(condition: HumiqPlacementFields::available(...))
+                            ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
+                Section::make('Offer letter')
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
+                    ->schema([OfferLetterSelect::make()]),
                 // Last, because it follows from everything above. It can still be changed after release: it is no offer term.
                 Section::make('Salary in HumIQ')
                     ->columns(['default' => 1, 'md' => 2])

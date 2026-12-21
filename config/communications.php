@@ -52,9 +52,6 @@ return [
         'redirect_mail_to' => env('OUTBOUND_REDIRECT_MAIL_TO'),
     ],
 
-    // Default country calling code for mobile numbers stored without one (E.164 for SMS/WhatsApp).
-    'default_country_code' => env('COMMUNICATIONS_DEFAULT_COUNTRY_CODE', '91'),
-
     // Reminder windows for scheduled candidate reminders (communications:send-reminders).
     'interview_reminder_hours' => 24,
     'joining_reminder_days' => 2,

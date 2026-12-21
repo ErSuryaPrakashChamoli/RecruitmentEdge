@@ -23,6 +23,7 @@ use function Pest\Laravel\actingAs;
  * listed interviewer (D8.6-009); a hiring snapshot freezes its dimension names (D8.6-008).
  */
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
     $this->admin = User::factory()->create()->assignRole('chro');
     actingAs($this->admin);

@@ -112,7 +112,7 @@ class HumiqHandovers
      */
     public static function detailOptions(): array
     {
-        return [...OnboardingSections::LABELS, self::MANAGER => 'Reporting manager', 'shift' => 'Shift', 'grade' => 'Grade', 'level' => 'Level', ...HumiqLists::ON_JOINING];
+        return [...OnboardingSections::labels(), self::MANAGER => 'Reporting manager', 'shift' => 'Shift', 'grade' => 'Grade', 'level' => 'Level', ...HumiqLists::ON_JOINING];
     }
 
     /**

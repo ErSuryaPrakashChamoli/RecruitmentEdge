@@ -57,7 +57,7 @@ class CandidateOnboardingDetailFactory extends Factory
             'education' => [['qualification' => 'B.Tech', 'specialisation' => 'Computer Science', 'institution' => 'Example Institute of Technology', 'board_or_university' => 'Example University', 'year_started' => 2014, 'year_of_completion' => 2018, 'grade_or_score' => '8.4 CGPA', 'mode' => 'full_time', 'is_highest' => true]],
             'is_fresher' => false,
             'previous_employment' => [['employer' => 'Example Systems Pvt Ltd', 'designation' => 'Software Engineer', 'from_date' => '2018-07-02', 'to_date' => '2026-11-30', 'location' => 'Bengaluru', 'reason_for_leaving' => 'Better role']],
-            'statutory' => ['pan' => 'ABCPV1234F', 'aadhaar_reference' => '4321', 'uan' => '100200300400', 'pf_number' => null, 'esic_number' => null],
+            'statutory' => ['pan' => 'ABCPV1234F', 'aadhaar_reference' => '123412341234', 'uan' => '100200300400', 'pf_number' => null, 'esic_number' => null],
         ];
     }
 }

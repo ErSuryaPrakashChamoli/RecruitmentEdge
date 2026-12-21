@@ -14,8 +14,8 @@ use App\Services\AI\Privacy\AiPayloadSanitizer;
 use App\Services\AI\Privacy\AiProjector;
 use App\Services\AI\Rag\VectorSearch;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\Tenancy\TenantContext;
-use Carbon\CarbonImmutable;
 
 /**
  * Builds the message list sent to the provider: system prompt (identity + safety rules + acting
@@ -120,7 +120,7 @@ class ConversationContextBuilder
             'You are the AI Recruitment Copilot embedded in '.config('app.name').', a recruitment SaaS, '
                 .'working for '.TenantContext::current()->requireTenant()->name.'. '
                 .'You help with recruiting, hiring, and HR questions using the tools provided to you.',
-            'Today is '.CarbonImmutable::now()->toDateString().'.',
+            'Today is '.MetricPeriod::now()->toDateString().'.',
             "The current user's roles: {$roles}.",
             'People are identified by reference codes (e.g. CAND-2026-000123, APP-2026-000456, EMP-000789). '
                 .'Always refer to candidates, applications and staff by these codes; the application shows the '

@@ -6,6 +6,7 @@ use App\Enums\AiRiskLevel;
 use App\Models\User;
 use App\Services\AI\DTO\ToolResult;
 use App\Services\AI\Tools\Contracts\AiTool;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentInsightsService;
 use Carbon\CarbonImmutable;
 
@@ -51,7 +52,7 @@ class GenerateDashboardInsightsTool implements AiTool
 
     public function handle(array $arguments, User $user): ToolResult
     {
-        $end = filled($arguments['end_date'] ?? null) ? CarbonImmutable::parse($arguments['end_date']) : CarbonImmutable::now();
+        $end = filled($arguments['end_date'] ?? null) ? CarbonImmutable::parse($arguments['end_date']) : MetricPeriod::now();
         $start = filled($arguments['start_date'] ?? null) ? CarbonImmutable::parse($arguments['start_date']) : $end->subDays(7);
 
         $result = $this->insights->generate($user->employee, $user, $start, $end);

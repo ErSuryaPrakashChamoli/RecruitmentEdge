@@ -5,6 +5,7 @@ namespace App\Filament\Platform\Pages;
 use App\Enums\PlatformCapability;
 use App\Enums\PlatformRole;
 use App\Filament\Platform\Concerns\InteractsWithPlatform;
+use App\Filament\Support\NameInput;
 use App\Models\PlatformOperator;
 use App\Models\User;
 use App\Services\Platform\PlatformDirectory;
@@ -80,7 +81,7 @@ class PlatformTeam extends Page implements HasTable
                     ->modalDescription('The person signs in at the platform sign-in page. New to Recruitment Edge? Their identity is created without a password: they choose one with "Forgot password", then set up two-factor authentication. A platform role never opens any tenant.')
                     ->schema([
                         TextInput::make('email')->email()->required()->maxLength(255),
-                        TextInput::make('name')->helperText('Used only when the identity is new.')->maxLength(255),
+                        NameInput::make('name')->helperText('Used only when the identity is new.'),
                         Select::make('role')->options(self::roleOptions())->required(),
                         Textarea::make('reason')->required()->maxLength(255),
                     ])

@@ -4,33 +4,45 @@ namespace App\Filament\Resources\Interviews\Schemas;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\InterviewMode;
-use App\Enums\InterviewRoundName;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\MeetingProvider;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
+use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
+use App\Filament\Support\InterviewRatings;
+use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
 use App\Models\Interviewer;
+use App\Models\InterviewScorecard;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\InformationSheets\InformationFormGate;
+use App\Services\InterviewService;
+use App\Services\Openings\RequisitionOpenings;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class InterviewForm
 {
+    /** The venue an in-person interview starts with; the user can type a fuller address over it. */
+    public const string DEFAULT_VENUE = 'Office';
+
     public static function configure(Schema $schema): Schema
     {
         return $schema
             ->components([
                 self::applicationSelect(),
+                self::informationFormNotice(),
                 ...self::schedulingFields(),
             ]);
     }
@@ -40,24 +52,33 @@ class InterviewForm
      * application's Interviews tab, the Interview Calendar) — all of which hand the resulting data
      * to InterviewService::schedule().
      *
-     * @param  CandidateApplication|null  $application  When known, the round number defaults to the next round.
+     * @param  CandidateApplication|null  $application  When known, the round number defaults to the round chosen for the candidate, else the next one.
      * @return array<int, Component>
      */
     public static function schedulingFields(?CandidateApplication $application = null): array
     {
         return [
+            ...($application !== null ? [InterviewRatings::nextRoundNotice($application, app(InterviewService::class)->nextRoundNumber($application))] : []),
             Select::make('round_number')
                 ->options(collect(InterviewRoundNumber::cases())->mapWithKeys(fn (InterviewRoundNumber $round) => [$round->value => $round->label()]))
-                ->default(fn (): ?int => $application !== null ? InterviewRoundNumber::tryFrom($application->interviews()->count() + 1)?->value : null)
+                ->default(fn (): ?int => $application !== null
+                    ? InterviewRoundNumber::tryFrom(app(InterviewService::class)->nextRoundNumber($application))?->value
+                    : null)
                 ->placeholder('Next round')
                 ->helperText('Leave blank to use the next round number.')
                 ->required(fn (?string $operation): bool => $operation === 'edit')
                 ->disabled(fn (?string $operation): bool => $operation === 'edit'),
-            Select::make('round_name')
-                ->options(collect(InterviewRoundName::cases())->mapWithKeys(fn (InterviewRoundName $round) => [$round->value => $round->label()])),
+            Select::make('scorecard_id')
+                ->label('Round type')
+                // Like the interviewer below: only the interview's own pages keep one that is no longer in use.
+                ->options(fn (?Model $record, ?string $operation): array => InterviewScorecard::options(self::ownInterview($record, $operation)?->scorecard_id))
+                ->placeholder(fn (?Model $record, ?string $operation): string => self::ownInterview($record, $operation)->round_name ?? InterviewScorecard::fallback()->name)
+                ->helperText('Decides what the interviewer rates. Set up under Templates & Setup → Interview Ratings.')
+                ->disabled(fn (?Model $record, ?string $operation): bool => (bool) self::ownInterview($record, $operation)?->feedback()->exists()),
             Select::make('interviewer_id')
                 ->label('Interviewer')
-                ->options(fn (?Model $record): array => Interviewer::selectOptions($record instanceof Interview ? $record->interviewer_id : null))
+                // Only the interview's own pages keep a since-removed interviewer selectable; a new round needs an active one.
+                ->options(fn (?Model $record, ?string $operation): array => Interviewer::selectOptions(self::ownInterview($record, $operation)?->interviewer_id))
                 ->helperText(fn (?string $operation): string => $operation === 'edit'
                     ? 'Use "Reschedule" to change the interviewer or time — the candidate and calendar are updated.'
                     : 'Only employees on the interviewer list (Templates & Setup → Interviewers) are shown.')
@@ -70,10 +91,14 @@ class InterviewForm
             Select::make('mode')
                 ->options(collect(InterviewMode::cases())->mapWithKeys(fn (InterviewMode $m) => [$m->value => $m->label()]))
                 ->live()
+                ->afterStateUpdated(self::fillDefaultVenue(...))
                 ->required(),
             TextInput::make('location')
                 ->label('Venue / address')
-                ->placeholder('Office address and floor, for in-person interviews')
+                ->placeholder('For in-person interviews')
+                ->helperText(fn (Get $get): ?string => self::modeOf($get('mode')) === InterviewMode::InPerson
+                    ? 'Change this if the interview is elsewhere, or to add the address and floor.'
+                    : null)
                 ->required(fn (Get $get): bool => self::modeOf($get('mode')) === InterviewMode::InPerson)
                 ->maxLength(255),
             TextInput::make('meeting_link')
@@ -90,6 +115,30 @@ class InterviewForm
         ];
     }
 
+    /**
+     * Only an in-person interview gets the default venue: calendar invites show the venue ahead of
+     * the meeting link, so it must not stay behind on a phone or video interview. A venue the user
+     * typed is never touched.
+     */
+    private static function fillDefaultVenue(mixed $state, Get $get, Set $set): void
+    {
+        $isInPerson = self::modeOf($state) === InterviewMode::InPerson;
+
+        if ($isInPerson && blank($get('location'))) {
+            $set('location', self::DEFAULT_VENUE);
+        } elseif (! $isInPerson && $get('location') === self::DEFAULT_VENUE) {
+            $set('location', null);
+        }
+    }
+
+    /**
+     * The interview whose own edit or view page this is, or null when a new one is being scheduled.
+     */
+    private static function ownInterview(?Model $record, ?string $operation): ?Interview
+    {
+        return $record instanceof Interview && in_array($operation, ['edit', 'view'], true) ? $record : null;
+    }
+
     private static function modeOf(mixed $mode): ?InterviewMode
     {
         return $mode instanceof InterviewMode ? $mode : InterviewMode::tryFrom((string) $mode);
@@ -104,7 +153,31 @@ class InterviewForm
     {
         return ApplicationPicker::make(modifyOptionsQueryUsing: fn (Builder $query): Builder => $query->where('status', ApplicationStatus::Active))
             ->required()
+            ->live()
             ->disabled(fn (?string $operation): bool => $operation === 'edit');
+    }
+
+    /**
+     * Says at once when the picked candidate's first interview still waits for their information form, or every opening
+     * of the requisition is already filled, before the rest is filled in for nothing.
+     */
+    public static function informationFormNotice(): Group
+    {
+        return Group::make(function (Get $get, ?string $operation): array {
+            $application = in_array($operation, ['edit', 'view'], true) || blank($get('candidate_application_id'))
+                ? null
+                : ApplicationPicker::selectableApplications()->find($get('candidate_application_id'));
+
+            if ($application === null) {
+                return [];
+            }
+
+            if (($filled = app(RequisitionOpenings::class)->filledBlocker($application)) !== null) {
+                return [OpeningPlaces::notice($application, $filled)];
+            }
+
+            return app(InformationFormGate::class)->isMissing($application) ? [FormBeforeInterview::notice($application)] : [];
+        })->columnSpanFull();
     }
 
     /**

@@ -197,3 +197,17 @@ test('the phase 7 permission migration grants intelligence permissions additivel
         ->and(Role::findByName('manager')->hasPermissionTo('intelligence.role-dna.manage'))->toBeTrue()
         ->and(Role::findByName('chro')->hasPermissionTo('intelligence.memory.manage'))->toBeTrue();
 });
+
+test('the offer letter migration gives the permission to the CHRO, VP HR and every role that managed the templates until now', function (): void {
+    $this->seed(RolePermissionSeeder::class);
+    Permission::findByName('offer-letters.manage')->delete();
+    $administrator = Role::create(['name' => 'HR Administrator']);
+    $administrator->givePermissionTo('settings.manage');
+    $migration = require database_path('migrations/2026_12_20_100000_grant_offer_letter_permission.php');
+
+    $migration->up();
+    $migration->up();
+
+    expect(Permission::query()->where('name', 'offer-letters.manage')->sole()->roles()->pluck('name')->sort()->values()->all())
+        ->toBe(['HR Administrator', 'chro', 'vp_hr']);
+});

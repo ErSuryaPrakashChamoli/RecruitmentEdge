@@ -1,4 +1,5 @@
 <<<<<<< HEAD
+<<<<<<< HEAD
 <div
     x-data
     @keydown.window.prevent.cmd.k="$wire.open()"
@@ -20,6 +21,11 @@
                     />
                     <kbd class="rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-400 dark:border-white/10">Esc</kbd>
                 </div>
+=======
+{{-- The command search: one box for candidates, actions and pages. Opening, closing and moving happen in the browser (reCommandSearch). --}}
+<div x-data="reCommandSearch()" x-on:command-search-open.window="open()" x-on:keydown.window="shortcut($event)">
+    <div x-show="isOpen" x-cloak x-on:click="close()" x-transition.opacity.duration.120ms class="re-command-overlay" aria-hidden="true"></div>
+>>>>>>> main
 =======
 {{-- The command search: one box for candidates, actions and pages. Opening, closing and moving happen in the browser (reCommandSearch). --}}
 <div x-data="reCommandSearch()" x-on:command-search-open.window="open()" x-on:keydown.window="shortcut($event)">

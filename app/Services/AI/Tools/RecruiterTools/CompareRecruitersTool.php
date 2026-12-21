@@ -9,6 +9,7 @@ use App\Services\AI\DTO\ToolResult;
 use App\Services\AI\Tools\Concerns\ProjectsForAi;
 use App\Services\AI\Tools\Contracts\AiTool;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\PerformanceEngine;
 use Carbon\CarbonImmutable;
 
@@ -56,7 +57,7 @@ class CompareRecruitersTool implements AiTool
 
     public function handle(array $arguments, User $user): ToolResult
     {
-        $end = filled($arguments['end_date'] ?? null) ? CarbonImmutable::parse($arguments['end_date']) : CarbonImmutable::now();
+        $end = filled($arguments['end_date'] ?? null) ? CarbonImmutable::parse($arguments['end_date']) : MetricPeriod::now();
         $start = filled($arguments['start_date'] ?? null) ? CarbonImmutable::parse($arguments['start_date']) : $end->startOfMonth();
 
         $ids = array_slice(array_map('intval', $arguments['employee_ids'] ?? []), 0, 8);

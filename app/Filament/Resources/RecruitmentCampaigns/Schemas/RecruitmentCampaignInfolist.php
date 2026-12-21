@@ -24,7 +24,7 @@ class RecruitmentCampaignInfolist
                         TextEntry::make('owner.first_name')->label('Owner')->formatStateUsing(fn (RecruitmentCampaign $record) => $record->owner?->fullName())->placeholder('—'),
                         TextEntry::make('starts_on')->date()->placeholder('—'),
                         TextEntry::make('ends_on')->date()->placeholder('—'),
-                        TextEntry::make('budget')->money('INR')->placeholder('—'),
+                        TextEntry::make('budget')->money()->placeholder('—'),
                         TextEntry::make('target_hires')->placeholder('—'),
                         TextEntry::make('requisitions.code')->label('Requisitions')->badge()->placeholder('None'),
                         TextEntry::make('sources.name')->label('Sources')->badge()->placeholder('None'),

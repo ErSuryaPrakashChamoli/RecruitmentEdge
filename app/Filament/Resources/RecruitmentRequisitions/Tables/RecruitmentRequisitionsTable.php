@@ -6,6 +6,7 @@ use App\Enums\Priority;
 use App\Enums\RequisitionStatus;
 use App\Filament\Resources\RecruitmentRequisitions\Actions\RequisitionLifecycleActions;
 use App\Filament\Support\MasterDataLabel;
+use App\Models\Employee;
 use App\Models\RecruitmentRequisition;
 use App\Services\RequisitionService;
 use DomainException;
@@ -16,6 +17,7 @@ use Filament\Actions\ForceDeleteBulkAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Facades\Filament;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
@@ -27,7 +29,7 @@ class RecruitmentRequisitionsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->withFilledOpeningsCount())
+            ->modifyQueryUsing(fn (Builder $query) => $query->withFilledOpeningsCount()->withTakenOpeningsCount()->with('recruiters'))
             ->columns([
                 TextColumn::make('code')
                     ->weight('semibold')
@@ -43,9 +45,28 @@ class RecruitmentRequisitionsTable
                     ->searchable()
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('assigned_recruiters')
+                    ->label('Recruiters')
+                    ->state(fn (RecruitmentRequisition $record): array => $record->recruiters->map(fn (Employee $recruiter): string => $recruiter->fullName())->all())
+                    ->listWithLineBreaks()
+                    ->limitList(2)
+                    ->placeholder('Not assigned')
+                    ->toggleable(),
                 TextColumn::make('openings')
                     ->label('Requested')
                     ->sortable(),
+                TextColumn::make('free_openings')
+                    ->label('Free')
+                    ->tooltip('Openings no candidate takes up yet. A candidate takes one up from the moment they are selected.')
+                    ->badge()
+                    ->state(fn (RecruitmentRequisition $record): string => $record->taken_openings_count > $record->openings
+                        ? ($record->taken_openings_count - $record->openings).' too many'
+                        : (string) $record->freeOpenings())
+                    ->color(fn (RecruitmentRequisition $record): string => match (true) {
+                        $record->taken_openings_count > $record->openings => 'danger',
+                        $record->taken_openings_count < $record->openings => 'success',
+                        default => 'gray',
+                    }),
                 TextColumn::make('filled_openings_count')
                     ->label('Filled')
                     ->tooltip('Filled openings: applications whose joining record is marked Joined (the pipeline stage alone does not count).')
@@ -56,7 +77,8 @@ class RecruitmentRequisitionsTable
                     ->label('Remaining')
                     ->badge()
                     ->state(fn (RecruitmentRequisition $record) => $record->remainingOpenings())
-                    ->color(fn (RecruitmentRequisition $record) => $record->remainingOpenings() > 0 ? 'warning' : 'success'),
+                    ->color(fn (RecruitmentRequisition $record) => $record->remainingOpenings() > 0 ? 'warning' : 'success')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('priority')
                     ->badge()
                     ->formatStateUsing(fn (Priority $state) => $state->label())
@@ -68,6 +90,13 @@ class RecruitmentRequisitionsTable
                 TextColumn::make('ageing')
                     ->label('Ageing (days)')
                     ->state(fn (RecruitmentRequisition $record) => $record->ageingInDays()),
+                TextColumn::make('closing_date')
+                    ->date()
+                    ->color(fn (RecruitmentRequisition $record): ?string => $record->daysPastClosingDate() > 0 ? 'danger' : null)
+                    ->icon(fn (RecruitmentRequisition $record): ?string => $record->daysPastClosingDate() > 0 ? 'heroicon-o-exclamation-triangle' : null)
+                    ->description(fn (RecruitmentRequisition $record): ?string => $record->closingDateOverdueLabel())
+                    ->placeholder('Not set')
+                    ->sortable(),
             ])
             ->filters([
                 SelectFilter::make('department')
@@ -77,6 +106,10 @@ class RecruitmentRequisitionsTable
                 SelectFilter::make('manager')
                     ->relationship('manager', 'first_name')
                     ->searchable(),
+                Filter::make('past_closing_date')
+                    ->label('Past closing date')
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->pastClosingDate()),
                 TrashedFilter::make(),
             ])
             ->recordActions([

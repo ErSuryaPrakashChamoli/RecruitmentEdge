@@ -22,7 +22,7 @@ final class AiFieldPolicy
         'address', 'photo_path', 'resume_path', 'account_email', 'current_company',
         // compensation
         'current_salary', 'expected_salary', 'offered_ctc', 'fixed_salary', 'variable_salary',
-        'joining_bonus', 'salary_min', 'salary_max', 'ctc', 'salary',
+        'joining_bonus', 'salary_min', 'salary_max', 'ctc', 'salary', 'salary_options', 'salary_breakup',
         // private free text & internal links
         'remarks', 'source_details', 'meeting_link', 'external_meeting_id', 'offer_letter_body',
         'correction_reason', 'justification',

@@ -584,7 +584,7 @@ class RecruitmentAnalyticsService
             'no_show' => $interviews->where('status', InterviewStatus::NoShow)->count(),
             'cancelled' => $interviews->where('status', InterviewStatus::Cancelled)->count(),
             'rescheduled' => $interviews->where('status', InterviewStatus::Rescheduled)->count(),
-            'feedback_pending' => $interviews->where('status', InterviewStatus::Completed)->whereNull('result')->count(),
+            'feedback_pending' => Interview::query()->whereKey($interviews->modelKeys())->awaitingFeedback()->count(),
             'completion_percent' => $turnUp->isAvailable() ? $turnUp->value : null,
             'no_show_percent' => $noShow->isAvailable() ? $noShow->value : null,
             'selection_percent' => $completed > 0 ? round($selected / $completed * 100, 1) : null,

@@ -9,6 +9,7 @@ use App\Models\AuditLog;
 use App\Models\CandidateSource;
 use App\Models\Department;
 use App\Models\Designation;
+use App\Models\InterviewScorecard;
 use App\Models\Location;
 use App\Models\RecruitmentCost;
 use App\Models\RecruitmentDailyTarget;
@@ -71,7 +72,7 @@ test('every governed master-data type refuses a permanent delete', function (str
 
     expect(fn () => $record->forceDelete())->toThrow(DomainException::class)
         ->and($class::withTrashed()->whereKey($record->id)->exists())->toBeTrue();
-})->with([Department::class, Designation::class, Location::class, Shift::class, CandidateSource::class, RecruitmentRejectionReason::class]);
+})->with([Department::class, Designation::class, Location::class, Shift::class, InterviewScorecard::class, CandidateSource::class, RecruitmentRejectionReason::class]);
 
 test('archiving is refused while open work uses the record and the refusal says what', function (): void {
     $department = Department::factory()->create();

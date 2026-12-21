@@ -33,7 +33,7 @@ test('a releaser outside the hierarchy cannot release another team\'s offer revi
 test('a manager outside the hierarchy cannot correct another team\'s interview feedback', function (): void {
     $interviewer = Employee::factory()->reportingTo($this->managerA)->create();
     $interview = Interview::factory()->create(['candidate_application_id' => $this->application->id, 'interviewer_id' => $interviewer->id, 'status' => InterviewStatus::Scheduled]);
-    $feedback = app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Good'], $this->userA);
+    $feedback = app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Good', 'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4]], $this->userA);
 
     expect(fn () => app(InterviewFeedbackService::class)->correct($feedback, ['recommendation' => 'neutral', 'feedback' => 'x'], 'reason', $this->userB))->toThrow(DomainException::class, 'not allowed');
 });

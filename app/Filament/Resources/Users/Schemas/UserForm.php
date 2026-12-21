@@ -3,12 +3,15 @@
 namespace App\Filament\Resources\Users\Schemas;
 
 use App\Enums\EmployeeStatus;
+use App\Filament\Support\NameInput;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\Identity\AuthorityGuard;
+use App\Services\Identity\CredentialService;
 use App\Services\Identity\RoleAssignmentService;
+use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -27,9 +30,8 @@ class UserForm
     {
         return $schema
             ->components([
-                TextInput::make('name')
+                NameInput::make('name')
                     ->required()
-                    ->maxLength(255)
                     ->disabled(fn (?User $record): bool => ! self::managesCredentialsOf($record)),
                 // SaaS-2 (S1-01): no uniqueness check here — it would answer "already taken" for any
                 // address on the platform. CredentialService handles a taken address silently.
@@ -72,6 +74,29 @@ class UserForm
     }
 
     public const string SHARED_IDENTITY_HINT = 'This person also belongs to another organisation, so only they can change their name, email address and password ("Forgot password" on the sign-in page).';
+
+    /**
+     * The first password an administrator sets for someone they are adding: typed or generated, and
+     * copied from here to hand over (it is never shown, emailed or logged afterwards).
+     */
+    public static function firstPasswordInput(): TextInput
+    {
+        return TextInput::make('password')
+            ->label('Password')
+            ->password()
+            ->revealable()
+            ->copyable(copyMessage: 'Password copied')
+            ->autocomplete('new-password')
+            ->required()
+            ->rule(Password::defaults())
+            ->hintAction(
+                Action::make('generatePassword')
+                    ->label('Generate password')
+                    ->icon('heroicon-o-key')
+                    ->action(fn (TextInput $component) => $component->state(CredentialService::generatePassword())),
+            )
+            ->helperText('Type one or generate it, then copy it before saving: it is not shown again and is not emailed. Ask them to change it on their profile page.');
+    }
 
     /**
      * SaaS-2: whether this tenant manages the person's global identity details — name, email,

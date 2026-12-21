@@ -20,6 +20,7 @@ use App\Models\RecruitmentIncentiveRule;
 use App\Models\RecruitmentIncentiveSlab;
 use App\Models\User;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Collection;
@@ -158,7 +159,7 @@ class RecruiterIncentiveCalculator
             throw new DomainException('Selection incentives are priced only for an application that has reached Selected.');
         }
 
-        return $this->calculate($application, IncentiveTriggerEvent::Selection, $eventDate ?? now());
+        return $this->calculate($application, IncentiveTriggerEvent::Selection, $eventDate ?? MetricPeriod::now());
     }
 
     /**
@@ -172,7 +173,7 @@ class RecruiterIncentiveCalculator
             throw new DomainException('Offer-acceptance incentives are priced only for an application with an accepted offer.');
         }
 
-        return $this->calculate($application, IncentiveTriggerEvent::OfferAccepted, $eventDate ?? now());
+        return $this->calculate($application, IncentiveTriggerEvent::OfferAccepted, $eventDate ?? MetricPeriod::now());
     }
 
     /**
@@ -294,7 +295,7 @@ class RecruiterIncentiveCalculator
         }
 
         $retentionDueAt = $rule->retention_days !== null ? $eventDate->copy()->addDays($rule->retention_days) : null;
-        $status = ($retentionDueAt !== null && $retentionDueAt->isFuture())
+        $status = ($retentionDueAt !== null && $retentionDueAt->toDateString() > MetricPeriod::now()->toDateString())
             ? IncentiveCalculationStatus::Calculated
             : IncentiveCalculationStatus::PendingVerification;
 
@@ -446,7 +447,7 @@ class RecruiterIncentiveCalculator
                 $this->approvals->adjust(
                     $sibling,
                     $newAmount - $pricedAt,
-                    self::RETROACTIVE_ADJUSTMENT_REASON.' to '.$slab->bandLabel($rule).' ('.IndianRupees::format($newAmount).')',
+                    self::RETROACTIVE_ADJUSTMENT_REASON.' to '.$slab->bandLabel($rule).' ('.ClientCurrency::format($newAmount).')',
                 );
             }
         }

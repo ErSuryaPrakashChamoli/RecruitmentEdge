@@ -11,8 +11,9 @@
 */
 
 return [
-    // D16: calendar days, weeks and months of every period metric are cut in this timezone. Storage
-    // stays UTC; only the day boundaries move.
+    // D16: calendar days, weeks and months of every period metric are cut in the client's own timezone
+    // (tenants.timezone); this one is used where no client is at work. Storage stays UTC; only the day
+    // boundaries move.
     'business_timezone' => env('METRICS_BUSINESS_TIMEZONE', 'Asia/Kolkata'),
 
     // D23: below this many observations a governed metric withholds its value (status

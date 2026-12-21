@@ -25,6 +25,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Notifications\DatabaseNotification;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
     $this->chroEmployee = Employee::factory()->create();
     $this->chro = User::factory()->create(['employee_id' => $this->chroEmployee->id])->assignRole('chro');

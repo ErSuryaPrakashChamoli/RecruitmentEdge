@@ -27,12 +27,14 @@
             <div class="flex flex-wrap items-center gap-1.5">
                 @if ($candidate->mobile)
                     <x-filament::icon-button icon="heroicon-o-phone" label="Call" tooltip="Call" tag="a" :href="'tel:'.$candidate->mobile" />
+                @endif
+                @if ($whatsAppUrl = $candidate->whatsAppUrl())
                     <x-filament::icon-button
                         icon="heroicon-o-chat-bubble-left-right"
                         label="WhatsApp"
                         tooltip="WhatsApp"
                         tag="a"
-                        :href="'https://wa.me/'.preg_replace('/\D/', '', $candidate->mobile)"
+                        :href="$whatsAppUrl"
                         target="_blank"
                     />
                 @endif
@@ -103,6 +105,13 @@
             </div>
         @endif
     </div>
+
+    {{-- Interview ratings --}}
+    @if (\App\Filament\Support\InterviewRatings::canView($record))
+        <x-filament::section heading="Interview Ratings" description="Every round's ratings and how they add up" class="mt-6" collapsible>
+            @include('filament.components.interview-ratings', ['summary' => \App\Filament\Support\InterviewRatings::summary($record)])
+        </x-filament::section>
+    @endif
 
     {{-- Timeline --}}
     <x-filament::section heading="Recruitment Timeline" description="Every event on this application, most recent first" class="mt-6">

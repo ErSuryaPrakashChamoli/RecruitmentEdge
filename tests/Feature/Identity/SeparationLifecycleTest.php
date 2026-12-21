@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Identity\EmployeeLifecycleService;
 use App\Services\Identity\LastChroProtectedException;
 use App\Services\Identity\StaffAccessService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\Outcomes\OutcomeCalculator;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Facades\Filament;
@@ -37,14 +38,15 @@ function separationFor(Employee $employee, User $actor, string $lastDay, array $
 }
 
 test('a future separation does not end access before its effective date', function (): void {
-    $separation = separationFor($this->employee, $this->vp, now()->addDays(8)->toDateString());
+    $lastDay = MetricPeriod::now()->addDays(8);
+    $separation = separationFor($this->employee, $this->vp, $lastDay->toDateString());
 
     expect($separation->effective_applied_at)->toBeNull()
         ->and($this->employee->fresh()->status)->toBe(EmployeeStatus::Active)
         ->and($this->user->fresh()->access_status)->toBe(AccessState::Active)
         ->and($this->user->fresh()->can('pipeline.transition'))->toBeTrue();
 
-    $this->travelTo(now()->addDays(8)->endOfDay());
+    $this->travelTo($lastDay->endOfDay());
     expect($this->user->fresh()->can('pipeline.transition'))->toBeTrue('access continues through the last working day');
 });
 

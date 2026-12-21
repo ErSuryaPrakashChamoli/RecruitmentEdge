@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Enums\OfferStatus;
+use App\Models\Casts\StoredJson;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
 use App\Models\Concerns\ReferencesActiveMasterData;
+use App\Services\Salary\SalaryBreakup;
 use Database\Factories\OfferFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,6 +26,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'fixed_salary',
     'variable_salary',
     'joining_bonus',
+    'salary_structure_id',
+    'salary_options',
+    'salary_breakup',
     'offer_date',
     'offer_expiry',
     'status',
@@ -51,14 +56,14 @@ class Offer extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body'];
+    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body'];
 
     /**
      * Compensation figures — recorded as changed in the audit log, never copied into it.
      *
      * @var array<int, string>
      */
-    public const array COMPENSATION = ['offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus'];
+    public const array COMPENSATION = ['offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_options', 'salary_breakup'];
 
     /**
      * What HumIQ needs to work out this person's salary and RMS has no field for: HumIQ's own codes, chosen from its
@@ -109,6 +114,8 @@ class Offer extends Model
             'fixed_salary' => 'decimal:2',
             'variable_salary' => 'decimal:2',
             'joining_bonus' => 'decimal:2',
+            'salary_options' => StoredJson::class,
+            'salary_breakup' => StoredJson::class,
             'offer_date' => 'date',
             'offer_expiry' => 'date',
             'accepted_at' => 'datetime',
@@ -148,6 +155,24 @@ class Offer extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class)->withTrashed();
+    }
+
+    /**
+     * The salary structure chosen for this offer; none means the one for its position (Salary\OfferSalary).
+     *
+     * @return BelongsTo<SalaryStructure, $this>
+     */
+    public function salaryStructure(): BelongsTo
+    {
+        return $this->belongsTo(SalaryStructure::class);
+    }
+
+    /**
+     * The salary as it was worked out from the CTC, or null for an offer without one.
+     */
+    public function breakup(): ?SalaryBreakup
+    {
+        return SalaryBreakup::fromArray($this->salary_breakup);
     }
 
     /**

@@ -15,7 +15,7 @@
 
         @php
             $interviewStatusCounts = $this->getInterviewStatusCountsInMonth();
-            $today = now()->toDateString();
+            $today = \App\Services\Metrics\MetricPeriod::now()->toDateString();
         @endphp
 
         <div class="overflow-hidden rounded-xl border border-gray-200 shadow-sm dark:border-white/10">

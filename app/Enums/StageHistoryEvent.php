@@ -24,6 +24,10 @@ enum StageHistoryEvent: string
     case StageCorrected = 'stage_corrected';
     // Phase 8.6 (D8.6-019): a re-applied pipeline template moved the configured stage; the milestone is unchanged.
     case PipelineRemapped = 'pipeline_remapped';
+    // The recruiter asked for one more interview round before the final; the stage is unchanged.
+    case InterviewRoundAdded = 'interview_round_added';
+    // An authorised person let the candidate go ahead on ratings below the pass mark; the stage is unchanged.
+    case LowRatingAllowed = 'low_rating_allowed';
 
     public function label(): string
     {
@@ -36,6 +40,8 @@ enum StageHistoryEvent: string
             self::MovedRequisition => 'Moved to another requisition',
             self::StageCorrected => 'Stage corrected',
             self::PipelineRemapped => 'Pipeline re-applied',
+            self::InterviewRoundAdded => 'Interview round added',
+            self::LowRatingAllowed => 'Allowed to go ahead despite a low rating',
         };
     }
 

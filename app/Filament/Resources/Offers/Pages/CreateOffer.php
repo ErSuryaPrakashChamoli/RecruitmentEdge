@@ -54,12 +54,13 @@ class CreateOffer extends CreateRecord
     }
 
     /**
-     * Routed through OfferService so the offer's initial status history row is written with it.
+     * Routed through OfferService: the offer starts as Initiated, with its status history, and the application's stage
+     * follows it.
      *
      * @param  array<string, mixed>  $data
      */
     protected function handleRecordCreation(array $data): Model
     {
-        return self::guarded('Offer could not be created', fn () => app(OfferService::class)->create($data, Filament::auth()->user()?->employee));
+        return self::guarded('Offer could not be created', fn () => app(OfferService::class)->raise($data, Filament::auth()->user()?->employee));
     }
 }

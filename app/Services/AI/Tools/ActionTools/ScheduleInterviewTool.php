@@ -49,7 +49,7 @@ class ScheduleInterviewTool implements AiTool
             'properties' => [
                 'application_id' => ['type' => 'integer'],
                 'round_number' => ['type' => 'integer', 'description' => 'Optional; defaults to the next round for this application'],
-                'round_name' => ['type' => 'string'],
+                'round_name' => ['type' => 'string', 'description' => 'Optional round type, e.g. HR Round; it decides what the interviewer rates'],
                 'interviewer_employee_id' => ['type' => 'integer'],
                 'scheduled_at' => ['type' => 'string', 'description' => 'ISO date/time'],
                 'mode' => ['type' => 'string', 'description' => 'One of: in_person, phone, video_call'],

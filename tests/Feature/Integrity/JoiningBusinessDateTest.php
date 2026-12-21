@@ -138,8 +138,8 @@ test('joins recorded earlier keep their stored date and still count in their own
         ->and(joiningBusinessDateJoins($this->recruiter, '2026-11-01', '2026-11-30'))->toBe(1);
 });
 
-test('the configured business timezone decides the day, across daylight-saving changes too', function (string $timezone, string $markedAtUtc, string $joinedOn): void {
-    config(['metrics.business_timezone' => $timezone]);
+test('the client\'s own timezone decides the day, across daylight-saving changes too', function (string $timezone, string $markedAtUtc, string $joinedOn): void {
+    $this->tenant->update(['timezone' => $timezone]);
     $this->travelTo(CarbonImmutable::parse($markedAtUtc, 'UTC'));
     $joining = joiningBusinessDateConfirmed($this->recruiter);
 

@@ -66,7 +66,7 @@ test('marking a dropout notifies the recruiter', function (): void {
     $this->service->markDropout($joining, $reason);
 
     expect($user->notifications()->count())->toBe(1)
-        ->and($user->notifications()->first()->data['title'])->toBe('[Joining] Candidate dropout');
+        ->and($user->notifications()->first()->data['title'])->toBe('[Candidates] Candidate dropped out');
 });
 
 test('documents completed can only be recorded once the candidate has joined', function (): void {

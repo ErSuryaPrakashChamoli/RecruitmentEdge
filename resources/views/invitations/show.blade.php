@@ -32,7 +32,7 @@
                     @csrf
                     <label class="flex flex-col gap-1 text-sm font-medium">
                         Your name
-                        <input type="text" name="name" value="{{ old('name', $name) }}" required maxlength="255" autocomplete="name" class="@include('portal.partials.input-class')">
+                        <input type="text" name="name" value="{{ old('name', $name) }}" required maxlength="255" autocomplete="name" autocapitalize="words" class="@include('portal.partials.input-class')">
                     </label>
                     <label class="flex flex-col gap-1 text-sm font-medium">
                         Password

@@ -23,8 +23,8 @@ class RecruitmentCampaignsTable
                 TextColumn::make('starts_on')->date()->sortable()->placeholder('—'),
                 TextColumn::make('ends_on')->date()->placeholder('—'),
                 TextColumn::make('applications_count')->label('Applications'),
-                TextColumn::make('costs_sum_amount')->label('Spend')->money('INR')->placeholder('—'),
-                TextColumn::make('budget')->money('INR')->placeholder('—'),
+                TextColumn::make('costs_sum_amount')->label('Spend')->money()->placeholder('—'),
+                TextColumn::make('budget')->money()->placeholder('—'),
             ])
             ->filters([SelectFilter::make('status')->options(CampaignStatus::options())])
             ->recordActions([EditAction::make()])

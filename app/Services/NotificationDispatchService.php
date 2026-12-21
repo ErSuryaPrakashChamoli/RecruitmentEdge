@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Enums\ActionPriority;
+use App\Mail\StaffNoticeMail;
+use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Notifications\StaffDatabaseNotification;
 use App\Services\Automation\RecipientResolver;
@@ -13,6 +15,7 @@ use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * The only code path allowed to write into the persistent (database) Notification Center —
@@ -28,9 +31,16 @@ use Illuminate\Support\Facades\Log;
 class NotificationDispatchService
 {
     /**
+     * How long a key is remembered after its notification was dismissed, so that dismissing a notice does not bring it
+     * back the next day.
+     */
+    private const int DEDUPE_DAYS = 30;
+
+    /**
      * @param  Model|null  $recipient  No-ops when null — not every Employee has a User account
      *                                 (e.g. an interviewer who isn't a system user).
      * @param  array{rule_id?: int, execution_id?: int, rule_name?: string, entity_type?: string, entity_id?: int}  $meta
+     * @param  bool  $alsoByEmail  for what cannot wait until the person opens the application
      */
     public function alert(
         ?Model $recipient,
@@ -42,6 +52,7 @@ class NotificationDispatchService
         ?string $dedupeKey = null,
         ?ActionPriority $priority = null,
         array $meta = [],
+        bool $alsoByEmail = false,
     ): void {
         $recipient = $this->operationalRecipient($recipient);
 
@@ -51,7 +62,7 @@ class NotificationDispatchService
 
         // Phase 8.7 (P83-BACKLOG-010): the database row is written by a queued job, so two alerts
         // dispatched together would both pass the table check — claim the key atomically first.
-        if ($dedupeKey !== null && ($this->alreadySent($recipient, $dedupeKey) || ! Cache::add(TenantCache::key('alert-dedupe:'.$recipient->getKey().':'.sha1($dedupeKey)), true, now()->addDay()))) {
+        if ($dedupeKey !== null && ($this->alreadySent($recipient, $dedupeKey) || ! Cache::add(TenantCache::key('alert-dedupe:'.$recipient->getKey().':'.sha1($dedupeKey)), true, now()->addDays(self::DEDUPE_DAYS)))) {
             return;
         }
 
@@ -74,6 +85,23 @@ class NotificationDispatchService
 
         // Phase 8.7 (D8.7-001/017): encrypted, on the `notifications` queue.
         $recipient->notify(new StaffDatabaseNotification($notification->getDatabaseMessage()));
+
+        if ($alsoByEmail && $recipient instanceof User) {
+            $this->email($recipient, $title, $body, $url);
+        }
+    }
+
+    /**
+     * The client can switch these emails off (Recruitment Configuration). The notice itself is already sent, so a mail
+     * server that does not answer is reported and never stops the work that led to it.
+     */
+    private function email(User $recipient, string $title, string $body, ?string $url): void
+    {
+        if (blank($recipient->email) || ! RecruitmentSetting::get('notification_email_urgent', true)) {
+            return;
+        }
+
+        rescue(fn () => Mail::to($recipient->email)->queue((new StaffNoticeMail($title, $body, $url, Branding::tenantName()))->afterCommit()));
     }
 
     /**
@@ -104,7 +132,7 @@ class NotificationDispatchService
         return $replacement?->user;
     }
 
-    private function alreadySent(Model $recipient, string $dedupeKey): bool
+    public function alreadySent(Model $recipient, string $dedupeKey): bool
     {
         if (! method_exists($recipient, 'notifications')) {
             return false;

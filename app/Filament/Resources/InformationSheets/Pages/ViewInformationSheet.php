@@ -15,7 +15,7 @@ class ViewInformationSheet extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return InformationSheetActions::forRecord();
+        return InformationSheetActions::forPage();
     }
 
     public function getTitle(): string

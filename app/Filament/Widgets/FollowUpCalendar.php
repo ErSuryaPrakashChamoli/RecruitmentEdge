@@ -10,6 +10,7 @@ use App\Models\CandidateJoining;
 use App\Models\Interview;
 use App\Models\RecruitmentFollowup;
 use App\Services\HierarchyService;
+use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonImmutable;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\Widget;
@@ -42,8 +43,8 @@ class FollowUpCalendar extends Widget
 
     public function mount(): void
     {
-        $this->selectedDate = now()->toDateString();
-        $this->month = now()->startOfMonth()->toDateString();
+        $this->selectedDate = MetricPeriod::now()->toDateString();
+        $this->month = MetricPeriod::now()->startOfMonth()->toDateString();
     }
 
     public function selectDate(string $date): void
@@ -63,8 +64,8 @@ class FollowUpCalendar extends Widget
 
     public function goToToday(): void
     {
-        $this->month = now()->startOfMonth()->toDateString();
-        $this->selectedDate = now()->toDateString();
+        $this->month = MetricPeriod::now()->startOfMonth()->toDateString();
+        $this->selectedDate = MetricPeriod::now()->toDateString();
     }
 
     /**

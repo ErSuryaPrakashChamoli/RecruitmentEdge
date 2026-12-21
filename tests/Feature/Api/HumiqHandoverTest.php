@@ -31,6 +31,7 @@ use App\Services\OfferService;
 use Database\Factories\IntegrationConnectionFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -250,6 +251,10 @@ test('an acknowledgement HumIQ sends again is applied once, whether as a repeat 
 
     HumiqWorld::postFixture($this->humiq->connection, 'handover.on_hold')->assertStatus(202);
     HumiqWorld::postFixture($this->humiq->connection, 'handover.on_hold')->assertOk()->assertExactJson(['status' => 'duplicate', 'id' => $id]);
+
+    // As MySQL gives stored JSON back: its own key order, not the order RMS wrote.
+    $stored = array_map(fn (array $reason): array => array_reverse($reason, true), $handover->fresh()->reasons);
+    DB::table('humiq_handovers')->where('id', $handover->id)->update(['reasons' => json_encode($stored)]);
     HumiqWorld::postFixture($this->humiq->connection, 'handover.on_hold', ['id' => $id.'2'])->assertStatus(202);
 
     expect($handover->fresh()->status)->toBe(HumiqHandoverStatus::OnHold)

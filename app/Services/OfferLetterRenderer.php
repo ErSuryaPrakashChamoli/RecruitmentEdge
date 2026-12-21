@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
+use App\Services\Metrics\MetricPeriod;
+use App\Services\Salary\SalaryBreakup;
+use App\Services\Salary\WordSalaryLetter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use DomainException;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
@@ -15,15 +18,24 @@ use Throwable;
 
 /**
  * Turns an offer into the PDF offer letter sent to the candidate. The letter comes from, in order:
- * the offer's own customised rich-text body, the template chosen for the offer (while active), then
- * the default template — which falls back to the protected Word system template. A Word template's
- * ${merge_tag} placeholders are filled and the document converted to PDF (WordToPdfConverter); rich
- * text is rendered with its merge tags filled. Values are taken from the offer at render time, so
- * later salary or date changes still flow in. With no usable template, the built-in
- * pdf.offer-letter view is used.
+ * the offer's own customised rich-text body, the template chosen for the offer (while active), the
+ * one the administrator made for such a position (OfferLetterTemplate::for()), then the default
+ * template — which falls back to the protected Word system template. A Word template's ${merge_tag}
+ * placeholders are filled and the document converted to PDF (WordToPdfConverter); rich text is
+ * rendered with its merge tags filled. Values are taken from the offer at render time, so later
+ * salary or date changes still flow in. With no usable template, the built-in pdf.offer-letter view
+ * is used.
+ *
+ * The salary breakup stands where the letter has the salary_breakup tag. A letter without the tag
+ * gets it as an annexure on a page of its own, unless its template says not to (attach_breakup).
  */
 class OfferLetterRenderer
 {
+    /** The merge tag the table of the salary breakup stands for. */
+    public const string SALARY_BREAKUP = 'salary_breakup';
+
+    private const string BREAKUP_MARK = '[[salary-breakup]]';
+
     /**
      * Merge tags available to templates, keyed by tag id — `${id}` in Word files.
      *
@@ -44,6 +56,9 @@ class OfferLetterRenderer
         'fixed_salary' => 'Fixed salary',
         'variable_salary' => 'Variable pay',
         'joining_bonus' => 'Joining bonus',
+        'gross_per_month' => 'Gross pay per month',
+        'take_home_per_month' => 'Take-home per month',
+        self::SALARY_BREAKUP => 'Salary breakup (table)',
         'recruiter_name' => 'Recruiter name',
         'company_name' => 'Company name',
         'today' => 'Today\'s date',
@@ -55,7 +70,28 @@ class OfferLetterRenderer
     {
         return $offer->offerLetterTemplate?->is_active
             ? $offer->offerLetterTemplate
-            : OfferLetterTemplate::defaultTemplate();
+            : OfferLetterTemplate::for(OfferPosition::of($offer));
+    }
+
+    /**
+     * The letter this offer goes out with, in words.
+     */
+    public function letterName(Offer $offer): string
+    {
+        return match ($this->sourceFor($offer)) {
+            'custom' => 'Own wording, written for this offer',
+            'built_in' => 'The built-in letter',
+            default => (string) $this->templateFor($offer)?->name,
+        };
+    }
+
+    /**
+     * The breakup that goes with this offer's letter as an annexure, or null: the offer has none, or the letter's template
+     * does not want it.
+     */
+    public function attachedBreakup(Offer $offer): ?SalaryBreakup
+    {
+        return ($this->templateFor($offer)->attach_breakup ?? true) ? $offer->breakup() : null;
     }
 
     /**
@@ -108,7 +144,7 @@ class OfferLetterRenderer
         $application = $offer->candidateApplication;
         $requisition = $application?->requisition;
         $date = fn (mixed $value): string => $value?->format('d M Y') ?? '—';
-        $money = fn (mixed $amount): string => $amount !== null ? IndianRupees::format((float) $amount) : '—';
+        $money = fn (mixed $amount): string => $amount !== null ? ClientCurrency::format((float) $amount) : '—';
 
         return [
             'candidate_name' => $application?->candidate?->full_name ?? '—',
@@ -125,9 +161,12 @@ class OfferLetterRenderer
             'fixed_salary' => $money($offer->fixed_salary),
             'variable_salary' => $money($offer->variable_salary),
             'joining_bonus' => $money($offer->joining_bonus),
+            'gross_per_month' => $money($offer->breakup()?->gross()['monthly']),
+            'take_home_per_month' => $money($offer->breakup()?->takeHome()['monthly']),
+            self::SALARY_BREAKUP => '',
             'recruiter_name' => $application?->recruiter?->fullName() ?? '—',
             'company_name' => Branding::tenantLegalName(),
-            'today' => now()->format('d M Y'),
+            'today' => MetricPeriod::now()->format('d M Y'),
         ];
     }
 
@@ -142,9 +181,39 @@ class OfferLetterRenderer
             return null;
         }
 
-        return RichContentRenderer::make($body)
-            ->mergeTags($this->mergeTagValues($offer))
+        // The table goes in after the letter has been sanitized, in place of a mark nobody types.
+        $html = RichContentRenderer::make($body)
+            ->mergeTags([...$this->mergeTagValues($offer), self::SALARY_BREAKUP => self::BREAKUP_MARK])
             ->toHtml();
+
+        return str_contains($html, self::BREAKUP_MARK)
+            ? $this->putBreakup($html, $offer->breakup())
+            : $html.$this->annexure($this->attachedBreakup($offer));
+    }
+
+    /**
+     * The table in place of the paragraph that holds its mark; other words of that paragraph stay above it.
+     */
+    private function putBreakup(string $html, ?SalaryBreakup $breakup): string
+    {
+        $table = $breakup !== null ? view('pdf.partials.salary-breakup', ['breakup' => $breakup])->render() : '';
+
+        $html = (string) preg_replace_callback(
+            '#<(p|h[1-6])\b[^>]*>(?:(?!</\1>).)*'.preg_quote(self::BREAKUP_MARK, '#').'(?:(?!</\1>).)*</\1>#su',
+            function (array $paragraph) use ($table): string {
+                $words = str_replace(self::BREAKUP_MARK, '', $paragraph[0]);
+
+                return (trim(strip_tags($words), " \n\r\t\u{A0}") !== '' ? $words : '').$table;
+            },
+            $html,
+        );
+
+        return str_replace(self::BREAKUP_MARK, $table, $html);
+    }
+
+    private function annexure(?SalaryBreakup $breakup): string
+    {
+        return $breakup !== null ? view('pdf.partials.salary-annexure', ['breakup' => $breakup])->render() : '';
     }
 
     /**
@@ -158,7 +227,7 @@ class OfferLetterRenderer
                 'offer' => $offer,
                 'bodyHtml' => $this->renderBody($offer),
             ])->output(),
-            default => Pdf::loadView('pdf.offer-letter', ['offer' => $offer])->output(),
+            default => Pdf::loadView('pdf.offer-letter', ['offer' => $offer, 'breakup' => $this->attachedBreakup($offer)])->output(),
         };
     }
 
@@ -170,7 +239,14 @@ class OfferLetterRenderer
     {
         Settings::setOutputEscapingEnabled(true);
 
-        $processor = new TemplateProcessor($template->absoluteFilePath());
+        $processor = new WordSalaryLetter($template->absoluteFilePath());
+        $breakup = $offer->breakup();
+
+        if ($breakup !== null && in_array(self::SALARY_BREAKUP, $processor->getVariables(), true)) {
+            $processor->putBreakup(self::SALARY_BREAKUP, $breakup);
+        } elseif ($breakup !== null && $template->attach_breakup) {
+            $processor->addBreakupPage($breakup);
+        }
 
         foreach ($this->mergeTagValues($offer) as $tag => $value) {
             $processor->setValue($tag, $value);

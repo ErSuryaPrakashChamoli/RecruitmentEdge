@@ -35,6 +35,7 @@ use UnitEnum;
 
 /**
 <<<<<<< HEAD
+<<<<<<< HEAD
  * A single Ctrl/Cmd+K surface combining record search, jump-to navigation, and action-style
  * commands (Section 10). It is the panel's only search: the top-bar Search box opens it
  * (resources/views/filament/components/command-palette-trigger.blade.php) and Filament's own
@@ -50,16 +51,23 @@ use UnitEnum;
  * - Navigation is derived from the panel's registered resources and pages, filtered by each one's
  *   own canAccess(), so it never lists a destination the user would get a 403 on.
 =======
+=======
+>>>>>>> main
  * The search box at the top of every page (Ctrl/Cmd+K or "/"): any candidate, application, requisition or offer, any
  * action of any module, and any page (owner, 2026-12-18, modelled on HumIQ's command center).
  *
  * - Choosing a candidate opens their page, where everything about them and every action is.
  * - Choosing an action that needs a record first asks which one ("pick"), listing only records it applies to, then opens
  *   the right page with the action ready to fill in.
+ * - It is the panel's only search, so after the four recruitment lists it also searches every other list that
+ *   canGloballySearch(), such as Users.
  *
  * Records are read through each resource's own scoped query and search configuration, actions through CommandCatalog and
  * CandidateActions, and pages through canAccess(), so nothing is listed that the person may not open. The box opens,
  * closes and moves with the keyboard in the browser (resources/views/filament/components/command-search.blade.php).
+<<<<<<< HEAD
+>>>>>>> main
+=======
 >>>>>>> main
  */
 class CommandPalette extends Component
@@ -150,13 +158,21 @@ class CommandPalette extends Component
 
     /**
 <<<<<<< HEAD
+<<<<<<< HEAD
      * The primary resources, then every other panel resource the user can globally search,
      * grouped under its plural label — what Filament's top-bar search found before this replaced it.
+=======
+     * The four recruitment lists, then every other list in the panel the person can search, under its plural name.
+>>>>>>> main
      *
      * @return array<class-string<resource>, string>
      */
     private function searchableResources(): array
     {
+        if ($this->mode === 'candidates') {
+            return [CandidateResource::class => 'Candidates'];
+        }
+
         $others = collect(Filament::getCurrentOrDefaultPanel()?->getResources() ?? [])
             ->reject(fn (string $resourceClass): bool => array_key_exists($resourceClass, self::PRIMARY_SEARCHABLE_RESOURCES))
             ->filter(fn (string $resourceClass): bool => $resourceClass::canGloballySearch())
@@ -166,7 +182,13 @@ class CommandPalette extends Component
     }
 
     /**
+<<<<<<< HEAD
      * @return array<int, array{label: string, url: string}>
+=======
+     * Matching actions, best match first.
+     *
+     * @return list<array<string, mixed>>
+>>>>>>> main
 =======
      * Matching actions, best match first.
      *

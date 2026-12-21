@@ -15,14 +15,23 @@ test('the scrubber removes emails, phone numbers, PAN, Aadhaar and currency amou
     'email' => ['PRIVATE-ALICE@example.invalid', 'email'],
     'mobile' => ['9999912345', 'phone'],
     'mobile with country code' => ['+91 99999 12345', 'phone'],
+    'mobile abroad' => ['+971 50 123 4567', 'phone'],
+    'mobile abroad in brackets' => ['+1 (415) 555-2671', 'phone'],
     'PAN' => ['ABCDE1234F', 'pan'],
     'Aadhaar' => ['2345 6789 0123', 'aadhaar'],
     'rupee amount' => ['₹15,00,000', 'amount'],
     'LPA' => ['18 LPA', 'amount'],
+    'dirhams' => ['AED 15,000', 'amount'],
+    'dirhams, the code behind' => ['15,000 AED', 'amount'],
+    'dollars' => ['$95,000', 'amount'],
+    'Emirates ID' => ['784-1990-1234567-1', 'national_id'],
+    'US social security number' => ['078-05-1120', 'national_id'],
+    'UK national insurance number' => ['AB 12 34 56 C', 'national_id'],
+    'Singapore NRIC' => ['S1234567D', 'national_id'],
 ]);
 
 test('the scrubber leaves AI references, dates and ordinary numbers alone', function (): void {
-    $text = 'CAND-2026-908995 applied for REQ-2026-166683 on 2026-09-26 (APP-2026-035253, EMP-000014, INT-42); 3 rounds, score 4.5.';
+    $text = 'CAND-2026-908995 applied for REQ-2026-166683 on 2026-09-26 (APP-2026-035253, EMP-000014, INT-42); 3 rounds, score 4.5; PHP 8 and SQL 2022, May 2026, try 5 more.';
 
     expect((new PiiPatternScrubber)->scrub($text))->toBe(['text' => $text, 'counts' => []]);
 });

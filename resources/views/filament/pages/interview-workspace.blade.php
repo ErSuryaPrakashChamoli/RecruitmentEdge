@@ -53,7 +53,7 @@
                 <x-filament::icon-button icon="heroicon-o-chevron-right" label="Next day" wire:click="nextDay" />
             </div>
             <p class="text-base font-semibold">{{ \Illuminate\Support\Carbon::parse($selectedDate)->format('l, d M Y') }}</p>
-            <x-filament::button color="gray" outlined size="xs" wire:click="openDay('{{ now()->toDateString() }}')">
+            <x-filament::button color="gray" outlined size="xs" wire:click="openDay('{{ \App\Services\Metrics\MetricPeriod::now()->toDateString() }}')">
                 Today
             </x-filament::button>
         </div>
@@ -86,8 +86,8 @@
                             <div class="mb-2 flex items-center justify-between gap-2">
                                 <button type="button" wire:click="openDay('{{ $weekDay->toDateString() }}')" @class([
                                     'text-sm font-semibold hover:underline',
-                                    'text-primary-600 dark:text-primary-400' => $weekDay->isToday(),
-                                    'text-gray-950 dark:text-white' => ! $weekDay->isToday(),
+                                    'text-primary-600 dark:text-primary-400' => $weekDay->toDateString() === \App\Services\Metrics\MetricPeriod::now()->toDateString(),
+                                    'text-gray-950 dark:text-white' => $weekDay->toDateString() !== \App\Services\Metrics\MetricPeriod::now()->toDateString(),
                                 ])>
                                     {{ $weekDay->format('l, d M') }}
                                 </button>

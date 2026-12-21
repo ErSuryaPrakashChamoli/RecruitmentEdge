@@ -4,19 +4,28 @@ namespace App\Services;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\InterviewRoundNumber;
+use App\Enums\InterviewStatus;
+use App\Enums\OfferStatus;
+use App\Enums\OpeningStep;
 use App\Enums\StageHistoryEvent;
 use App\Enums\StageRequirement;
 use App\Events\CandidateStageChanged;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
+use App\Models\Interview;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RequisitionPipelineStage;
+use App\Services\InformationSheets\InformationFormGate;
+use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\ApplicationClosureCascade;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
+use App\Services\Openings\RequisitionOpenings;
 use Closure;
 use DomainException;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -39,12 +48,37 @@ use Illuminate\Support\Facades\DB;
  * 2026-12-18): only the immediate next stage is offered and accepted, so every stage is passed
  * through and recorded in order. A stage with explicitly configured next stages (stage builder)
  * leads only to those. Domain services recording a fact (transitionTo) are not limited by this.
+ *
+ * Nobody is moved on from an interview stage before the interview's feedback is submitted (owner,
+ * 2026-12-19): see interviewFeedbackBlocker(). Only an authorised override passes it.
+ *
+ * After the first interview the recruiter decides which rounds are still needed (owner, 2026-12-19):
+ * the second and the final round may each be left out, and a round may be added before the final.
+ * A round once chosen (`awaited_round`) must be held, with feedback, before the candidate moves on.
+ *
+ * Nobody enters the interview stages before the candidate's information form is received (owner,
+ * 2026-12-19): see informationFormBlocker(). It is asked for once, ahead of the first interview, and not
+ * even an override passes it.
+ *
+ * The offer stages follow the offer (owner, 2026-12-19): OfferService sets them when the offer is raised,
+ * released and accepted, nobody sets them by hand, and nobody goes past them without an accepted offer: see
+ * waitsForOffer(). Not even an override passes it; an answer given on paper is recorded on the offer.
+ *
+ * Nobody moves ahead, and nobody becomes Selected by any path, on an interview rating below the pass mark
+ * (InterviewRatingService). An override does not lift this by itself: someone with pipeline.override first allows the
+ * candidate to go ahead, with a written reason (owner, 2026-12-20), see allowLowRating().
+ *
+ * Nobody becomes Selected, by any path, when every opening of the requisition is already taken by another candidate
+ * (owner, 2026-12-20): see RequisitionOpenings. An override does not pass it.
  */
 class StageTransitionService
 {
     public function __construct(
         private readonly PipelineTemplateService $pipelines,
         private readonly StageConfigurationService $stageConfiguration,
+        private readonly InformationFormGate $informationForms,
+        private readonly InterviewRatingService $interviewRatings,
+        private readonly RequisitionOpenings $openings,
     ) {}
 
     /**
@@ -64,10 +98,16 @@ class StageTransitionService
                 throw new DomainException("Cannot move an application backward from {$application->current_stage->label()} to {$stage->label()}.");
             }
 
+            if ($stage->order() >= CandidateStage::Selected->order()) {
+                $this->guardInterviewRating($application, $stage);
+            }
+
+            $this->guardOpening($application, $stage);
+
             $pipelineStage = $this->pipelineStageFor($application, $stage);
 
             return $this->writeMove($application, $stage, $pipelineStage, $actor, $remarks, false);
-        });
+        }, $stage);
     }
 
     /**
@@ -86,15 +126,26 @@ class StageTransitionService
             }
 
             if ($this->currentPipeline($application)->isEmpty()) {
-                $next = $this->nextCanonicalStage($application);
+                $next = $this->allowedNextCanonicalStages($application);
 
-                if ($stage !== $next) {
-                    throw new DomainException($next === null
+                if (! $next->contains($stage)) {
+                    throw new DomainException($next->isEmpty()
                         ? "The application is already at the last stage ({$application->current_stage->label()})."
-                        : "Candidates move one stage at a time. The next stage after {$application->current_stage->label()} is {$next->label()}.");
+                        : "Candidates move one stage at a time. The next stage after {$application->current_stage->label()} is {$next->map(fn (CandidateStage $choice): string => $choice->label())->implode(' or ')}.");
                 }
 
-                return $this->transitionTo($application, $stage, $actor, $remarks);
+                $this->ensureInformationForm($application, $stage);
+                $this->ensureInterviewFeedback($application);
+
+                if ($application->status === ApplicationStatus::Active) {
+                    $this->guardInterviewRating($application, $stage);
+                }
+
+                $this->ensureOfferAnswered($application, $stage);
+
+                $round = $this->roundToHoldAt($application, $stage);
+
+                return $this->awaitRound($this->transitionTo($application, $stage, $actor, $remarks), $round);
             }
 
             $target = $this->pipelineStageFor($application, $stage);
@@ -104,7 +155,7 @@ class StageTransitionService
             }
 
             return $this->moveToStage($application, $target, $actor, $remarks);
-        });
+        }, $stage);
     }
 
     /**
@@ -132,6 +183,9 @@ class StageTransitionService
                 throw new DomainException("The application is already at \"{$target->name}\".");
             }
 
+            $this->ensureInformationForm($application, $target->milestone);
+            $this->ensureOfferAnswered($application, $target->milestone);
+
             if ($override) {
                 if (! $this->canOverride($actor)) {
                     throw new DomainException('You are not allowed to override pipeline transition rules.');
@@ -144,8 +198,298 @@ class StageTransitionService
                 $this->guardConfiguredMove($application, $current, $target, $remarks);
             }
 
-            return $this->writeMove($application, $target->milestone, $target, $actor, $remarks, $override);
+            $this->guardInterviewRating($application, $target->milestone);
+            $this->guardOpening($application, $target->milestone);
+
+            $round = $target->isInterviewRound() ? $this->roundToHoldAt($application, $target->milestone) : null;
+
+            return $this->awaitRound($this->writeMove($application, $target->milestone, $target, $actor, $remarks, $override), $round);
+        }, $target->milestone);
+    }
+
+    /**
+     * Asks for one more interview round before the final one. The stage stays as it is, since no
+     * stage stands for the extra round, and the candidate waits there until the round was held.
+     */
+    public function addInterviewRound(CandidateApplication $application, ?Employee $actor = null, ?string $remarks = null): CandidateApplication
+    {
+        return $this->locked($application, function () use ($application, $actor, $remarks): CandidateApplication {
+            if ($application->status !== ApplicationStatus::Active) {
+                throw new DomainException("Cannot add an interview round to an application that is not active (current status: {$application->status->label()}).");
+            }
+
+            $this->ensureInterviewFeedback($application);
+            $this->guardInterviewRating($application, $application->current_stage);
+
+            $round = $this->extraRoundOnOffer($application)
+                ?? throw new DomainException("No further interview round can be added at {$application->current_stage->label()}.");
+
+            $application->stageHistory()->create([
+                'previous_stage' => $application->current_stage,
+                'new_stage' => $application->current_stage,
+                'event' => StageHistoryEvent::InterviewRoundAdded,
+                'previous_pipeline_stage_id' => $application->pipeline_stage_id,
+                'new_pipeline_stage_id' => $application->pipeline_stage_id,
+                'changed_by' => $actor?->id,
+                'remarks' => $round->label().' round'.(filled($remarks) ? ': '.$remarks : ''),
+            ]);
+
+            return $this->awaitRound($application, $round);
         });
+    }
+
+    /**
+     * The permission of an authorised person, with their reason, to go ahead on the ratings given so far although they
+     * are below the pass mark. The stage stays as it is; from here on every normal step is open again.
+     */
+    public function allowLowRating(CandidateApplication $application, ?Employee $actor, string $reason): CandidateApplication
+    {
+        $reason = trim($reason);
+
+        return $this->locked($application, function () use ($application, $actor, $reason): CandidateApplication {
+            if (! $this->canOverride($actor)) {
+                throw new DomainException('You are not allowed to let a candidate go ahead on a low rating.');
+            }
+
+            if ($reason === '') {
+                throw new DomainException('A reason is required to let a candidate go ahead on a low rating.');
+            }
+
+            if ($this->interviewRatings->awaitingPermission($application) === null) {
+                throw new DomainException('This candidate does not need permission: no interview rating is holding them back.');
+            }
+
+            $summary = $this->interviewRatings->summary($application);
+
+            $application->stageHistory()->create([
+                'previous_stage' => $application->current_stage,
+                'new_stage' => $application->current_stage,
+                'event' => StageHistoryEvent::LowRatingAllowed,
+                'previous_pipeline_stage_id' => $application->pipeline_stage_id,
+                'new_pipeline_stage_id' => $application->pipeline_stage_id,
+                'changed_by' => $actor->id,
+                'remarks' => $reason,
+                'is_override' => true,
+            ]);
+            AuditLog::record($application, 'low_rating_allowed', null, ['rating_percent' => $summary->percent(), 'pass_percent' => $summary->passPercent], $reason);
+
+            return $application;
+        });
+    }
+
+    /**
+     * Records that an interview round was completed (InterviewService::complete()): the application
+     * moves up to the stage that round stands for. A round chosen beforehand belongs to the stage the
+     * candidate already waits at, and a round completed late never moves anyone back.
+     */
+    public function recordRoundHeld(CandidateApplication $application, int $roundNumber, ?Employee $actor = null): CandidateApplication
+    {
+        return $this->locked($application, function () use ($application, $roundNumber, $actor): CandidateApplication {
+            if ($application->status !== ApplicationStatus::Active) {
+                throw new DomainException("Cannot change the stage of an application that is not active (current status: {$application->status->label()}).");
+            }
+
+            $awaited = $application->awaited_round;
+            $stage = InterviewRoundNumber::stageFor($roundNumber);
+
+            // Staying at the stage writes no history: a second entry would restart its age and SLA.
+            if ($awaited === null && $stage->order() > $application->current_stage->order()) {
+                $this->transitionTo($application, $stage, $actor);
+            }
+
+            return $this->awaitRound($application, $awaited?->covers($roundNumber) ? null : $awaited);
+        });
+    }
+
+    /**
+     * Why this application waits for the candidate's information form before it can move on, or null when it does not:
+     * the form is here, the next stage comes before the interviews, or an interview was already scheduled.
+     */
+    public function informationFormBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application);
+
+        return $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $stage->needsInformationForm())
+            ? $this->informationForms->blocker($application)
+            : null;
+    }
+
+    /**
+     * @throws DomainException when moving to $target has to wait for the candidate's information form
+     */
+    public function ensureInformationForm(CandidateApplication $application, CandidateStage $target): void
+    {
+        if ($target->needsInformationForm()) {
+            $this->informationForms->ensureNotMissing($application);
+        }
+    }
+
+    /**
+     * Why a person cannot move this application on from its interview stage yet, or null when they
+     * can: every interview that was not cancelled or missed needs its feedback, the round chosen for
+     * the candidate must have been held, and so must at least one interview. A completed interview counts as it is — completing one already requires
+     * feedback (InterviewService::complete()), and none can be added to it afterwards. Names nobody:
+     * the Copilot passes a refusal on to the AI provider.
+     */
+    public function interviewFeedbackBlocker(CandidateApplication $application): ?string
+    {
+        if (! $application->current_stage->isInterviewStage()) {
+            return null;
+        }
+
+        $waiting = $this->interviewAwaitingFeedback($application);
+
+        if ($waiting !== null) {
+            return "Interview round {$waiting->round_number} on {$waiting->scheduled_at->format('d M Y, h:i A')} has no feedback yet. Submit the feedback before moving the candidate to the next stage.";
+        }
+
+        $unbooked = $this->roundToBook($application);
+
+        if ($unbooked !== null) {
+            return "The {$unbooked->label()} round was chosen for this candidate and has not been held yet. Schedule the interview and submit its feedback before moving the candidate to the next stage.";
+        }
+
+        return $this->interviewsThatCount($application)->exists()
+            ? null
+            : 'No interview has been held for this candidate yet. Schedule the interview and submit its feedback before moving the candidate to the next stage.';
+    }
+
+    /**
+     * The earliest round still without feedback.
+     */
+    public function interviewAwaitingFeedback(CandidateApplication $application): ?Interview
+    {
+        return $this->interviewsThatCount($application)
+            ->where('status', '!=', InterviewStatus::Completed)
+            ->whereDoesntHave('feedback')
+            ->with('interviewer')
+            ->orderBy('round_number')
+            ->orderBy('scheduled_at')
+            ->first();
+    }
+
+    /**
+     * @throws DomainException when the application's interview still needs its feedback
+     */
+    public function ensureInterviewFeedback(CandidateApplication $application): void
+    {
+        $blocker = $this->interviewFeedbackBlocker($application);
+
+        if ($blocker !== null) {
+            throw new DomainException($blocker);
+        }
+    }
+
+    /**
+     * Whether $target is a later stage only the offer itself leads to: an offer stage, or one after them while no
+     * offer was accepted. A further stage of the same milestone claims nothing new, so it stays open.
+     */
+    public function waitsForOffer(CandidateApplication $application, CandidateStage $target): bool
+    {
+        return $target->order() > $application->current_stage->order()
+            && $target->order() >= CandidateStage::OfferInitiated->order()
+            && $application->current_stage->order() < CandidateStage::OfferAccepted->order();
+    }
+
+    /**
+     * Why this application waits for its offer before it can move on, or null when it does not. Names nobody: the
+     * Copilot passes a refusal on to the AI provider.
+     */
+    public function offerStageBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application);
+
+        return $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $this->waitsForOffer($application, $stage))
+            ? $this->offerReason($application)
+            : null;
+    }
+
+    /**
+     * @throws DomainException when moving to $target has to wait for the offer
+     */
+    public function ensureOfferAnswered(CandidateApplication $application, CandidateStage $target): void
+    {
+        if ($this->waitsForOffer($application, $target)) {
+            throw new DomainException($this->offerReason($application));
+        }
+    }
+
+    private function offerReason(CandidateApplication $application): string
+    {
+        $offer = $application->offers()->latest('id')->first();
+
+        return 'The offer stages follow the offer, nobody sets them by hand. '.match ($offer?->status) {
+            OfferStatus::Draft => "Offer {$offer->offer_code} is still a draft: change its status to Initiated, then release it.",
+            OfferStatus::Initiated => "Offer {$offer->offer_code} is not released yet. Releasing it sends it to the candidate.",
+            OfferStatus::Released => "Offer {$offer->offer_code} is waiting for the candidate's answer. The stage changes as soon as they accept.",
+            OfferStatus::Rejected => 'The candidate declined the last offer. Raise a new one to go on.',
+            OfferStatus::Expired, OfferStatus::Withdrawn => "The last offer is {$offer->status->label()}. Raise a new one to go on.",
+            default => $application->current_stage->order() < CandidateStage::Selected->order()
+                ? 'Use "Select Candidate" on the interview first (or add a Selected stage to this pipeline), then raise the offer.'
+                : 'Raise the offer to go on.',
+        };
+    }
+
+    /**
+     * The milestones this application can go to next without an override.
+     *
+     * @return Collection<int, CandidateStage>
+     */
+    private function nextMilestones(CandidateApplication $application): Collection
+    {
+        return $application->pipeline_stage_id !== null
+            ? $this->allowedNextStages($application)->toBase()->map(fn (RequisitionPipelineStage $stage): CandidateStage => $stage->milestone)
+            : collect([$this->nextCanonicalStage($application)])->filter();
+    }
+
+    /**
+     * The round chosen for the candidate as long as no interview is booked for it. One that was
+     * cancelled or missed leaves the round open.
+     */
+    public function roundToBook(CandidateApplication $application): ?InterviewRoundNumber
+    {
+        $awaited = $application->awaited_round;
+
+        return $awaited === null || $this->hasRound($application, $awaited) ? null : $awaited;
+    }
+
+    /**
+     * The extra round that can be asked for before the final one, or null. Not while a stage ahead
+     * stands for such a round: choosing that stage is how it is asked for.
+     */
+    public function extraRoundOnOffer(CandidateApplication $application): ?InterviewRoundNumber
+    {
+        $current = $application->current_stage;
+
+        if (! $current->isInterviewStage() || $current === CandidateStage::FinalInterview) {
+            return null;
+        }
+
+        $rounds = $application->pipeline_stage_id === null
+            ? $this->allowedNextCanonicalStages($application)
+            : $this->allowedNextStages($application)
+                ->filter(fn (RequisitionPipelineStage $stage): bool => $stage->isInterviewRound())
+                ->map(fn (RequisitionPipelineStage $stage): CandidateStage => $stage->milestone);
+
+        return $rounds->contains(fn (CandidateStage $stage): bool => $stage->isInterviewStage() && $stage !== CandidateStage::FinalInterview)
+            ? null
+            : $this->nextRoundBeforeFinal($application);
+    }
+
+    /**
+     * The canonical stages an application without a configured pipeline may move to next: the
+     * immediate next one, and after an interview also what follows the rounds that may be left out.
+     *
+     * @return Collection<int, CandidateStage>
+     */
+    public function allowedNextCanonicalStages(CandidateApplication $application): Collection
+    {
+        $current = $application->current_stage;
+
+        return $this->throughOptionalRounds(
+            collect(CandidateStage::cases())->slice($current->order() + 1)->values(),
+            fn (CandidateStage $stage): bool => $stage->isFurtherRoundAfter($current),
+        );
     }
 
     /**
@@ -160,6 +504,8 @@ class StageTransitionService
     /**
      * The configured stages an application may move to next without an override: the immediate next
      * stage of its pipeline (one stage at a time), or the stages its current stage explicitly lists.
+     * After an interview the further rounds may be left out, so the stages up to and including the
+     * first one that is not such a round are offered; a round marked as required is not passed.
      * For a legacy application with no pipeline stage it is the first stage at or beyond its milestone.
      *
      * @return Collection<int, RequisitionPipelineStage>
@@ -183,12 +529,41 @@ class StageTransitionService
             return $forward->filter(fn (RequisitionPipelineStage $stage) => in_array($stage->code, $explicit, true))->values();
         }
 
-        // Default rule: the immediate next stage only — no stage is skipped.
-        return $forward->take(1)->values();
+        // Default rule: the immediate next stage only — no stage but a further interview round is skipped.
+        return $this->throughOptionalRounds(
+            $forward->values(),
+            fn (RequisitionPipelineStage $stage): bool => $stage->is_skippable && $stage->isInterviewRound()
+                && $stage->milestone->isFurtherRoundAfter($application->current_stage),
+        );
     }
 
     /**
-     * Every later stage an override may reach (forward-only on the canonical milestone order).
+     * Why the interview rating keeps the application from its next stage, or null. Where several stages can be chosen
+     * the nearest one decides, as it asks for the least.
+     */
+    public function nextStageRatingBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application)->first();
+
+        return $next !== null ? $this->interviewRatings->stageBlocker($application, $next) : null;
+    }
+
+    /**
+     * Why nobody else can be selected for this requisition now, or null. Where several stages can be chosen the move is
+     * held up only when each of them is past the interviews.
+     */
+    public function openingBlocker(CandidateApplication $application): ?string
+    {
+        $next = $this->nextMilestones($application);
+
+        return ! $application->current_stage->takesOpening() && $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $stage->takesOpening())
+            ? $this->openings->blocker($application, OpeningStep::Selected)
+            : null;
+    }
+
+    /**
+     * Every later stage an override may reach (forward-only on the canonical milestone order, and never past an offer
+     * that is not accepted).
      *
      * @return Collection<int, RequisitionPipelineStage>
      */
@@ -198,7 +573,8 @@ class StageTransitionService
 
         return $this->currentPipeline($application)
             ->filter(fn (RequisitionPipelineStage $stage) => $stage->milestone->order() >= $application->current_stage->order()
-                && ($current === null || ! $stage->is($current)))
+                && ($current === null || ! $stage->is($current))
+                && ! $this->waitsForOffer($application, $stage->milestone))
             ->values();
     }
 
@@ -253,6 +629,10 @@ class StageTransitionService
                 throw new DomainException('Application is already active.');
             }
 
+            if ($application->current_stage->takesOpening()) {
+                $this->openings->ensurePlace($application, OpeningStep::Selected);
+            }
+
             $attributes = match ($previousStatus) {
                 ApplicationStatus::Rejected => ['rejection_reason_id' => null],
                 ApplicationStatus::Dropout => ['dropout_reason_id' => null],
@@ -260,7 +640,7 @@ class StageTransitionService
             };
 
             return $this->writeStatus($application, ApplicationStatus::Active, $attributes, $actor, filled($remarks) ? $remarks : "Reactivated from {$previousStatus->label()}");
-        });
+        }, $application->current_stage);
     }
 
     private function setTerminalStatus(
@@ -308,15 +688,38 @@ class StageTransitionService
      * action) can no longer both pass, move a card backwards, or reject an application twice.
      * Re-entrant: domain services already holding the lock call in from inside their transaction.
      *
+     * A change that takes up an opening locks the requisition before the application (RequisitionOpenings).
+     *
      * @param  Closure(): CandidateApplication  $change
+     * @param  CandidateStage|null  $target  the stage the application is going to hold
      */
-    private function locked(CandidateApplication $application, Closure $change): CandidateApplication
+    private function locked(CandidateApplication $application, Closure $change, ?CandidateStage $target = null): CandidateApplication
     {
-        return DB::transaction(function () use ($application, $change): CandidateApplication {
+        return DB::transaction(function () use ($application, $change, $target): CandidateApplication {
+            if ($target?->takesOpening() && (! $application->current_stage->takesOpening() || $application->status !== ApplicationStatus::Active)) {
+                $this->openings->lock($application->requisition_id);
+            }
+
             RowLock::fresh($application);
 
             return $change();
         });
+    }
+
+    private function guardInterviewRating(CandidateApplication $application, CandidateStage $stage): void
+    {
+        $blocker = $this->interviewRatings->stageBlocker($application, $stage);
+
+        if ($blocker !== null) {
+            throw new DomainException($blocker);
+        }
+    }
+
+    private function guardOpening(CandidateApplication $application, CandidateStage $stage): void
+    {
+        if ($stage->takesOpening() && ! $application->current_stage->takesOpening()) {
+            $this->openings->ensurePlace($application, OpeningStep::Selected);
+        }
     }
 
     private function guardConfiguredMove(CandidateApplication $application, ?RequisitionPipelineStage $current, RequisitionPipelineStage $target, ?string $remarks): void
@@ -333,6 +736,8 @@ class StageTransitionService
 
             throw new DomainException("Moving from \"{$from}\" to \"{$target->name}\" is not an allowed transition in this pipeline. Candidates move one stage at a time".($next !== '' ? "; the next stage is {$next}." : '.'));
         }
+
+        $this->ensureInterviewFeedback($application);
 
         if (blank($remarks) && ($target->requires(StageRequirement::Remarks) || ($current?->transitionRequiresRemarks($target) ?? false))) {
             throw new DomainException("Remarks are required to move to \"{$target->name}\".");
@@ -389,6 +794,10 @@ class StageTransitionService
 
         $application->unsetRelation('pipelineStage');
 
+        if ($stage->takesOpening() && ! $previousStage->takesOpening()) {
+            $this->openings->announceTaken($application, $actor);
+        }
+
         CandidateStageChanged::dispatch(
             $application, $previousStage, $stage, $application->status, $application->status,
             $previousPipelineStageId, $newPipelineStageId, $actor, $remarks, $override,
@@ -403,6 +812,7 @@ class StageTransitionService
     private function writeStatus(CandidateApplication $application, ApplicationStatus $status, array $attributes, ?Employee $actor, string $remarks): CandidateApplication
     {
         $previousStatus = $application->status;
+        $heldOpening = $application->current_stage->takesOpening() && $this->openings->holds($application);
 
         DB::transaction(fn () => LifecycleGuard::allow(function () use ($application, $status, $attributes, $actor, $remarks): void {
             $application->forceFill([
@@ -421,6 +831,12 @@ class StageTransitionService
                 'remarks' => $remarks,
             ]);
         }));
+
+        if ($application->current_stage->takesOpening() && $heldOpening !== $this->openings->holds($application)) {
+            $heldOpening
+                ? $this->openings->announceFreed($application->requisition_id, $application, $actor)
+                : $this->openings->announceTaken($application, $actor);
+        }
 
         CandidateStageChanged::dispatch(
             $application, $application->current_stage, $application->current_stage, $previousStatus, $status,
@@ -460,6 +876,72 @@ class StageTransitionService
             ->where('requisition_id', $application->requisition_id)
             ->current()
             ->get();
+    }
+
+    /**
+     * The application's interviews, leaving out those that never took place.
+     *
+     * @return HasMany<Interview, CandidateApplication>
+     */
+    private function interviewsThatCount(CandidateApplication $application): HasMany
+    {
+        return $application->interviews()->whereNotIn('status', [InterviewStatus::Cancelled, InterviewStatus::NoShow]);
+    }
+
+    /**
+     * The first of the later stages, and as long as that is a round that may be left out, also the
+     * one after it.
+     *
+     * @template TStage
+     *
+     * @param  Collection<int, TStage>  $later
+     * @param  Closure(TStage): bool  $isOptionalRound
+     * @return Collection<int, TStage>
+     */
+    private function throughOptionalRounds(Collection $later, Closure $isOptionalRound): Collection
+    {
+        $required = $later->search(fn (mixed $stage): bool => ! $isOptionalRound($stage));
+
+        return $required === false ? $later : $later->take($required + 1);
+    }
+
+    /**
+     * The round a chosen interview stage asks for, or null when it asks for none or was already held.
+     * Moving between two configured stages of the same milestone always asks for one more round.
+     */
+    private function roundToHoldAt(CandidateApplication $application, CandidateStage $stage): ?InterviewRoundNumber
+    {
+        $round = match (true) {
+            $stage === CandidateStage::FinalInterview => InterviewRoundNumber::Final,
+            $stage === $application->current_stage && $stage->isInterviewStage() => $this->nextRoundBeforeFinal($application),
+            $stage === CandidateStage::Interview2 => InterviewRoundNumber::Second,
+            default => null,
+        };
+
+        return $round === null || $this->hasRound($application, $round) ? null : $round;
+    }
+
+    private function nextRoundBeforeFinal(CandidateApplication $application): ?InterviewRoundNumber
+    {
+        $last = (int) $this->interviewsThatCount($application)->where('round_number', '<', InterviewRoundNumber::Final->value)->max('round_number');
+        $next = InterviewRoundNumber::tryFrom($last + 1);
+
+        return $next === InterviewRoundNumber::Final ? null : $next;
+    }
+
+    private function hasRound(CandidateApplication $application, InterviewRoundNumber $round): bool
+    {
+        return $this->interviewsThatCount($application)->pluck('round_number')
+            ->contains(fn (int $roundNumber): bool => $round->covers($roundNumber));
+    }
+
+    private function awaitRound(CandidateApplication $application, ?InterviewRoundNumber $round): CandidateApplication
+    {
+        if ($application->awaited_round !== $round) {
+            LifecycleGuard::allow(fn () => $application->forceFill(['awaited_round' => $round, 'last_activity_at' => now()])->save());
+        }
+
+        return $application;
     }
 
     private function canOverride(?Employee $actor): bool

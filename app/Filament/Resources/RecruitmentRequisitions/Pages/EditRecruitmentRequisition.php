@@ -15,6 +15,7 @@ use Filament\Actions\RestoreAction;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Model;
 
 class EditRecruitmentRequisition extends EditRecord
 {
@@ -22,12 +23,46 @@ class EditRecruitmentRequisition extends EditRecord
 
     protected static string $resource = RecruitmentRequisitionResource::class;
 
+    /**
+     * Kept between the two hooks of one save, never sent to the browser.
+     *
+     * @var array<int, int>
+     */
+    protected array $previousRecruiterIds = [];
+
     public function getSubheading(): ?string
     {
         /** @var RecruitmentRequisition $requisition */
         $requisition = $this->getRecord();
 
         return "Status: {$requisition->status->label()} · Positions filled: {$requisition->filledOpeningsCount()} of {$requisition->openings} requested";
+    }
+
+    /**
+     * Through RequisitionService: the openings never go below the places already taken.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        return self::guarded('Requisition not saved', fn (): Model => app(RequisitionService::class)->update($record, Filament::auth()->user(), $data));
+    }
+
+    /**
+     * The form saves the recruiters itself, between these two hooks.
+     */
+    protected function beforeSave(): void
+    {
+        /** @var RecruitmentRequisition $requisition */
+        $requisition = $this->getRecord();
+        $this->previousRecruiterIds = $requisition->recruiters()->pluck('employees.id')->all();
+    }
+
+    protected function afterSave(): void
+    {
+        /** @var RecruitmentRequisition $requisition */
+        $requisition = $this->getRecord();
+        app(RequisitionService::class)->recruitersChanged($requisition, $this->previousRecruiterIds, Filament::auth()->user());
     }
 
     protected function getHeaderActions(): array

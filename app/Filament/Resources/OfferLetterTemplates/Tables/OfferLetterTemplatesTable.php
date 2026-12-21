@@ -24,6 +24,10 @@ class OfferLetterTemplatesTable
                     ->badge()
                     ->color(fn (OfferLetterTemplateFormat $state): string => $state === OfferLetterTemplateFormat::Word ? 'info' : 'gray')
                     ->formatStateUsing(fn (OfferLetterTemplateFormat $state): string => $state === OfferLetterTemplateFormat::Word ? 'Word file' : 'Rich text'),
+                TextColumn::make('used_for')
+                    ->label('Used for')
+                    ->wrap()
+                    ->state(fn (OfferLetterTemplate $record): string => $record->positionsLabel() ?? ($record->is_default ? 'Every other position' : 'Picked by hand')),
                 IconColumn::make('is_default')
                     ->label('Default')
                     ->boolean(),

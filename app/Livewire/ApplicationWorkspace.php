@@ -5,12 +5,15 @@ namespace App\Livewire;
 use App\Enums\FollowupStatus;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTable;
+use App\Filament\Resources\InformationSheets\Concerns\SharesInformationForm;
 use App\Filament\Support\CandidateActions;
+use App\Filament\Support\InterviewRatings;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruitmentFollowup;
+use App\Services\InterviewRatings\InterviewRatingSummary;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -35,6 +38,7 @@ class ApplicationWorkspace extends Component implements HasActions, HasSchemas
 {
     use InteractsWithActions;
     use InteractsWithSchemas;
+    use SharesInformationForm;
 
     /**
      * Application actions shown as buttons, the most useful next step first; the rest sit in the two menus.
@@ -107,7 +111,7 @@ class ApplicationWorkspace extends Component implements HasActions, HasSchemas
             ->map(fn (Action $action, int $position): Action => $action->button()->size(Size::Small)->color($position === 0 ? 'primary' : 'gray'));
 
         $closing = $this->visible('application', only: self::CLOSING);
-        $more = $this->visible('application', except: [...self::BUTTONS, ...self::CLOSING, 'updateNextFollowup']);
+        $more = $this->visible('application', except: [...self::BUTTONS, ...self::CLOSING, 'updateNextFollowup', 'viewRatings', 'allowLowRating']);
 
         return [
             ...$buttons,
@@ -159,6 +163,29 @@ class ApplicationWorkspace extends Component implements HasActions, HasSchemas
         return $this->application()->interviews()->with('interviewer')->latest('scheduled_at')->limit(5)->get()
             ->sortBy(fn (Interview $interview): int => $interview->status->isTerminal() ? 1 : 0)
             ->values();
+    }
+
+    /**
+     * The interview rating so far, once a round has been rated.
+     */
+    public function ratings(): ?InterviewRatingSummary
+    {
+        $summary = InterviewRatings::canView($this->application()) ? InterviewRatings::summary($this->application()) : null;
+
+        return $summary?->percent() !== null ? $summary : null;
+    }
+
+    /**
+     * Beside the rating: all rounds, and letting a low-rated candidate go ahead.
+     *
+     * @return list<Action>
+     */
+    public function ratingsActions(): array
+    {
+        return array_map(
+            fn (Action $action): Action => ($action->getName() === 'viewRatings' ? $action->label('See all rounds') : $action)->link()->size(Size::Small)->icon(null)->color('primary'),
+            $this->visible('application', only: ['viewRatings', 'allowLowRating']),
+        );
     }
 
     public function offer(): ?Offer

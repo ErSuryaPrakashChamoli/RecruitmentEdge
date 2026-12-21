@@ -14,8 +14,10 @@ use App\Models\RecruitmentIncentiveSlab;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\IncentiveStatementService;
+use App\Services\Metrics\MetricPeriod;
 use App\Services\TargetResolutionService;
 use BackedEnum;
+use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -23,7 +25,6 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use UnitEnum;
 
@@ -82,7 +83,7 @@ class IncentiveDashboard extends Page
             ->schema([
                 Select::make('month')
                     ->options(fn (): array => app(IncentiveStatementService::class)->monthOptions())
-                    ->default(now()->format('Y-m'))
+                    ->default(MetricPeriod::now()->format('Y-m'))
                     ->required(),
                 Select::make('beneficiary_type')
                     ->label('Statement')
@@ -121,7 +122,7 @@ class IncentiveDashboard extends Page
         return RecruiterIncentiveCalculation::query()
             ->forRecruiters()
             ->where('employee_id', $user->employee_id)
-            ->whereDate('period_start', now()->startOfMonth())
+            ->whereDate('period_start', MetricPeriod::now()->startOfMonth())
             ->with(['incentiveRule.slabs', 'incentiveSlab', 'adjustments', 'employee', 'candidate', 'candidateApplication'])
             ->get()
             ->map(fn (RecruiterIncentiveCalculation $calculation) => [
@@ -243,8 +244,8 @@ class IncentiveDashboard extends Page
 
         $recruiters = Employee::query()->whereIn('id', $recruiterIds)->get();
 
-        $thisPeriod = $this->calculationsByRecruiterFor(now()->startOfMonth(), $recruiterIds);
-        $lastPeriod = $this->calculationsByRecruiterFor(now()->subMonthNoOverflow()->startOfMonth(), $recruiterIds);
+        $thisPeriod = $this->calculationsByRecruiterFor(MetricPeriod::now()->startOfMonth(), $recruiterIds);
+        $lastPeriod = $this->calculationsByRecruiterFor(MetricPeriod::now()->subMonthNoOverflow()->startOfMonth(), $recruiterIds);
 
         return $recruiters
             ->map(function (Employee $recruiter) use ($thisPeriod, $lastPeriod) {
@@ -274,7 +275,7 @@ class IncentiveDashboard extends Page
      * @param  Collection<int, int>  $recruiterIds
      * @return Collection<int, Collection<int, RecruiterIncentiveCalculation>>
      */
-    private function calculationsByRecruiterFor(Carbon $periodStart, Collection $recruiterIds): Collection
+    private function calculationsByRecruiterFor(CarbonInterface $periodStart, Collection $recruiterIds): Collection
     {
         return RecruiterIncentiveCalculation::query()
             ->forRecruiters()

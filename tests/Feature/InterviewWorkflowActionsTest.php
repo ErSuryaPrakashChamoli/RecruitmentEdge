@@ -3,7 +3,6 @@
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\InterviewResult;
-use App\Enums\InterviewRoundName;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
 use App\Filament\Resources\CandidateApplications\Pages\ViewCandidateApplication;
@@ -12,10 +11,13 @@ use App\Filament\Resources\Interviews\Pages\CreateInterview;
 use App\Filament\Resources\Interviews\Pages\EditInterview;
 use App\Filament\Resources\Interviews\Pages\ListInterviews;
 use App\Filament\Resources\Interviews\RelationManagers\FeedbackRelationManager;
+use App\Filament\Resources\Interviews\Tables\InterviewsTable;
 use App\Models\CandidateApplication;
+use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\InterviewFeedback;
+use App\Models\InterviewScorecard;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
@@ -26,6 +28,7 @@ use Spatie\Permission\PermissionRegistrar;
 use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
 
     $this->actor = User::factory()->create();
@@ -51,20 +54,23 @@ test('the create interview page schedules through the service and advances the s
         ->and($application->refresh()->current_stage)->toBe(CandidateStage::InterviewScheduled);
 });
 
-test('the create interview page offers fixed round number and round name options', function (): void {
+test('the create interview page offers fixed round numbers and the active round types', function (): void {
+    $hrRound = InterviewScorecard::factory()->create(['name' => 'HR Round']);
+    InterviewScorecard::factory()->create(['name' => 'Old Round', 'is_active' => false]);
+
     Livewire::test(CreateInterview::class)
         ->assertFormFieldExists('round_number', fn (Select $field): bool => $field->getOptions() === [1 => 'First', 2 => 'Second', 3 => 'Third', 4 => 'Fourth', 5 => 'Final'])
-        ->assertFormFieldExists('round_name', fn (Select $field): bool => array_values($field->getOptions()) === ['HR Round', 'Sales Round', 'Operations Round', 'Final Round']);
+        ->assertFormFieldExists('scorecard_id', fn (Select $field): bool => $field->getOptions() === [$hrRound->id => 'HR Round']);
 });
 
-test('the create interview page saves the selected round number and round name', function (): void {
+test('the create interview page saves the selected round number and round type', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Screened]);
 
     Livewire::test(CreateInterview::class)
         ->fillForm([
             'candidate_application_id' => $application->id,
             'round_number' => InterviewRoundNumber::Final->value,
-            'round_name' => InterviewRoundName::HrRound->value,
+            'scorecard_id' => InterviewScorecard::factory()->create(['name' => 'HR Round'])->id,
             'interviewer_id' => Interviewer::factory()->create()->employee_id,
             'scheduled_at' => now()->addDay(),
             'mode' => 'in_person',
@@ -83,6 +89,153 @@ test('the interviews table shows the round number label', function (): void {
 
     Livewire::test(ListInterviews::class)
         ->assertTableColumnFormattedStateSet('round_number', 'Second', $interview);
+});
+
+test('the interviews list shows one row per candidate, for the earliest round still open', function (): void {
+    $application = CandidateApplication::factory()->create();
+    $first = Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Confirmed]);
+    $second = Interview::factory()->for($application)->create(['round_number' => 2, 'status' => InterviewStatus::Rescheduled, 'scheduled_at' => '2026-12-21 15:30:00']);
+    $otherCandidate = Interview::factory()->create();
+
+    Livewire::test(ListInterviews::class)
+        ->assertCanSeeTableRecords([$first, $otherCandidate])
+        ->assertCanNotSeeTableRecords([$second])
+        ->assertCountTableRecords(2)
+        ->assertSee('Next: Second, 21 Dec 2026, 03:30 PM');
+});
+
+test('finishing a round replaces it in the list with the next open round', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::InterviewScheduled]);
+    $first = Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Confirmed]);
+    $second = Interview::factory()->for($application)->create(['round_number' => 2]);
+    InterviewFeedback::factory()->create(['interview_id' => $first->id]);
+
+    Livewire::test(ListInterviews::class)
+        ->callAction(TestAction::make('complete')->table($first), data: ['result' => InterviewResult::Selected->value])
+        ->assertNotified('Interview completed')
+        ->assertCanSeeTableRecords([$second])
+        ->assertCanNotSeeTableRecords([$first]);
+});
+
+test('a candidate whose rounds are all finished keeps one row, for the latest round', function (): void {
+    $application = CandidateApplication::factory()->create();
+    $first = Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed]);
+    $noShow = Interview::factory()->for($application)->create(['round_number' => 2, 'status' => InterviewStatus::NoShow]);
+    $second = Interview::factory()->for($application)->create(['round_number' => 2, 'status' => InterviewStatus::Completed]);
+
+    Livewire::test(ListInterviews::class)
+        ->assertCanSeeTableRecords([$second])
+        ->assertCanNotSeeTableRecords([$first, $noShow]);
+});
+
+test('the rounds filter brings finished rounds back', function (): void {
+    $application = CandidateApplication::factory()->create();
+    $rounds = collect([
+        Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed]),
+        Interview::factory()->for($application)->create(['round_number' => 2]),
+    ]);
+
+    Livewire::test(ListInterviews::class)
+        ->filterTable('rounds', InterviewsTable::ALL_ROUNDS)
+        ->assertCanSeeTableRecords($rounds);
+});
+
+test('an interviewer keeps their own round in the list while an earlier round of someone else is open', function (): void {
+    $interviewer = Employee::factory()->create();
+    $user = User::factory()->create(['employee_id' => $interviewer->id]);
+    $user->assignRole('recruiter');
+    $application = CandidateApplication::factory()->create(['recruiter_id' => Employee::factory()->create()->id]);
+    $first = Interview::factory()->for($application)->create(['round_number' => 1]);
+    $own = Interview::factory()->for($application)->create(['round_number' => 2, 'interviewer_id' => $interviewer->id]);
+    Interview::factory()->for($application)->create(['round_number' => 3]);
+
+    actingAs($user);
+
+    Livewire::test(ListInterviews::class)
+        ->assertCanSeeTableRecords([$own])
+        ->assertCanNotSeeTableRecords([$first])
+        ->assertDontSee('Next: Third');
+});
+
+test('the next round is scheduled from the list, with the round already chosen', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Interview1]);
+    $first = Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed, 'result' => InterviewResult::Selected]);
+    $interviewer = Interviewer::factory()->create();
+
+    Livewire::test(ListInterviews::class)
+        ->assertActionHasLabel(TestAction::make('scheduleNextRound')->table($first), 'Schedule Next Round')
+        ->mountAction(TestAction::make('scheduleNextRound')->table($first))
+        ->assertSchemaStateSet(['round_number' => 2])
+        ->fillForm(['interviewer_id' => $interviewer->employee_id, 'scheduled_at' => now()->addDay(), 'mode' => 'phone'])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Interview scheduled')
+        ->assertCanNotSeeTableRecords([$first]);
+
+    $second = $application->interviews()->where('round_number', 2)->sole();
+
+    expect($second)
+        ->status->toBe(InterviewStatus::Scheduled)
+        ->interviewer_id->toBe($interviewer->employee_id)
+        ->and($application->refresh()->current_stage)->toBe(CandidateStage::Interview1);
+});
+
+test('an interviewer removed from the interviewer list is not offered for the next round', function (): void {
+    $removed = Interviewer::factory()->inactive()->create();
+    $available = Interviewer::factory()->create();
+    $interview = Interview::factory()->create(['interviewer_id' => $removed->employee_id, 'status' => InterviewStatus::Completed]);
+
+    Livewire::test(ListInterviews::class)
+        ->mountAction(TestAction::make('scheduleNextRound')->table($interview))
+        ->assertFormFieldExists('interviewer_id', fn (Select $select): bool => array_keys($select->getOptions()) === [$available->employee_id]);
+});
+
+test('a round that did not take place is offered again as the same round', function (InterviewStatus $status): void {
+    $application = CandidateApplication::factory()->create();
+    Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed]);
+    $second = Interview::factory()->for($application)->create(['round_number' => 2, 'status' => $status]);
+
+    Livewire::test(ListInterviews::class)
+        ->assertActionHasLabel(TestAction::make('scheduleNextRound')->table($second), 'Schedule Again')
+        ->mountAction(TestAction::make('scheduleNextRound')->table($second))
+        ->assertSchemaStateSet(['round_number' => 2]);
+})->with(['cancelled' => InterviewStatus::Cancelled, 'no-show' => InterviewStatus::NoShow]);
+
+test('the next round is not offered once interviewing is over', function (array $application, int $round): void {
+    $interview = Interview::factory()
+        ->for(CandidateApplication::factory()->create($application))
+        ->create(['round_number' => $round, 'status' => InterviewStatus::Completed]);
+
+    Livewire::test(ListInterviews::class)
+        ->assertActionHidden(TestAction::make('scheduleNextRound')->table($interview));
+})->with([
+    'application rejected' => [['status' => ApplicationStatus::Rejected], 1],
+    'candidate already selected' => [['current_stage' => CandidateStage::Selected], 1],
+    'final round held' => [[], 5],
+]);
+
+test('the next round is not offered when a later round is already booked', function (): void {
+    $application = CandidateApplication::factory()->create();
+    $first = Interview::factory()->for($application)->create(['round_number' => 1]);
+    Interview::factory()->for($application)->create(['round_number' => 2]);
+
+    Livewire::test(ListInterviews::class)
+        ->assertActionHidden(TestAction::make('scheduleNextRound')->table($first));
+});
+
+test('an interviewer from outside the recruiting team cannot schedule the next round', function (): void {
+    $interviewer = Employee::factory()->create();
+    $user = User::factory()->create(['employee_id' => $interviewer->id]);
+    $user->assignRole('recruiter');
+    $interview = Interview::factory()
+        ->for(CandidateApplication::factory()->create(['recruiter_id' => Employee::factory()->create()->id]))
+        ->create(['interviewer_id' => $interviewer->id, 'status' => InterviewStatus::Completed]);
+
+    actingAs($user);
+
+    Livewire::test(ListInterviews::class)
+        ->assertCanSeeTableRecords([$interview])
+        ->assertActionHidden(TestAction::make('scheduleNextRound')->table($interview));
 });
 
 test('the create interview page shows a notification for an inactive application', function (): void {
@@ -164,6 +317,20 @@ test('feedback criteria ratings are captured from the table and default the over
         ->and($feedback->score)->toBe('6.0');
 });
 
+test('each feedback rating says in words what the number means', function (string $criterion): void {
+    $interview = Interview::factory()->create(['status' => InterviewStatus::Scheduled]);
+
+    Livewire::test(ListInterviews::class)
+        ->mountAction(TestAction::make('addFeedback')->table($interview))
+        ->assertFormFieldExists("ratings.{$criterion}", fn (Select $select): bool => $select->getOptions() === [
+            1 => '1 – Poor',
+            2 => '2 – Below Average',
+            3 => '3 – Average',
+            4 => '4 – Good',
+            5 => '5 – Excellent',
+        ]);
+})->with(['technical', 'communication', 'problem_solving', 'culture_fit']);
+
 test('select candidate is offered only for a completed, non-rejected interview and moves the application to Selected', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Interview2]);
     $completed = Interview::factory()->create([
@@ -190,6 +357,22 @@ test('select candidate is hidden without the pipeline.transition permission', fu
 
     Livewire::test(ListInterviews::class)
         ->assertActionHidden(TestAction::make('selectCandidate')->table($interview));
+});
+
+test('the schedule pop-up fills in the Office as the venue of an in-person interview', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Screened]);
+
+    Livewire::test(ViewCandidateApplication::class, ['record' => $application->getRouteKey()])
+        ->mountAction('scheduleInterview')
+        ->fillForm([
+            'interviewer_id' => Interviewer::factory()->create()->employee_id,
+            'scheduled_at' => now()->addDay(),
+            'mode' => 'in_person',
+        ])
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    expect($application->interviews()->sole()->location)->toBe('Office');
 });
 
 test('the candidate 360 schedule action captures round, location and meeting link and advances the stage', function (): void {

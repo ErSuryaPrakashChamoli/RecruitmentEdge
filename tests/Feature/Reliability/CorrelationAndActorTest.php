@@ -32,6 +32,7 @@ use function Pest\Laravel\actingAs;
  * rows say what kind of actor acted and on whose behalf; queued AI work re-checks its requester.
  */
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->seed(RolePermissionSeeder::class);
 });
 

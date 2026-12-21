@@ -3,6 +3,9 @@
 namespace App\Filament\Resources\TenantInvitations\Tables;
 
 use App\Enums\InvitationStatus;
+use App\Filament\Resources\Users\Actions\InviteMemberAction;
+use App\Filament\Resources\Users\Schemas\UserForm;
+use App\Filament\Support\NameInput;
 use App\Models\Role;
 use App\Models\TenantInvitation;
 use App\Models\User;
@@ -67,6 +70,22 @@ class TenantInvitationsTable
                     ->modalDescription('A new link is emailed and the previous link stops working.')
                     ->visible(fn (TenantInvitation $record): bool => $record->status === InvitationStatus::Pending && (auth()->user()?->can('update', $record) ?? false))
                     ->action(fn (TenantInvitation $record) => self::perform(fn (User $actor) => app(TenantInvitationService::class)->resend($record, $actor), 'Invitation sent again')),
+                Action::make('setInvitationPassword')
+                    ->label('Set password')
+                    ->icon('heroicon-o-key')
+                    ->color('gray')
+                    ->modalHeading(fn (TenantInvitation $record): string => 'Set a password for '.$record->email)
+                    ->modalDescription('They can sign in straight away with the password you give them, and the emailed link stops working.')
+                    ->modalSubmitActionLabel('Add member')
+                    ->schema([
+                        NameInput::make('name')->label('Name')->default(fn (TenantInvitation $record): ?string => $record->name)->required(),
+                        UserForm::firstPasswordInput(),
+                    ])
+                    // The owner accepts their own invitation (TenantInvitationService refuses anyway).
+                    ->visible(fn (TenantInvitation $record): bool => $record->isOpen() && ! $record->grants_ownership && (auth()->user()?->can('update', $record) ?? false))
+                    ->action(fn (TenantInvitation $record, array $data) => self::perform(fn (User $actor) => InviteMemberAction::notifyPasswordOutcome(
+                        app(TenantInvitationService::class)->completeWithPassword($record, $data['name'], $data['password'], $actor), $record->email,
+                    ))),
                 Action::make('revokeInvitation')
                     ->label('Revoke')
                     ->icon('heroicon-o-no-symbol')
@@ -81,8 +100,9 @@ class TenantInvitationsTable
 
     /**
      * @param  callable(User): mixed  $operation
+     * @param  ?string  $success  null when the operation reports its own outcome
      */
-    private static function perform(callable $operation, string $success): void
+    private static function perform(callable $operation, ?string $success = null): void
     {
         $actor = auth()->user();
         abort_unless($actor instanceof User, 403);
@@ -95,6 +115,8 @@ class TenantInvitationsTable
             throw new Halt;
         }
 
-        Notification::make()->title($success)->success()->send();
+        if ($success !== null) {
+            Notification::make()->title($success)->success()->send();
+        }
     }
 }

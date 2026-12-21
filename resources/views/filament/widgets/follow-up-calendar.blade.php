@@ -48,7 +48,7 @@
                     $interviewCounts = $this->getInterviewCountsInMonth();
                     $joiningCounts = $this->getJoiningCountsInMonth();
                     $followupCounts = $this->getFollowupCountsInMonth();
-                    $today = now()->toDateString();
+                    $today = \App\Services\Metrics\MetricPeriod::now()->toDateString();
                 @endphp
 
                 <div class="overflow-hidden rounded-xl border border-gray-200 shadow-sm dark:border-white/10">

@@ -39,6 +39,7 @@
         $followupAction = $this->followupAction();
         $followups = $this->followups();
         $interviews = $this->interviews();
+        $ratings = $this->ratings();
         $offer = $this->offer();
         $joining = $this->joining();
     @endphp
@@ -104,6 +105,26 @@
                 </li>
             @endforeach
 
+            @if ($ratings)
+                <li class="re-work-row">
+                    <span class="re-work-kind">Ratings</span>
+                    <p class="re-work-text">
+                        {{ \App\Services\InterviewRatings\InterviewRatingSummary::format($ratings->percent()) }} over {{ trans_choice('{1} :count round|[2,*] :count rounds', $ratings->rounds->count()) }}
+                        @if ($ratings->passPercent > 0)
+                            <x-filament::badge :color="\App\Filament\Support\InterviewRatings::verdict($ratings)['color']" size="sm">Pass mark {{ $ratings->passPercent }}%</x-filament::badge>
+                        @endif
+                        @if ($ratings->shortfall())
+                            <span class="re-work-soft">{{ $ratings->permissionNote() ?? $ratings->shortfall() }}</span>
+                        @endif
+                    </p>
+                    <div class="re-work-row-actions">
+                        @foreach ($this->ratingsActions() as $ratingsAction)
+                            {{ $ratingsAction }}
+                        @endforeach
+                    </div>
+                </li>
+            @endif
+
             @if ($offer)
                 <li class="re-work-row" wire:key="offer-{{ $offer->id }}">
                     <span class="re-work-kind">Offer</span>
@@ -111,7 +132,7 @@
                         {{ $offer->offer_code }}
                         @can('compensation.view')
                             @if ($offer->offered_ctc)
-                                · {{ \App\Services\IndianRupees::format((float) $offer->offered_ctc, 0) }} a year
+                                · {{ \App\Services\ClientCurrency::format((float) $offer->offered_ctc, 0) }} a year
                             @endif
                         @endcan
                         @if ($offer->expected_joining_date)

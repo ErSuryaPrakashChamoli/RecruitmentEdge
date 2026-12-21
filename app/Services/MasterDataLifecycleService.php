@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\AutomationRuleStatus;
 use App\Enums\AutomationScope;
 use App\Enums\EmployeeStatus;
+use App\Enums\InterviewStatus;
 use App\Enums\RequisitionStatus;
 use App\Models\AuditLog;
 use App\Models\AutomationRule;
@@ -12,6 +13,8 @@ use App\Models\CandidateSource;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
+use App\Models\Interview;
+use App\Models\InterviewScorecard;
 use App\Models\Location;
 use App\Models\RecruitmentDailyTarget;
 use App\Models\RecruitmentIncentiveRule;
@@ -19,6 +22,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -28,7 +32,8 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Phase 8.6 master-data lifecycle (D8.6-001/002/003): the only way departments, designations,
- * locations, shifts, candidate sources and rejection/dropout reasons leave (or return to) service.
+ * locations, shifts, candidate sources, rejection/dropout reasons and interview round types leave (or
+ * return to) service.
  *
  * - Deactivate: always allowed (except a source the application itself relies on); the record
  *   stays on history but can no longer be chosen. Needs a reason.
@@ -46,7 +51,7 @@ class MasterDataLifecycleService
     /**
      * @var array<int, class-string<Model>>
      */
-    public const array GOVERNED = [Department::class, Designation::class, Location::class, Shift::class, CandidateSource::class, RecruitmentRejectionReason::class];
+    public const array GOVERNED = [Department::class, Designation::class, Location::class, Shift::class, CandidateSource::class, RecruitmentRejectionReason::class, InterviewScorecard::class];
 
     /**
      * Requisition statuses that are still open work.
@@ -129,7 +134,7 @@ class MasterDataLifecycleService
     public function openWork(Model $record): array
     {
         $id = $record->getKey();
-        $today = today()->toDateString();
+        $today = MetricPeriod::now()->toDateString();
         $current = fn (Builder $query) => $query->where(fn (Builder $q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $today));
 
         $checks = match ($record::class) {
@@ -147,6 +152,9 @@ class MasterDataLifecycleService
             Shift::class => [
                 'open requisitions' => fn () => RecruitmentRequisition::query()->where($this->column($record), $id)->whereIn('status', self::OPEN_REQUISITION_STATUSES)->count(),
             ],
+            InterviewScorecard::class => [
+                'interviews still to be completed' => fn () => Interview::query()->where('scorecard_id', $id)->whereNotIn('status', InterviewStatus::terminal())->count(),
+            ],
             default => [],
         };
 
@@ -160,6 +168,10 @@ class MasterDataLifecycleService
     {
         if ($record instanceof CandidateSource && in_array($record->code, CandidateSource::SYSTEM_CODES, true)) {
             return "{$record->name} is used by the application itself (career site / referrals) and cannot be deactivated or archived.";
+        }
+
+        if ($record instanceof InterviewScorecard && $record->is_default) {
+            return "{$record->name} is used for interviews without a round type. Make another round type the default first.";
         }
 
         return null;

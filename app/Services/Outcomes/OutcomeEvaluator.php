@@ -12,6 +12,7 @@ use App\Models\CandidateJoining;
 use App\Models\EmployeeSeparation;
 use App\Models\HiringOutcomeSnapshot;
 use App\Models\Offer;
+use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -92,7 +93,7 @@ class OutcomeEvaluator
     {
         // Phase 8.5 (DF-11): a checkpoint voided because its separation was cancelled is due again.
         return HiringOutcomeSnapshot::query()
-            ->where('joined_on', '<=', now()->subDays($type->windowDays())->toDateString())
+            ->where('joined_on', '<=', MetricPeriod::now()->subDays($type->windowDays())->toDateString())
             ->whereNotExists(fn (QueryBuilder $q) => $q->from('hiring_outcomes')
                 ->whereColumn('hiring_outcomes.hiring_outcome_snapshot_id', 'hiring_outcome_snapshots.id')
                 ->where('hiring_outcomes.outcome_type', $type->value)

@@ -87,6 +87,7 @@ test('every resource lists only its own tenant\'s records, even for a view-all u
 });
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 test('search finds the tenant\'s own records and nothing of the other tenant', function (): void {
     // The command palette is the panel's only search (Filament's global search field is off).
     $results = fn (string $term): array => Livewire::test(CommandPalette::class)->set('search', $term)->get('results');
@@ -94,6 +95,8 @@ test('search finds the tenant\'s own records and nothing of the other tenant', f
     expect(collect($results('ALPHA Candidate'))->pluck('title')->implode(' | '))->toContain('ALPHA Candidate')
         ->and($results('BRAVO'))->toBe([]);
 =======
+=======
+>>>>>>> main
 test('global search finds the tenant\'s own records and nothing of the other tenant', function (): void {
     // The command search (Ctrl K) is the panel's global search: what it lists, and whom each action offers to act on.
     $titles = fn (string $term): array => collect(Livewire::test(CommandPalette::class)->set('search', $term)->get('results'))->pluck('title')->all();
@@ -115,6 +118,9 @@ test('global search finds the tenant\'s own records and nothing of the other ten
     foreach ($picks as $command) {
         expect($offered($command, 'BRAVO'))->toBe([], "{$command} offers another tenant's record");
     }
+<<<<<<< HEAD
+>>>>>>> main
+=======
 >>>>>>> main
 });
 

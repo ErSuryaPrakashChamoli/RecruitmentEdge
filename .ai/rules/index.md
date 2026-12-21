@@ -28,7 +28,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Platform/Commercial/** | .ai/rules/commercial.md |
 | app/Services/Communication/** | .ai/rules/communication.md |
 | resources/css/filament/admin/theme.css,resources/views/filament/components/theme-*.blade.php,app/Providers/Filament/AdminPanelProvider.php | .ai/rules/components-providers-filament.md |
-| app/Livewire/CommandPalette.php,app/Providers/Filament/AdminPanelProvider.php,resources/views/filament/components/command-palette-trigger.blade.php | .ai/rules/components.md |
+| app/Livewire/CommandPalette.php,app/Providers/Filament/AdminPanelProvider.php,resources/views/filament/components/command-search.blade.php | .ai/rules/components.md |
 | app/Models/Concerns/Auditable.php,app/Models/*.php | .ai/rules/concerns-models.md |
 | app/Models/AuditLog.php,app/Jobs/Concerns/**,app/Providers/AppServiceProvider.php | .ai/rules/concerns-providers.md |
 | app/Models/AuditLog.php,app/Models/Concerns/Auditable.php | .ai/rules/concerns.md |
@@ -57,6 +57,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Integrations/Humiq/** | .ai/rules/humiq.md |
 | app/Models/User.php,app/Filament/**,app/Services/Identity/**,app/Console/Commands/** | .ai/rules/identity-console-commands.md |
 | app/Services/Identity/** | .ai/rules/identity.md |
+| app/Services/InformationSheets/**,app/Models/CandidateInformationSheet.php,app/Filament/Resources/InformationSheets/**,app/Http/Controllers/Portal/InformationSheetController.php,app/Http/Requests/Portal/SubmitInformationSheetRequest.php,app/Http/Middleware/ResolveInformationSheetForm.php,resources/views/portal/form/**,resources/js/information-form.js | .ai/rules/information-sheets.md |
 | app/Services/Integrations/IntegrationConnectionService.php | .ai/rules/integrations.md |
 | app/Filament/Resources/Candidates/Schemas/CandidatePicker.php,app/Filament/Resources/CandidateApplications/**,app/Filament/Resources/Candidates/RelationManagers/**,app/Services/Intelligence/TalentRediscoveryService.php,app/Services/RecruitmentActivityService.php | .ai/rules/intelligence-services.md |
 | app/Services/AI/Tools/IntelligenceTools/** | .ai/rules/intelligence-tools.md |
@@ -75,11 +76,13 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/StageTransitionService.php,app/Services/RequisitionApprovalService.php,app/Models/CandidateApplication.php,app/Models/RecruitmentRequisition.php | .ai/rules/models-models.md |
 | app/Models/CandidateJoining.php,app/Services/EmployeeConversionService.php, app/Models/*.php,app/Services/*.php | .ai/rules/models-services.md |
 | app/Services/HierarchyService.php,app/Observers/EmployeeObserver.php,app/Models/Employee.php | .ai/rules/models.md |
+| app/Services/Notices/**,app/Listeners/Notify*.php,app/Listeners/Concerns/TellsStaff.php,app/Console/Commands/DispatchRecruitmentAlerts.php,app/Services/NotificationDispatchService.php,app/Services/RecruitmentActionCenterService.php,app/Mail/StaffNoticeMail.php | .ai/rules/notices.md |
 | docker-compose.yml,config/queue.php,app/Services/QueueHealthService.php,app/Jobs/**,app/Notifications/**,app/Mail/** | .ai/rules/notifications-mail.md |
 | app/Services/HierarchyService.php,app/Services/HierarchyMemo.php,app/Observers/EmployeeObserver.php,app/Providers/AppServiceProvider.php | .ai/rules/observers-providers.md |
 | app/Services/OfferLetterRenderer.php,app/Services/WordToPdfConverter.php,app/Models/OfferLetterTemplate.php,app/Filament/Resources/OfferLetterTemplates/** | .ai/rules/offer-letter-templates.md |
 | app/Services/OfferService.php,app/Filament/Resources/Offers/**,app/Models/OfferStatusHistory.php | .ai/rules/offers-models.md |
 | app/Services/OfferService.php,app/Services/OfferLetterIssuanceService.php,app/Models/OfferLetterTemplate.php,app/Filament/Resources/Offers/** | .ai/rules/offers.md |
+| app/Services/Openings/**,app/Enums/OpeningStep.php,app/Filament/Support/OpeningPlaces.php,app/Services/StageTransitionService.php,app/Services/OfferService.php,app/Services/OfferResponseService.php,app/Services/CandidateJoiningService.php,app/Services/ApplicationAssignmentService.php,app/Services/RequisitionService.php,app/Filament/Resources/RecruitmentRequisitions/** | .ai/rules/openings.md |
 | app/Services/Operations/**, app/Services/Operations/ProductionPreflight.php | .ai/rules/operations.md |
 | app/Services/Outcomes/**, app/Services/Outcomes/OutcomeLearningService.php | .ai/rules/outcomes.md |
 | app/Services/AiAssistantService.php,app/Filament/Pages/AiCopilot.php | .ai/rules/pages.md |
@@ -100,6 +103,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Filament/Resources/**,app/Filament/Pages/*.php | .ai/rules/resources-filament-pages.md |
 | app/Services/OfferLetterIssuanceService.php,app/Jobs/ConvertOfferLetterJob.php,app/Models/OfferLetterConversion.php,app/Filament/Resources/Offers/** | .ai/rules/resources-offers.md |
 | routes/** | .ai/rules/routes.md |
+| app/Services/Salary/**,app/Models/SalaryStructure.php,app/Models/StatutoryRuleChange.php,config/statutory_rules.php,app/Filament/Resources/SalaryStructures/**,app/Filament/Pages/StatutoryRulesPage.php,app/Filament/Resources/Offers/Schemas/OfferSalaryFields.php | .ai/rules/salary.md |
 | app/Filament/Resources/Interviews/Schemas/InterviewForm.php,app/Models/Interviewer.php,app/Services/InterviewerImportService.php | .ai/rules/schemas-models-services.md |
 | app/Filament/Resources/**/Schemas/*.php | .ai/rules/schemas.md |
 | database/seeders/** | .ai/rules/seeders.md |

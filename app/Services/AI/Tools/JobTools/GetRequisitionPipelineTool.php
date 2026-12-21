@@ -100,6 +100,7 @@ class GetRequisitionPipelineTool implements AiTool
                 'status' => $requisition->status->label(),
                 'openings' => $requisition->openings,
                 'remaining_openings' => $requisition->remainingOpenings(),
+                'free_openings' => $requisition->freeOpenings(),
                 'total_applications' => $applications->count(),
                 'by_stage' => $byStage,
                 'by_status' => $byStatus,
@@ -107,7 +108,7 @@ class GetRequisitionPipelineTool implements AiTool
                 'pipeline_template_version' => $requisition->pipeline_template_version,
                 'configured_pipeline' => $configuredPipeline,
             ],
-            summary: "{$requisition->code}: {$applications->count()} application(s), ".($statusCounts[ApplicationStatus::Active->value] ?? 0).' active, '.$requisition->remainingOpenings().' opening(s) remaining.',
+            summary: "{$requisition->code}: {$applications->count()} application(s), ".($statusCounts[ApplicationStatus::Active->value] ?? 0).' active, '.$requisition->remainingOpenings()." opening(s) remaining, {$requisition->freeOpenings()} of them free.",
             type: 'pipeline',
         );
     }

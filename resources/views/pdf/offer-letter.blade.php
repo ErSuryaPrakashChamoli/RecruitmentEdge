@@ -3,7 +3,7 @@
     $requisition = $application?->requisition;
     $designation = $offer->designation ?? $requisition?->designation;
     $location = $offer->location ?? $requisition?->location;
-    $money = fn ($amount) => $amount !== null ? \App\Services\IndianRupees::format((float) $amount) : '&mdash;';
+    $money = fn ($amount) => $amount !== null ? \App\Services\ClientCurrency::format((float) $amount) : '&mdash;';
 @endphp
 <!DOCTYPE html>
 <html>
@@ -11,7 +11,7 @@
     <meta charset="utf-8">
     <title>Offer Letter</title>
     <style>
-        body { font-family: sans-serif; font-size: 12px; color: #1f2937; }
+        body { font-family: sans-serif, 'DejaVu Sans'; font-size: 12px; color: #1f2937; }
         h1 { font-size: 18px; margin-bottom: 0; }
         .subtitle { color: #6b7280; margin-top: 2px; margin-bottom: 20px; }
         table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
@@ -57,6 +57,10 @@
         <p>Please confirm your acceptance on or before {{ $offer->offer_expiry->format('d M Y') }}, after which this offer lapses.</p>
     @endif
 
-    <p class="muted">Generated {{ now()->format('d M Y, h:i A') }}</p>
+    <p class="muted">Generated {{ \App\Services\Metrics\MetricPeriod::now()->format('d M Y, h:i A') }}</p>
+
+    @if ($breakup ?? null)
+        @include('pdf.partials.salary-annexure', ['breakup' => $breakup])
+    @endif
 </body>
 </html>

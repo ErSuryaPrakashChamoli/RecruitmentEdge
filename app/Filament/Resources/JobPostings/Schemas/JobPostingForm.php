@@ -5,6 +5,7 @@ namespace App\Filament\Resources\JobPostings\Schemas;
 use App\Enums\RequisitionStatus;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Models\RecruitmentRequisition;
+use App\Services\Metrics\MetricPeriod;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -37,7 +38,7 @@ class JobPostingForm
                             ->required()
                             ->visibleOn('create'),
                         TextInput::make('title')->required()->maxLength(255),
-                        DatePicker::make('closes_at')->label('Closing date')->minDate(today()),
+                        DatePicker::make('closes_at')->label('Closing date')->minDate(fn (): string => MetricPeriod::now()->toDateString()),
                         Toggle::make('show_salary')->label('Show the salary range publicly')->inline(false),
                         Textarea::make('summary')->rows(2)->maxLength(500)->columnSpanFull(),
                         Textarea::make('description')

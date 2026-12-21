@@ -2,20 +2,26 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Pages;
 
+use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Models\CandidateJoining;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqCorrection;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
 
 /**
  * The joining record, with RMS's formal hand-over to HumIQ (contract 1.1): "Hand over to HumIQ"
  * (approved by a member holding joining.confirm and offers.release, the candidate in their team)
- * once RMS's checks pass, and where the hand-over stands in HumIQ — who must act, and why.
+ * once RMS's checks pass, and where the hand-over stands in HumIQ — who must act, and why, and which
+ * documents HumIQ still waits for.
  */
 class ViewCandidateJoining extends ViewRecord
 {
@@ -27,13 +33,31 @@ class ViewCandidateJoining extends ViewRecord
             CandidateJoiningsTable::onboardingDetailsAction(),
             RequestPreboardingAction::make(),
             HandOverToHumiqAction::make(),
+            AskForHandOverAction::make(),
             EditAction::make(),
         ];
     }
 
-    public function getSubheading(): ?string
+    public function getSubheading(): ?Htmlable
     {
-        if (HumiqConnectionService::current() === null || ($handover = HumiqHandovers::forJoining($this->joining())) === null) {
+        if (HumiqConnectionService::current() === null) {
+            return null;
+        }
+
+        $corrections = app(HumiqCorrections::class)->open((int) $this->joining()->candidate_application_id);
+        $lines = array_filter([
+            $this->handoverLine(),
+            ...$corrections->map(fn (HumiqCorrection $correction): string => "HumIQ asks for a new copy. {$correction->line()}"),
+        ]);
+
+        return $lines !== [] ? new HtmlString(implode('<br>', array_map(e(...), $lines))) : null;
+    }
+
+    private function handoverLine(): ?string
+    {
+        $handover = HumiqHandovers::forJoining($this->joining());
+
+        if ($handover === null) {
             return null;
         }
 

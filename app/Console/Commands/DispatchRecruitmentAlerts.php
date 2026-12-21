@@ -2,25 +2,34 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\FollowupStatus;
+use App\Enums\InformationSheetStatus;
 use App\Enums\InterviewStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\RecruitmentFollowups\RecruitmentFollowupResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
 use App\Models\CandidateApplication;
+use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruitmentFollowup;
+use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentSetting;
+use App\Models\User;
 use App\Services\Automation\AutomationRuleService;
+use App\Services\Metrics\MetricPeriod;
+use App\Services\Notices\DailySummary;
+use App\Services\Notices\StaffAudience;
 use App\Services\NotificationDispatchService;
 use App\Services\PerformanceEngine;
 use App\Services\RecruitmentAnalyticsService;
@@ -28,31 +37,48 @@ use App\Services\RecruitmentSlaService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Throwable;
 
 /**
  * Threshold/time-driven proactive alerts (Section 40) that have no single triggering write —
- * vacancy ageing, SLA breaches, follow-up/interview/joining reminders, offer expiry, joiner
+ * vacancy ageing, requisitions past their closing date, SLA breaches, follow-up/interview/joining reminders, offer expiry, joiner
  * escalations, and recruiter/team underperformance. Every check reuses an existing service/query
  * rather than recomputing its own business rule, and every send goes through
- * NotificationDispatchService with a per-day (or per-date) dedupe key so repeated runs never
- * duplicate a notification. Scheduled hourly in routes/console.php.
+ * NotificationDispatchService with a dedupe key so repeated runs never duplicate a notification.
+ *
+ * A situation that lasts is told once, when it begins: its key names the record and the date or stage it is about, not
+ * today. What is still open after that is counted each working morning in one daily summary (DailySummary). Only what
+ * runs out within days (an offer about to expire, an interview without feedback) is repeated daily. Scheduled hourly in
+ * routes/console.php.
  */
 #[Signature('notifications:dispatch-alerts')]
-#[Description('Scan for SLA breaches, ageing vacancies, due follow-ups, upcoming interviews/joinings, expiring offers, and underperformance, and raise persistent notifications for them')]
+#[Description('Scan for SLA breaches, ageing vacancies, requisitions past their closing date, due follow-ups, upcoming interviews/joinings, expiring offers, and underperformance, and raise persistent notifications for them')]
 class DispatchRecruitmentAlerts extends Command
 {
+    /**
+     * How many days the interviewer is reminded of missing feedback before the recruiter is asked.
+     */
+    private const int FEEDBACK_REMINDER_DAYS = 3;
+
+    /**
+     * For how many days after that the recruiter may still be asked, so that old interviews are not brought up all at once.
+     */
+    private const int FEEDBACK_ESCALATION_DAYS = 7;
+
     public function handle(
         NotificationDispatchService $notifications,
         RecruitmentAnalyticsService $analytics,
         RecruitmentSlaService $sla,
         PerformanceEngine $performance,
         AutomationRuleService $automationRules,
+        StaffAudience $audience,
+        DailySummary $dailySummary,
     ): int {
         $checks = [
             'vacancy_ageing' => fn () => $this->checkVacancyAgeing($notifications, $analytics),
+            'requisition_closing_date' => fn () => $this->checkRequisitionsPastClosingDate($notifications, $audience),
             'open_sla_breaches' => fn () => $this->checkOpenSlaBreaches($notifications, $sla),
             'pipeline_stage_sla' => fn () => $this->checkPipelineStageSlaBreaches($notifications, $sla),
             'selected_without_offer' => fn () => $this->checkSelectedWithoutOffer($notifications),
@@ -65,7 +91,9 @@ class DispatchRecruitmentAlerts extends Command
             'joining_reminder' => fn () => $this->checkJoiningReminder($notifications),
             'joining_risk' => fn () => $this->checkJoiningRisk($notifications),
             'joiner_did_not_join' => fn () => $this->checkJoinerDidNotJoin($notifications),
+            'information_form_expired' => fn () => $this->checkExpiredInformationForms($notifications),
             'performance' => fn () => $this->checkRecruiterAndTeamPerformance($notifications, $performance),
+            'daily_summary' => fn () => $dailySummary->send(),
         ];
 
         // Phase 6: a check whose job an Active template-based automation rule now does is skipped,
@@ -113,9 +141,65 @@ class DispatchRecruitmentAlerts extends Command
                 "{$requisition->code} has been open for {$row['ageing_days']} days.",
                 'warning',
                 RecruitmentRequisitionResource::getUrl('edit', ['record' => $requisition]),
-                "vacancy-ageing-{$requisition->id}-".now()->toDateString(),
+                "vacancy-ageing-{$requisition->id}",
             );
             $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Tells every administrator (a requisitions.approve holder who may see it), and the recruiters
+     * and managers named on it, that an Open requisition is past its closing date and whom it was
+     * given to. Whoever may edit it is asked to act; the others are asked to go to their manager.
+     * Keyed on the closing date itself: told once, and again only if the date is moved and passes
+     * again. Until then it stays marked on the requisitions list, its menu badge and the Action Center.
+     */
+    private function checkRequisitionsPastClosingDate(NotificationDispatchService $notifications, StaffAudience $audience): int
+    {
+        $count = 0;
+        $administrators = null;
+
+        $requisitions = RecruitmentRequisition::query()
+            ->pastClosingDate()
+            ->with('designation', 'recruiters')
+            ->lazyById(500);
+
+        foreach ($requisitions as $requisition) {
+            $administrators ??= $audience->withPermission('requisitions.approve');
+
+            $recruiters = $requisition->recruiters->map(fn (Employee $recruiter): string => $recruiter->fullName())->join(', ', ' and ');
+            $position = $requisition->designation !== null ? "{$requisition->code} ({$requisition->designation->name})" : $requisition->code;
+            $assignment = $recruiters !== '' ? "given to {$recruiters}" : 'with no recruiter assigned';
+
+            $involved = Employee::query()
+                ->whereKey($requisition->involvedEmployeeIds())
+                ->with('user')
+                ->get()
+                ->map(fn (Employee $employee): ?User => $employee->user)
+                ->filter(fn (?User $user): bool => $user !== null && $user->can('view', $requisition));
+
+            $recipients = $administrators
+                ->filter(fn (User $user): bool => $user->can('approve', $requisition))
+                ->merge($involved)
+                ->unique('id');
+
+            foreach ($recipients as $recipient) {
+                $mayEdit = $recipient->can('update', $requisition);
+
+                $notifications->alert(
+                    $recipient,
+                    'Recruitment',
+                    'Requisition past its closing date',
+                    "{$position}, {$assignment}, was due to close on {$requisition->closing_date->format('d M Y')} and is still open. "
+                        .($mayEdit ? 'Extend the closing date, put it on hold or close it.' : 'Ask your manager to extend the closing date, put it on hold or close it.'),
+                    'danger',
+                    RecruitmentRequisitionResource::getUrl($mayEdit ? 'edit' : 'view', ['record' => $requisition]),
+                    "requisition-past-closing-{$requisition->id}-{$requisition->closing_date->toDateString()}",
+                );
+                $count++;
+            }
         }
 
         return $count;
@@ -135,14 +219,14 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} has been at \"{$breach['leg_label']}\" for {$breach['days_open']} days (target {$breach['target_days']}).",
                 'warning',
                 CandidateApplicationResource::getUrl('view', ['record' => $application]),
-                "sla-breach-{$application->id}-{$breach['leg_label']}-".now()->toDateString(),
+                self::stageOverdueKey($application),
             );
         });
     }
 
     /**
-     * Configured pipeline stages carry their own SLA (Phase 4 Stage Builder) — one alert per
-     * application per stage per day.
+     * Configured pipeline stages carry their own SLA (Phase 4 Stage Builder), next to the setting-driven legs above. Both
+     * share one key, so a candidate who is late by both is one notice for that stage.
      */
     private function checkPipelineStageSlaBreaches(NotificationDispatchService $notifications, RecruitmentSlaService $sla): int
     {
@@ -157,9 +241,14 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} has been at \"{$breach['stage_name']}\" for {$breach['hours_open']} hours (SLA {$breach['target_hours']} hours).",
                 'warning',
                 CandidateApplicationResource::getUrl('view', ['record' => $application]),
-                "pipeline-sla-{$application->id}-{$application->pipeline_stage_id}-".now()->toDateString(),
+                self::stageOverdueKey($application),
             );
         });
+    }
+
+    private static function stageOverdueKey(CandidateApplication $application): string
+    {
+        return "stage-overdue-{$application->id}-{$application->current_stage->value}-".($application->pipeline_stage_id ?? 0);
     }
 
     private function checkSelectedWithoutOffer(NotificationDispatchService $notifications): int
@@ -182,7 +271,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} was selected but has no offer yet.",
                 'warning',
                 CandidateApplicationResource::getUrl('view', ['record' => $application]),
-                "selected-no-offer-{$application->id}-".now()->toDateString(),
+                "selected-no-offer-{$application->id}",
             );
             $count++;
         }
@@ -191,8 +280,8 @@ class DispatchRecruitmentAlerts extends Command
     }
 
     /**
-     * Pending follow-ups due today, or already overdue from an earlier day, remind their owner
-     * (the follow-up's recruiter) once per day.
+     * Pending follow-ups remind their owner (the follow-up's recruiter) on the day they are due, and once more when that
+     * day has passed.
      */
     private function checkFollowupsDue(NotificationDispatchService $notifications): int
     {
@@ -200,12 +289,12 @@ class DispatchRecruitmentAlerts extends Command
 
         $followups = RecruitmentFollowup::query()
             ->where('status', FollowupStatus::Pending)
-            ->where('followup_date', '<=', now()->endOfDay())
+            ->where('followup_date', '<=', MetricPeriod::now()->endOfDay())
             ->with('candidateApplication.candidate', 'recruiter.user')
             ->lazyById(500);
 
         foreach ($followups as $followup) {
-            $isOverdue = $followup->followup_date->lt(now()->startOfDay());
+            $isOverdue = $followup->followup_date->toDateString() < MetricPeriod::now()->toDateString();
             $candidateName = $followup->candidateApplication?->candidate?->full_name ?? 'a candidate';
 
             $notifications->alert(
@@ -217,7 +306,7 @@ class DispatchRecruitmentAlerts extends Command
                     : "Follow up with {$candidateName} today at {$followup->followup_date->format('h:i A')}.",
                 $isOverdue ? 'danger' : 'warning',
                 RecruitmentFollowupResource::getUrl('index', ['filters' => ['status' => ['value' => FollowupStatus::Pending->value]]]),
-                ($isOverdue ? 'followup-overdue-' : 'followup-due-')."{$followup->id}-".now()->toDateString(),
+                ($isOverdue ? 'followup-overdue-' : 'followup-due-')."{$followup->id}-{$followup->followup_date->toDateString()}",
             );
             $count++;
         }
@@ -231,7 +320,7 @@ class DispatchRecruitmentAlerts extends Command
      */
     private function checkInterviewsTomorrow(NotificationDispatchService $notifications): int
     {
-        $tomorrow = now()->addDay()->toDateString();
+        $tomorrow = MetricPeriod::now()->addDay()->toDateString();
         $count = 0;
 
         $interviews = Interview::query()
@@ -252,8 +341,8 @@ class DispatchRecruitmentAlerts extends Command
                     'Interview tomorrow',
                     "Interview with {$interview->candidateApplication->candidate->full_name} at {$interview->scheduled_at->format('h:i A')} tomorrow.",
                     'info',
-                    InterviewResource::getUrl('edit', ['record' => $interview]),
-                    "interview-tomorrow-{$interview->id}-".now()->toDateString(),
+                    $recipient->can('update', $interview) ? InterviewResource::getUrl('edit', ['record' => $interview]) : null,
+                    "interview-tomorrow-{$interview->id}-".MetricPeriod::now()->toDateString(),
                 );
                 $count++;
             }
@@ -283,7 +372,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$interview->candidateApplication->candidate->full_name}'s interview on {$interview->scheduled_at->format('d M, h:i A')} is not confirmed yet.",
                 'warning',
                 InterviewResource::getUrl('edit', ['record' => $interview]),
-                "interview-unconfirmed-{$interview->id}-".now()->toDateString(),
+                "interview-unconfirmed-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
             );
             $count++;
         }
@@ -291,27 +380,42 @@ class DispatchRecruitmentAlerts extends Command
         return $count;
     }
 
+    /**
+     * Reminds the interviewer on each of the first days after the threshold, then asks the recruiter once to go after the
+     * feedback: nobody can move the candidate on without it. An interviewer without a login cannot be reminded, so there
+     * the recruiter is asked at once. Anything older is only counted in the daily summary.
+     */
     private function checkInterviewFeedbackPending(NotificationDispatchService $notifications): int
     {
         $thresholdHours = (int) RecruitmentSetting::get('notification_feedback_pending_hours', 24);
+        $remindUntil = now()->subHours($thresholdHours)->subDays(self::FEEDBACK_REMINDER_DAYS);
         $count = 0;
 
         $interviews = Interview::query()
-            ->where('status', InterviewStatus::Completed)
-            ->whereNull('result')
+            ->awaitingFeedback()
             ->where('scheduled_at', '<=', now()->subHours($thresholdHours))
-            ->with('candidateApplication.candidate', 'interviewer')
+            ->where('scheduled_at', '>', $remindUntil->copy()->subDays(self::FEEDBACK_ESCALATION_DAYS))
+            ->whereHas('candidateApplication', fn (Builder $application) => $application->where('status', ApplicationStatus::Active))
+            ->with('candidateApplication.candidate', 'candidateApplication.recruiter.user', 'interviewer.user')
             ->lazyById(500);
 
         foreach ($interviews as $interview) {
+            $name = $interview->candidateApplication->candidate->full_name;
+            $heldOn = $interview->scheduled_at->format('d M Y, h:i A');
+            $interviewer = $interview->interviewer?->user;
+            $isInterviewersTurn = $interviewer !== null && $interview->scheduled_at->greaterThan($remindUntil);
+            $recipient = $isInterviewersTurn ? $interviewer : $interview->candidateApplication->recruiter?->user;
+
             $notifications->alert(
-                $interview->interviewer?->user,
+                $recipient,
                 'Interviews',
                 'Interview feedback pending',
-                "Feedback is still pending for {$interview->candidateApplication->candidate->full_name}'s interview.",
+                $isInterviewersTurn
+                    ? "Please record your feedback for {$name}, interviewed on {$heldOn}."
+                    : "{$interview->interviewer?->fullName()} has not recorded feedback for {$name}, interviewed on {$heldOn}. Ask for it, or record it for them: the candidate cannot go on without it.",
                 'warning',
-                InterviewResource::getUrl('edit', ['record' => $interview]),
-                "feedback-pending-{$interview->id}-".now()->toDateString(),
+                $recipient?->can('update', $interview) ? InterviewResource::getUrl('edit', ['record' => $interview]) : null,
+                "feedback-pending-{$interview->id}-".($isInterviewersTurn ? MetricPeriod::now()->toDateString() : 'recruiter'),
             );
             $count++;
         }
@@ -327,7 +431,7 @@ class DispatchRecruitmentAlerts extends Command
         $offers = Offer::query()
             ->where('status', OfferStatus::Released)
             ->whereNotNull('offer_expiry')
-            ->whereBetween('offer_expiry', [now()->toDateString(), now()->addDays($warningDays)->toDateString()])
+            ->whereBetween('offer_expiry', [MetricPeriod::now()->toDateString(), MetricPeriod::now()->addDays($warningDays)->toDateString()])
             ->with('candidateApplication.candidate', 'candidateApplication.recruiter')
             ->lazyById(500);
 
@@ -341,7 +445,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name}'s offer expires on {$offer->offer_expiry->format('d M Y')}.",
                 'warning',
                 OfferResource::getUrl('edit', ['record' => $offer]),
-                "offer-expiry-{$offer->id}-".now()->toDateString(),
+                "offer-expiry-{$offer->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -351,7 +455,7 @@ class DispatchRecruitmentAlerts extends Command
 
     private function checkJoiningTomorrow(NotificationDispatchService $notifications): int
     {
-        $tomorrow = now()->addDay()->toDateString();
+        $tomorrow = MetricPeriod::now()->addDay()->toDateString();
         $count = 0;
 
         $joinings = CandidateJoining::query()
@@ -370,7 +474,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} is expected to join tomorrow.",
                 'info',
                 CandidateJoiningResource::getUrl('edit', ['record' => $joining]),
-                "joining-tomorrow-{$joining->id}-".now()->toDateString(),
+                "joining-tomorrow-{$joining->id}-".MetricPeriod::now()->toDateString(),
             );
             $count++;
         }
@@ -393,7 +497,7 @@ class DispatchRecruitmentAlerts extends Command
 
         $joinings = CandidateJoining::query()
             ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
-            ->whereDate('expected_doj', now()->addDays($reminderDays)->toDateString())
+            ->whereDate('expected_doj', MetricPeriod::now()->addDays($reminderDays)->toDateString())
             ->with('candidateApplication.candidate', 'candidateApplication.recruiter.user')
             ->lazyById(500);
 
@@ -425,7 +529,8 @@ class DispatchRecruitmentAlerts extends Command
             ->lazyById(500);
 
         foreach ($joinings as $joining) {
-            if ($joining->riskLevel() !== 'red') {
+            // Once the date has passed it is no longer at risk: checkJoinerDidNotJoin() tells that.
+            if ($joining->riskLevel() !== 'red' || $joining->expected_doj->toDateString() < MetricPeriod::now()->toDateString()) {
                 continue;
             }
 
@@ -438,7 +543,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name}'s joining (expected {$joining->expected_doj->format('d M Y')}) is at risk — no confirmation yet.",
                 'danger',
                 CandidateJoiningResource::getUrl('edit', ['record' => $joining]),
-                "joining-risk-{$joining->id}-".now()->toDateString(),
+                "joining-risk-{$joining->id}-{$joining->expected_doj->toDateString()}",
             );
             $count++;
         }
@@ -456,7 +561,7 @@ class DispatchRecruitmentAlerts extends Command
 
         $joinings = CandidateJoining::query()
             ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
-            ->where('expected_doj', '<', now()->toDateString())
+            ->where('expected_doj', '<', MetricPeriod::now()->toDateString())
             ->with('candidateApplication.candidate', 'candidateApplication.recruiter.reportsTo.user')
             ->lazyById(500);
 
@@ -471,7 +576,7 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} did not join by the expected date ({$joining->expected_doj->format('d M Y')}).",
                 'danger',
                 $url,
-                "joiner-overdue-{$joining->id}-".now()->toDateString(),
+                "joiner-overdue-{$joining->id}-{$joining->expected_doj->toDateString()}",
             );
             $count++;
 
@@ -488,7 +593,49 @@ class DispatchRecruitmentAlerts extends Command
                 "{$application->candidate->full_name} confirmed joining for {$joining->expected_doj->format('d M Y')} but has not joined (recruiter: {$recruiterName}).",
                 'danger',
                 $url,
-                "joiner-overdue-escalation-{$joining->id}-".now()->toDateString(),
+                "joiner-overdue-escalation-{$joining->id}-{$joining->expected_doj->toDateString()}",
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * The link to the information form works for a day. When it ran out unused the recruiter is told once, so that they
+     * send it again; not when a newer link went to the same number.
+     */
+    private function checkExpiredInformationForms(NotificationDispatchService $notifications): int
+    {
+        $count = 0;
+
+        $sheets = CandidateInformationSheet::query()
+            ->withStatus(InformationSheetStatus::Expired)
+            ->whereNotNull('sent_at')
+            ->where('expires_at', '>', now()->subDays(2))
+            ->with('recruiter.user')
+            ->lazyById(500);
+
+        foreach ($sheets as $sheet) {
+            $isReplaced = $sheet->mobile !== null && CandidateInformationSheet::query()
+                ->where('recruiter_id', $sheet->recruiter_id)
+                ->where('mobile', $sheet->mobile)
+                ->whereKeyNot($sheet->id)
+                ->where('created_at', '>', $sheet->sent_at)
+                ->exists();
+
+            if ($isReplaced) {
+                continue;
+            }
+
+            $notifications->alert(
+                $sheet->recruiter?->user,
+                'Candidates',
+                'Information form not filled in',
+                ($sheet->full_name ?? 'A candidate').' did not fill in the information form before its link ran out. Send the link again, or call them.',
+                'warning',
+                InformationSheetResource::getUrl('view', ['record' => $sheet]),
+                "information-form-expired-{$sheet->id}-{$sheet->expires_at->getTimestamp()}",
             );
             $count++;
         }
@@ -501,15 +648,16 @@ class DispatchRecruitmentAlerts extends Command
      * prorates targets to the period) per active recruiter: below the shortfall threshold alerts the
      * recruiter, below the critical threshold also escalates to their manager. Then, per manager,
      * the average score of their scored direct reports below the shortfall threshold raises a
-     * team-level alert. Recruiters with no resolvable targets (null score) are skipped entirely.
+     * team-level alert. Recruiters with no resolvable targets (null score) are skipped entirely. Told once a week: the
+     * score moves slowly, and the dashboard shows it every day.
      */
     private function checkRecruiterAndTeamPerformance(NotificationDispatchService $notifications, PerformanceEngine $performance): int
     {
         $shortfallPercent = (int) RecruitmentSetting::get('notification_recruiter_shortfall_percent', 70);
         $criticalPercent = (int) RecruitmentSetting::get('notification_recruiter_critical_shortfall_percent', 50);
-        $start = Carbon::now()->startOfMonth();
-        $end = Carbon::now()->endOfDay();
-        $today = now()->toDateString();
+        $start = MetricPeriod::now()->startOfMonth();
+        $end = MetricPeriod::now()->endOfDay();
+        $week = MetricPeriod::now()->format('o-\\WW');
         $count = 0;
 
         /** @var Collection<int, array{recruiter: Employee, score: float}> $scored */
@@ -538,7 +686,7 @@ class DispatchRecruitmentAlerts extends Command
                 $message,
                 $isCritical ? 'danger' : 'warning',
                 null,
-                "below-target-{$recruiter->id}-{$today}",
+                'below-target-'.($isCritical ? 'critical-' : '')."{$recruiter->id}-{$week}",
             );
             $count++;
 
@@ -550,7 +698,7 @@ class DispatchRecruitmentAlerts extends Command
                     $message,
                     'danger',
                     null,
-                    "below-target-escalation-{$recruiter->id}-{$today}",
+                    "below-target-escalation-{$recruiter->id}-{$week}",
                 );
                 $count++;
             }
@@ -575,7 +723,7 @@ class DispatchRecruitmentAlerts extends Command
                 "Your direct reports averaged {$average}% month-to-date performance score across {$rows->count()} recruiter(s) (threshold {$shortfallPercent}%).",
                 $average < $criticalPercent ? 'danger' : 'warning',
                 null,
-                "team-below-target-{$manager->id}-{$today}",
+                "team-below-target-{$manager->id}-{$week}",
             );
             $count++;
         }

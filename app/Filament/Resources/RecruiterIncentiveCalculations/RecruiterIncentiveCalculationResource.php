@@ -94,9 +94,9 @@ class RecruiterIncentiveCalculationResource extends Resource
                         ->label('Slab Band')
                         ->state(fn ($record): ?string => $record->pricedBandLabel())
                         ->placeholder('—'),
-                    TextEntry::make('slab_amount')->label('Slab Amount')->state(fn ($record): ?float => $record->pricedSlabAmount())->money('INR')->placeholder('—'),
-                    TextEntry::make('amount')->label('Calculated Amount')->money('INR'),
-                    TextEntry::make('effective_amount')->label('Effective Amount (after adjustments)')->state(fn ($record) => $record->effectiveAmount())->money('INR'),
+                    TextEntry::make('slab_amount')->label('Slab Amount')->state(fn ($record): ?float => $record->pricedSlabAmount())->money()->placeholder('—'),
+                    TextEntry::make('amount')->label('Calculated Amount')->money(),
+                    TextEntry::make('effective_amount')->label('Effective Amount (after adjustments)')->state(fn ($record) => $record->effectiveAmount())->money(),
                 ]),
             Section::make('Status')
                 ->schema([

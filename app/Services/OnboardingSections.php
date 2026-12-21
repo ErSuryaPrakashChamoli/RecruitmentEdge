@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Enums\DocumentType;
 use App\Models\Candidate;
+use App\Rules\MobileNumber;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
+use App\Services\Metrics\MetricPeriod;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
-use ResourceBundle;
 
 /**
  * The details HR needs to onboard a selected candidate, defined once: the preboarding form the candidate fills, the
@@ -18,7 +20,11 @@ use ResourceBundle;
  *
  * A value may be saved half finished; what is written must be well formed (rules()), what is still needed is missing().
  * The choices are HumIQ's own where it has given them (contract 1.3), else the same lists HumIQ starts with. Bank details
- * are never asked for (HumiqDocuments::NEVER_HANDED_OVER). Of the Aadhaar number only the last four digits are kept.
+ * are never asked for (HumiqDocuments::NEVER_HANDED_OVER). The Aadhaar number is asked for whole (owner, 2026-12-19) and, like
+ * every value here, kept encrypted; the candidate's form shows only its last four digits again.
+ *
+ * Addresses and identity numbers are those of the client's country (ClientRegion): PIN code, PAN and Aadhaar in India; a
+ * postal code and a national ID or passport number elsewhere. HumIQ takes Indian numbers only, so the others stay here.
  *
  * @phpstan-type Field array{label: string, type: string, options?: string, required?: bool, rules?: list<mixed>, help?: string}
  */
@@ -26,7 +32,7 @@ final class OnboardingSections
 {
     public const string DOCUMENTS = 'documents';
 
-    /** Sections by key, as HumIQ names them, in the order they are filled. */
+    /** Sections by key, as HumIQ names them, in the order they are filled. Shown through labels(). */
     public const array LABELS = [
         'personal' => 'Personal details',
         'address' => 'Address',
@@ -62,7 +68,49 @@ final class OnboardingSections
         'qualification' => [],
     ];
 
+    /** The identity numbers HumIQ's contract knows. */
+    private const array HUMIQ_STATUTORY = ['pan', 'aadhaar_reference', 'uan', 'pf_number', 'esic_number'];
+
+    private const string NUMBER = 'regex:/^[A-Za-z0-9\/ \-]+$/';
+
+    /** Names put right as they are kept (NameCase): of people and places, or with the capitals they are spelled with. */
+    private const array NAMES = [
+        'name' => 'person', 'city' => 'person', 'nationality' => 'person',
+        'address_line_1' => 'words', 'address_line_2' => 'words', 'state' => 'words', 'occupation' => 'words', 'relation' => 'words', 'specialisation' => 'words',
+        'institution' => 'words', 'board_or_university' => 'words', 'employer' => 'words', 'designation' => 'words', 'location' => 'words',
+    ];
+
     private const string PHONE = 'regex:/^\+?[0-9 ()\-.]{6,32}$/';
+
+    /**
+     * How a name in this field is written: 'person', 'words' (NameCase), or null for anything else.
+     */
+    public static function nameKind(string $field): ?string
+    {
+        return self::NAMES[$field] ?? null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function labels(): array
+    {
+        return ClientRegion::isIndia() ? self::LABELS : [...self::LABELS, 'statutory' => 'Identity and tax numbers'];
+    }
+
+    /**
+     * What a section nobody has filled in yet starts with (each address, for `address`).
+     *
+     * @return array<string, string>
+     */
+    public static function startingValues(string $section): array
+    {
+        return match (true) {
+            $section === 'address' => ['country_code' => ClientRegion::country()],
+            $section === 'personal' && ClientRegion::isIndia() => ['nationality' => 'Indian'],
+            default => [],
+        };
+    }
 
     /**
      * The fields of a section (of one row, where it has rows; of each address).
@@ -84,8 +132,14 @@ final class OnboardingSections
                 'address_line_1' => ['label' => 'Address line 1', 'type' => 'text', 'required' => true, 'rules' => ['max:255']],
                 'address_line_2' => ['label' => 'Address line 2', 'type' => 'text', 'rules' => ['max:255']],
                 'city' => ['label' => 'City', 'type' => 'text', 'required' => true, 'rules' => ['max:255']],
-                'state_code' => ['label' => 'State', 'type' => 'select', 'options' => 'state', 'required' => true, 'help' => 'Leave empty outside India.'],
-                'postal_code' => ['label' => 'PIN code', 'type' => 'text', 'required' => true],
+                ...(ClientRegion::isIndia() ? [
+                    'state_code' => ['label' => 'State', 'type' => 'select', 'options' => 'state', 'required' => true, 'help' => 'Leave empty outside India.'],
+                    'postal_code' => ['label' => 'PIN code', 'type' => 'text', 'required' => true],
+                ] : [
+                    // Not every country has them.
+                    'state' => ['label' => 'State, province or region', 'type' => 'text', 'rules' => ['max:100']],
+                    'postal_code' => ['label' => 'Postal code', 'type' => 'text'],
+                ]),
                 'country_code' => ['label' => 'Country', 'type' => 'select', 'options' => 'country', 'required' => true],
             ],
             'family' => [
@@ -109,8 +163,8 @@ final class OnboardingSections
                 'specialisation' => ['label' => 'Specialisation', 'type' => 'text', 'rules' => ['max:255']],
                 'institution' => ['label' => 'School, college or institute', 'type' => 'text', 'required' => true, 'rules' => ['max:255']],
                 'board_or_university' => ['label' => 'Board or university', 'type' => 'text', 'rules' => ['max:255']],
-                'year_started' => ['label' => 'Year started', 'type' => 'number', 'rules' => ['min:1940', 'max:'.(now()->year + 1)]],
-                'year_of_completion' => ['label' => 'Year completed', 'type' => 'number', 'required' => true, 'rules' => ['min:1950', 'max:'.(now()->year + 6)]],
+                'year_started' => ['label' => 'Year started', 'type' => 'number', 'rules' => ['min:1940', 'max:'.(MetricPeriod::now()->year + 1)]],
+                'year_of_completion' => ['label' => 'Year completed', 'type' => 'number', 'required' => true, 'rules' => ['min:1950', 'max:'.(MetricPeriod::now()->year + 6)]],
                 'grade_or_score' => ['label' => 'Grade or score', 'type' => 'text', 'rules' => ['max:32']],
                 'mode' => ['label' => 'Studied', 'type' => 'select', 'options' => 'qualification_mode'],
                 'is_highest' => ['label' => 'Highest qualification', 'type' => 'checkbox'],
@@ -123,12 +177,16 @@ final class OnboardingSections
                 'location' => ['label' => 'Location', 'type' => 'text', 'rules' => ['max:255']],
                 'reason_for_leaving' => ['label' => 'Reason for leaving', 'type' => 'text', 'rules' => ['max:255']],
             ],
-            'statutory' => [
+            'statutory' => ! ClientRegion::isIndia() ? [
+                'national_id' => ['label' => 'National ID number', 'type' => 'text', 'rules' => ['max:32', self::NUMBER], 'help' => 'As on the ID card. Needed unless you give a passport number.'],
+                'passport_number' => ['label' => 'Passport number', 'type' => 'text', 'rules' => ['max:32', self::NUMBER], 'help' => 'Needed unless you give a national ID number.'],
+                'tax_number' => ['label' => 'Tax number', 'type' => 'text', 'rules' => ['max:32', self::NUMBER], 'help' => 'If you have one.'],
+            ] : [
                 'pan' => ['label' => 'PAN', 'type' => 'text', 'required' => true, 'rules' => ['regex:/^[A-Z]{5}[0-9]{4}[A-Z]$/'], 'help' => 'Ten characters, like ABCDE1234F.'],
-                'aadhaar_reference' => ['label' => 'Aadhaar (last 4 digits)', 'type' => 'text', 'required' => true, 'rules' => ['digits:4'], 'help' => 'Only the last 4 digits. Never the whole number.'],
+                'aadhaar_reference' => ['label' => 'Aadhaar number', 'type' => 'text', 'required' => true, 'rules' => ['digits:12'], 'help' => 'All 12 digits, as on the Aadhaar card.'],
                 'uan' => ['label' => 'UAN', 'type' => 'text', 'rules' => ['digits:12'], 'help' => 'Universal Account Number, if there is an earlier provident fund account.'],
-                'pf_number' => ['label' => 'PF number', 'type' => 'text', 'rules' => ['max:32', 'regex:/^[A-Za-z0-9\/ \-]+$/']],
-                'esic_number' => ['label' => 'ESIC number', 'type' => 'text', 'rules' => ['max:32', 'regex:/^[A-Za-z0-9\/ \-]+$/']],
+                'pf_number' => ['label' => 'PF number', 'type' => 'text', 'rules' => ['max:32', self::NUMBER]],
+                'esic_number' => ['label' => 'ESIC number', 'type' => 'text', 'rules' => ['max:32', self::NUMBER]],
             ],
             default => [],
         };
@@ -144,8 +202,9 @@ final class OnboardingSections
         $given = app(HumiqCatalogues::class)->lists()?->onboardingOptions($list) ?? [];
 
         return match (true) {
+            $given !== [] && $list === 'country' => [...array_intersect_key($given, [ClientRegion::country() => true]), ...$given],
             $given !== [] => $given,
-            $list === 'country' => self::countries(),
+            $list === 'country' => ClientRegion::countries(),
             default => self::OPTIONS[$list] ?? [],
         };
     }
@@ -206,12 +265,13 @@ final class OnboardingSections
             'number' => ['integer'],
             'checkbox' => ['boolean'],
             'email' => ['email'],
+            'tel' => ['string', new MobileNumber(orLandline: true)],
             // A list of suggestions (qualifications) takes any text.
             'select' => [Rule::in(array_keys(self::options((string) $definition['options'])))],
             default => ['string'],
         };
         $postal = $section === 'address' && $field === 'postal_code'
-            ? [in_array($country, [null, '', 'IN'], true) ? 'regex:/^[1-9][0-9]{5}$/' : 'regex:/^[A-Za-z0-9 \-]{2,16}$/']
+            ? [($country ?: ClientRegion::country()) === ClientRegion::INDIA ? 'regex:/^[1-9][0-9]{5}$/' : 'regex:/^[A-Za-z0-9 \-]{2,16}$/']
             : [];
 
         return ['nullable', ...$type, ...($definition['rules'] ?? []), ...$postal];
@@ -293,7 +353,7 @@ final class OnboardingSections
      */
     public static function lines(array $missing): array
     {
-        return array_values(array_map(fn (array $labels, string $section): string => self::LABELS[$section].': '.implode(', ', $labels).'.', $missing, array_keys($missing)));
+        return array_values(array_map(fn (array $labels, string $section): string => self::labels()[$section].': '.implode(', ', $labels).'.', $missing, array_keys($missing)));
     }
 
     /**
@@ -307,7 +367,7 @@ final class OnboardingSections
         $personal = (array) ($details['personal'] ?? []);
         $complete = fn (string $section, array $rows): array => array_values(array_filter($rows, fn (mixed $row): bool => self::missingFields($section, (array) $row) === []));
         $fresher = $details['is_fresher'] ?? null;
-        $addresses = $complete('address', collect((array) ($details['address'] ?? []))->map(fn (array $address, string $type): array => ['type' => $type, ...$address])->all());
+        $addresses = $complete('address', collect((array) ($details['address'] ?? []))->map(fn (array $address, string $type): array => ['type' => $type, ...self::humiqAddress($address)])->all());
 
         return array_filter([
             'personal' => array_filter([...array_diff_key($personal, ['date_of_birth' => true, 'gender' => true]), 'is_fresher' => $fresher], fn (mixed $value): bool => $value !== null),
@@ -316,8 +376,24 @@ final class OnboardingSections
             'family' => $complete('family', (array) ($details['family'] ?? [])),
             'education' => $complete('education', (array) ($details['education'] ?? [])),
             'previous_employment' => $fresher ? [] : $complete('previous_employment', (array) ($details['previous_employment'] ?? [])),
-            'statutory' => array_filter((array) ($details['statutory'] ?? []), filled(...)),
+            'statutory' => array_filter(Arr::only((array) ($details['statutory'] ?? []), self::HUMIQ_STATUTORY), filled(...)),
         ]);
+    }
+
+    /**
+     * HumIQ has a code for an Indian state only; any other state goes with the rest of the address.
+     *
+     * @param  array<string, mixed>  $address
+     * @return array<string, mixed>
+     */
+    private static function humiqAddress(array $address): array
+    {
+        $state = $address['state'] ?? null;
+
+        return [
+            ...Arr::except($address, ['state']),
+            ...(filled($state) ? ['address_line_2' => mb_substr(implode(', ', array_filter([$address['address_line_2'] ?? null, $state])), 0, 255)] : []),
+        ];
     }
 
     /**
@@ -336,7 +412,10 @@ final class OnboardingSections
                 $definition['type'] === 'checkbox' => filter_var($value, FILTER_VALIDATE_BOOLEAN),
                 $value === null || $value === '' => null,
                 $definition['type'] === 'number' && is_numeric($value) => (int) $value,
-                in_array($field, ['pan', 'uan', 'aadhaar_reference'], true) && is_scalar($value) => strtoupper((string) preg_replace('/\s+/', '', (string) $value)),
+                $definition['type'] === 'text' && isset(self::NAMES[$field]) && is_string($value) => self::NAMES[$field] === 'person' ? NameCase::person($value) : NameCase::words($value),
+                $definition['type'] === 'tel' && PhoneNumber::isMobile((string) $value) => PhoneNumber::stored((string) $value),
+                in_array($field, ['pan', 'uan', 'aadhaar_reference'], true) && is_scalar($value) => strtoupper((string) preg_replace('/[\s\-]+/', '', (string) $value)),
+                in_array($field, ['national_id', 'passport_number'], true) && is_scalar($value) => strtoupper((string) preg_replace('/\s+/', '', (string) $value)),
                 default => $value,
             };
         }
@@ -363,9 +442,17 @@ final class OnboardingSections
         foreach (self::fields($section) as $field => $definition) {
             $abroad = $field === 'state_code' && ! in_array($values['country_code'] ?? null, [null, 'IN'], true);
 
-            if (($definition['required'] ?? false) && ! $abroad && blank($values[$field] ?? null)) {
+            // Saved while only the last four digits were asked for: the whole number is still needed.
+            $partial = $field === 'aadhaar_reference' && preg_match('/^\d{12}$/', (string) ($values[$field] ?? '')) !== 1;
+
+            if (($definition['required'] ?? false) && ! $abroad && ($partial || blank($values[$field] ?? null))) {
                 $labels[] = $definition['label'];
             }
+        }
+
+        // Outside India either of the two will do.
+        if ($section === 'statutory' && ! ClientRegion::isIndia() && blank($values['national_id'] ?? null) && blank($values['passport_number'] ?? null)) {
+            $labels[] = 'National ID or passport number';
         }
 
         return $labels;
@@ -411,30 +498,10 @@ final class OnboardingSections
         $has = fn (DocumentType ...$types): bool => array_any($types, fn (DocumentType $type): bool => in_array($type, $documents, true));
 
         return array_values(array_filter([
-            $has(DocumentType::IdProof, DocumentType::PhotoId) ? null : 'ID proof (PAN or Aadhaar card)',
+            $has(DocumentType::IdProof, DocumentType::PhotoId) ? null : 'ID proof ('.(ClientRegion::isIndia() ? 'PAN or Aadhaar card' : 'passport or national ID card').')',
             $has(DocumentType::AddressProof) ? null : 'Address proof',
             $has(DocumentType::EducationCertificate) ? null : 'Education certificate',
             $fresher || $has(DocumentType::ExperienceLetter, DocumentType::RelievingLetter) ? null : 'Experience or relieving letter',
         ]));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private static function countries(): array
-    {
-        return once(function (): array {
-            $countries = [];
-
-            foreach (ResourceBundle::create('en', 'ICUDATA-region')?->get('Countries') ?? [] as $code => $name) {
-                if (preg_match('/^[A-Z]{2}$/', (string) $code) === 1 && ! in_array($code, ['EU', 'EZ', 'UN', 'QO', 'XA', 'XB', 'ZZ'], true)) {
-                    $countries[$code] = (string) $name;
-                }
-            }
-
-            asort($countries);
-
-            return ['IN' => 'India'] + $countries;
-        });
     }
 }

@@ -39,7 +39,7 @@ class RecruiterActivity extends MetricDefinition
             version: 1,
             effectiveFrom: '2026-09-27',
             name: 'Recruiter Activity',
-            description: 'Recruiting activity performed in the period: profiles sourced, calls, connected calls and candidates moved to Interested, Screened and Shortlisted.',
+            description: 'Recruiting activity performed in the period: profiles sourced, calls, connected calls and candidates moved to Interested, Screened and Profile Shortlisted.',
             category: MetricCategory::Activity,
             kind: MetricKind::OperationalActivity,
             purpose: 'How much recruiting work the team did.',

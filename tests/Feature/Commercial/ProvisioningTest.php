@@ -23,6 +23,7 @@ use App\Services\Platform\Commercial\TenantProvisioningService;
 use App\Services\Platform\PlatformAccess;
 use App\Services\Tenancy\TenantContext;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Mail;
 
 /*
@@ -254,4 +255,27 @@ test('the console command provisions, and reports a refusal without a stack trac
         ->assertFailed();
 
     expect(TenantContext::current()->run(Tenant::query()->where('slug', 'nova-hiring')->sole(), fn () => TenantInvitation::query()->where('status', InvitationStatus::Pending->value)->count()))->toBe(1);
+});
+
+test('the country brings its currency and time zone; what is given wins', function (array $given, array $region): void {
+    expect(Arr::only((array) provisioningRequest($given), ['country', 'currency', 'timezone']))->toEqual($region);
+})->with([
+    'nothing given: India' => [[], ['country' => 'IN', 'currency' => 'INR', 'timezone' => 'Asia/Kolkata']],
+    'the country only' => [['country' => 'ae'], ['country' => 'AE', 'currency' => 'AED', 'timezone' => 'Asia/Dubai']],
+    'all three' => [['country' => 'US', 'currency' => 'usd', 'timezone' => 'America/Los_Angeles'], ['country' => 'US', 'currency' => 'USD', 'timezone' => 'America/Los_Angeles']],
+]);
+
+test('a region that does not exist, or cannot be told from the country, is refused', function (array $given, string $why): void {
+    expect(fn () => provisioningRequest($given))->toThrow(DomainException::class, $why);
+})->with([
+    'no such country' => [['country' => 'XX'], 'not a country code'],
+    'no such time zone' => [['timezone' => 'Mars/Olympus'], 'not a time zone'],
+    'no such currency' => [['currency' => 'RUPEES'], 'not a currency code'],
+    'several time zones' => [['country' => 'FM'], 'Say which time zone'],
+]);
+
+test('the command takes the country\'s own currency and time zone unless told otherwise', function (): void {
+    $this->artisan('tenants:provision', ['slug' => 'nova-hiring', '--name' => 'Nova Hiring', '--owner' => 'owner@nova.test', '--plan' => 'starter', '--country' => 'SG'])->assertSuccessful();
+
+    expect(Tenant::query()->where('slug', 'nova-hiring')->sole()->only(['country', 'currency', 'timezone']))->toBe(['country' => 'SG', 'currency' => 'SGD', 'timezone' => 'Asia/Singapore']);
 });

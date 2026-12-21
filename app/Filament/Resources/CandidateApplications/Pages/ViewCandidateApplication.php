@@ -6,6 +6,8 @@ use App\Enums\CandidateStage;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTable;
+use App\Filament\Resources\InformationSheets\Concerns\SharesInformationForm;
+use App\Filament\Support\InterviewRatings;
 use App\Models\CandidateApplication;
 use App\Models\RequisitionPipelineStage;
 use App\Services\CandidateTimelineService;
@@ -26,6 +28,8 @@ use Illuminate\Support\Collection;
  */
 class ViewCandidateApplication extends ViewRecord
 {
+    use SharesInformationForm;
+
     protected static string $resource = CandidateApplicationResource::class;
 
     protected string $view = 'filament.resources.candidate-applications.view';
@@ -44,6 +48,8 @@ class ViewCandidateApplication extends ViewRecord
             CandidateApplicationsTable::raiseOfferAction(),
             EditAction::make()->color('gray'),
             ActionGroup::make([
+                InterviewRatings::action(),
+                InterviewRatings::allowAction(),
                 ApplicationActions::inviteToSelfSchedule(),
                 ApplicationActions::talentSignal(),
                 // Phase 8.3: moving an application and reassigning its recruiter are explicit operations.

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Phase 8.9 (P89-PERF-003): a candidate search for a *complete* identifier — a full email address,
- * a full 10-digit mobile number or a full candidate code — is an exact lookup on the indexed
+ * a full mobile number or a full candidate code — is an exact lookup on the indexed
  * normalized identity columns (the duplicate detector's columns) instead of a `LIKE '%…%'` scan of
  * every candidate. Anything else (a name, part of a number, part of an address or code) keeps the
  * existing substring search unchanged.
@@ -45,7 +45,7 @@ final class CandidateSearchTerm
             return true;
         }
 
-        if (preg_match(self::PHONE_PATTERN, $term) === 1 && strlen((string) preg_replace('/\D+/', '', $term)) >= 10) {
+        if (preg_match(self::PHONE_PATTERN, $term) === 1 && PhoneNumber::isWhole((string) preg_replace('/\D+/', '', $term))) {
             $mobile = CandidateIdentityNormalizer::mobile($term);
 
             $query->where(fn (Builder $q) => $q

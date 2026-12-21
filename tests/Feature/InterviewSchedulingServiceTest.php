@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 
 beforeEach(function (): void {
+    informationFormsReceived();
     $this->scheduling = app(InterviewSchedulingService::class);
 });
 

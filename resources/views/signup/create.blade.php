@@ -13,8 +13,18 @@
                     <span class="text-xs font-normal text-ink-muted">Lower-case letters, digits and hyphens. Your careers page will be {{ url('/careers') }}/<em>address</em>. Leave empty to use your company name.</span>
                 </label>
                 <label class="flex flex-col gap-1 text-sm font-medium">
+                    Country
+                    <select name="country" required autocomplete="country" class="@include('portal.partials.input-class')">
+                        <option value="">Choose</option>
+                        @foreach ($countries as $code => $country)
+                            <option value="{{ $code }}" @selected(old('country') === $code)>{{ $country }}</option>
+                        @endforeach
+                    </select>
+                    <span class="text-xs font-normal text-ink-muted">Where you hire. It sets your currency, time zone and phone numbers.</span>
+                </label>
+                <label class="flex flex-col gap-1 text-sm font-medium">
                     Your name
-                    <input type="text" name="name" value="{{ old('name') }}" required maxlength="255" autocomplete="name" class="@include('portal.partials.input-class')">
+                    <input type="text" name="name" value="{{ old('name') }}" required maxlength="255" autocomplete="name" autocapitalize="words" class="@include('portal.partials.input-class')">
                 </label>
                 <label class="flex flex-col gap-1 text-sm font-medium">
                     Work email
