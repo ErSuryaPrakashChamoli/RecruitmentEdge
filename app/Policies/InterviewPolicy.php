@@ -38,6 +38,15 @@ class InterviewPolicy
         return $user->can('interviews.manage') && $this->isInScope($user, $interview);
     }
 
+    /**
+     * The net pay proposed with the feedback of an interview this person may view: pay, so for whoever may see pay, and for
+     * the interviewer who proposed it.
+     */
+    public function viewProposedPay(User $user, Interview $interview): bool
+    {
+        return $interview->isInterviewer($user) || $user->can('compensation.view');
+    }
+
     private function isInScope(User $user, Interview $interview): bool
     {
         $visible = $this->hierarchy->visibleEmployeeIdsFor($user);

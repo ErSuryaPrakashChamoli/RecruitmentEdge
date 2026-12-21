@@ -251,7 +251,7 @@ class PageGuide
                 'steps' => [
                     'Click "New interview" and choose the application, round, interviewer, date and mode. For a first interview, the candidate\'s information form must be in.',
                     'Confirm it. "Reschedule" changes the time, the interviewer, or both, if someone cannot make it.',
-                    'After the interview only its interviewer can add the feedback; they are told and reminded. Then complete it with the result.',
+                    'After the interview only its interviewer can add the feedback; they are told and reminded. In the final round they can also propose the monthly net pay, as a reference for HR. Then complete it with the result.',
                     'Point at the row and choose "Schedule Next Round" to book the following one. Finished rounds leave the list; the Rounds filter shows them again.',
                     'Use "Select Candidate" for the person you want to hire. They take up one opening of the requisition; when none is free, nobody else can be selected.',
                 ],

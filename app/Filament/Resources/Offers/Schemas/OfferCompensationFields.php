@@ -6,6 +6,8 @@ use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\Candidates\Schemas\CandidateInfolist;
 use App\Filament\Support\AmountInput;
 use App\Models\CandidateApplication;
+use App\Models\Interview;
+use App\Models\InterviewFeedback;
 use App\Models\Offer;
 use App\Services\ClientRegion;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
@@ -16,6 +18,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 /**
  * The pay fields of an offer, the same on the offer form and in "Request revision". The CTC is typed per year or per
@@ -41,6 +44,13 @@ class OfferCompensationFields
         $fixedIsTyped = fn (Get $get, ?Model $record): bool => $isTyped($get, $record) && ! $isBeside($get, $record) && ! $addsUp($get, $record);
 
         return [
+            TextEntry::make('proposed_net_pay')
+                ->label('Proposed by the final interviewer')
+                ->state(fn (Get $get, ?Model $record): array => self::proposedPay(self::application($get, $record)))
+                ->visible(fn (Get $get, ?Model $record): bool => self::proposedPay(self::application($get, $record)) !== [])
+                ->listWithLineBreaks()
+                ->columnSpanFull()
+                ->helperText('Net pay, for your reference only. It is not part of the offer, and the candidate never sees it.'),
             AmountInput::make('offered_ctc')
                 ->label('CTC per year')
                 ->placeholder('e.g. 6,00,000')
@@ -142,6 +152,24 @@ class OfferCompensationFields
         }
 
         return implode(' ', $lines) ?: null;
+    }
+
+    /**
+     * The net pay proposed with the feedback of the final round, for a reader who may see it. It is only shown to whoever
+     * enters the CTC: no field takes it over and the offer never stores it, so nothing the candidate gets can carry it.
+     *
+     * @return array<int, string>
+     */
+    public static function proposedPay(?CandidateApplication $application): array
+    {
+        return $application?->loadMissing('interviews.feedback.interviewer')->interviews
+            ->filter(fn (Interview $interview): bool => (bool) auth()->user()?->can('viewProposedPay', $interview))
+            ->flatMap(fn (Interview $interview): Collection => $interview->feedback)
+            ->whereNotNull('proposed_net_salary')
+            ->sortByDesc('id')
+            ->map(fn (InterviewFeedback $feedback): string => $feedback->proposedPay().' in hand'.($feedback->interviewer !== null ? ', by '.$feedback->interviewer->fullName() : ''))
+            ->values()
+            ->all() ?? [];
     }
 
     /**

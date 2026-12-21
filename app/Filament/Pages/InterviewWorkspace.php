@@ -188,7 +188,7 @@ class InterviewWorkspace extends Page
             ->label('Add Feedback')
             ->icon('heroicon-o-chat-bubble-left-right')
             ->visible(fn (array $arguments): bool => InterviewsTable::canAddFeedback($this->resolveInterview($arguments['interviewId'])))
-            ->schema(fn (array $arguments): array => InterviewsTable::feedbackSchema($this->resolveInterview($arguments['interviewId'])->ratingScorecard()->snapshot()))
+            ->schema(fn (array $arguments): array => InterviewsTable::feedbackSchema($this->resolveInterview($arguments['interviewId'])))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performAddFeedback(
                 $this->resolveInterview($arguments['interviewId']),
                 $data,

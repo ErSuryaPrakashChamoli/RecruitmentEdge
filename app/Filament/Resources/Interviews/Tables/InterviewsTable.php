@@ -14,6 +14,7 @@ use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\InterviewExporter;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
+use App\Filament\Support\AmountInput;
 use App\Filament\Support\InterviewRatings;
 use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
@@ -22,6 +23,7 @@ use App\Models\Interviewer;
 use App\Models\InterviewFeedback;
 use App\Models\InterviewScorecard;
 use App\Models\RecruitmentRejectionReason;
+use App\Services\ClientCurrency;
 use App\Services\InterviewFeedbackService;
 use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\InterviewRatings\InterviewRatingSummary;
@@ -561,7 +563,7 @@ class InterviewsTable
             ->icon('heroicon-o-chat-bubble-left-right')
             ->visible(fn (Interview $record): bool => self::canAddFeedback($record))
             ->modalHeading(fn (Interview $record): string => "Your feedback on {$record->candidateApplication->candidate->full_name}")
-            ->schema(fn (Interview $record): array => self::feedbackSchema($record->ratingScorecard()->snapshot()))
+            ->schema(fn (Interview $record): array => self::feedbackSchema($record))
             ->action(fn (Interview $record, array $data) => self::performAddFeedback($record, $data))
             ->after(fn (LivewireComponent $livewire) => $livewire->dispatch(self::FEEDBACK_ADDED));
     }
@@ -580,18 +582,30 @@ class InterviewsTable
     }
 
     /**
-     * @param  Snapshot  $scorecard  the round type's factors, or for a correction the ones first rated
+     * @param  InterviewFeedback|null  $corrected  the feedback being corrected, which is rated on the factors first used
      * @return array<int, Component>
      */
-    public static function feedbackSchema(array $scorecard): array
+    public static function feedbackSchema(Interview $interview, ?InterviewFeedback $corrected = null): array
     {
+        [$least, $most] = ClientCurrency::monthlyPayRange();
+        $askForOneMonth = 'Enter the net pay for one month, between '.ClientCurrency::format($least, 0).' and '.ClientCurrency::format($most, 0).'.';
+
         return [
-            ...self::ratingFields($scorecard),
+            ...self::ratingFields($corrected?->scorecardSnapshot() ?? $interview->ratingScorecard()->snapshot()),
             Select::make('recommendation')
                 ->options(collect(FeedbackRecommendation::cases())->mapWithKeys(fn (FeedbackRecommendation $r) => [$r->value => $r->label()]))
                 ->required(),
             Textarea::make('feedback')->required()->columnSpanFull()
                 ->helperText('Recorded in your name. It is locked once the interview is completed.'),
+            AmountInput::make('proposed_net_salary')
+                ->label('Proposed net pay per month')
+                ->hint('Optional')
+                ->helperText('What you think this candidate should take home each month. HR sees it with your feedback, as a reference only.')
+                ->minValue($least)
+                ->maxValue($most)
+                ->validationMessages(['min' => $askForOneMonth, 'max' => $askForOneMonth])
+                ->visible($interview->isFinalRound())
+                ->columnSpanFull(),
         ];
     }
 

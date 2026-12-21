@@ -79,6 +79,13 @@
                         ])->filter()->implode(' · ') }}
                     </p>
 
+                    @if ($feedback->proposedPay() !== null && auth()->user()?->can('viewProposedPay', $round->interview))
+                        <p class="mt-2">
+                            <strong>Proposed net pay: {{ $feedback->proposedPay() }}</strong>
+                            <span class="re-work-soft">(in hand, the interviewer's suggestion for reference only)</span>
+                        </p>
+                    @endif
+
                     @if ($feedback->factorRatings()->isNotEmpty())
                         <div class="re-sheet-scroll mt-2">
                             <table>

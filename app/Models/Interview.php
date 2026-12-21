@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\InterviewMode;
 use App\Enums\InterviewResult;
+use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
 use App\Enums\MeetingProvider;
 use App\Models\Concerns\Auditable;
@@ -133,6 +134,14 @@ class Interview extends Model
     public function isInterviewer(User $user): bool
     {
         return $user->employee_id !== null && (int) $user->employee_id === (int) $this->interviewer_id;
+    }
+
+    /**
+     * The final round, whose interviewer may also propose the pay.
+     */
+    public function isFinalRound(): bool
+    {
+        return InterviewRoundNumber::Final->covers((int) $this->round_number);
     }
 
     /**

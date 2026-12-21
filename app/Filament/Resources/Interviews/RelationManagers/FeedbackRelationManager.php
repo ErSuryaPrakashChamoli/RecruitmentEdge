@@ -37,7 +37,7 @@ class FeedbackRelationManager extends RelationManager
 
     public function form(Schema $schema): Schema
     {
-        return $schema->components(InterviewsTable::feedbackSchema($this->interview()->ratingScorecard()->snapshot()));
+        return $schema->components(InterviewsTable::feedbackSchema($this->interview()));
     }
 
     public function table(Table $table): Table
@@ -61,6 +61,12 @@ class FeedbackRelationManager extends RelationManager
                     ->formatStateUsing(fn (FeedbackRecommendation $state) => $state->label()),
                 TextColumn::make('feedback')
                     ->limit(60),
+                TextColumn::make('proposed_net_salary')
+                    ->label('Proposed net pay')
+                    ->state(fn (InterviewFeedback $record): ?string => $record->proposedPay())
+                    ->description(fn (InterviewFeedback $record): ?string => $record->proposed_net_salary !== null ? 'In hand, for reference only' : null)
+                    ->placeholder('None proposed')
+                    ->visible(fn (): bool => $this->interview()->isFinalRound() && (bool) auth()->user()?->can('viewProposedPay', $this->interview())),
                 TextColumn::make('version')
                     ->prefix('v')
                     ->description(fn (InterviewFeedback $record): ?string => $record->correction_reason !== null ? "Corrected: {$record->correction_reason}" : null),
@@ -80,9 +86,9 @@ class FeedbackRelationManager extends RelationManager
                     ->label('Correct')
                     ->icon('heroicon-o-pencil-square')
                     ->visible(fn (InterviewFeedback $record): bool => (bool) auth()->user()?->can('correct', $record))
-                    ->fillForm(fn (InterviewFeedback $record): array => ['ratings' => $record->ratings, 'recommendation' => $record->recommendation?->value, 'feedback' => $record->feedback])
+                    ->fillForm(fn (InterviewFeedback $record): array => ['ratings' => $record->ratings, 'recommendation' => $record->recommendation?->value, 'feedback' => $record->feedback, 'proposed_net_salary' => $record->proposed_net_salary])
                     ->schema(fn (InterviewFeedback $record): array => [
-                        ...InterviewsTable::feedbackSchema($record->scorecardSnapshot()),
+                        ...InterviewsTable::feedbackSchema($this->interview(), $record),
                         Textarea::make('correction_reason')->label('Reason for the correction')->required()->rows(2)->maxLength(255),
                     ])
                     ->modalDescription('Creates a corrected version. The original stays on record and the correction is audited.')

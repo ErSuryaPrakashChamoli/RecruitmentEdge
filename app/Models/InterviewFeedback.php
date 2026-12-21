@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\FeedbackRecommendation;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
+use App\Services\ClientCurrency;
 use Database\Factories\InterviewFeedbackFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,7 +17,7 @@ use Illuminate\Support\Collection;
  * @phpstan-import-type Factor from InterviewScorecard
  * @phpstan-import-type Snapshot from InterviewScorecard
  */
-#[Fillable(['interview_id', 'interviewer_id', 'score', 'ratings', 'scorecard_id', 'scorecard_snapshot', 'score_percent', 'recommendation', 'feedback', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'])]
+#[Fillable(['interview_id', 'interviewer_id', 'score', 'ratings', 'scorecard_id', 'scorecard_snapshot', 'score_percent', 'recommendation', 'feedback', 'proposed_net_salary', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'])]
 class InterviewFeedback extends Model
 {
     /** @use HasFactory<InterviewFeedbackFactory> */
@@ -31,7 +32,7 @@ class InterviewFeedback extends Model
      */
     public function lifecycleAttributes(): array
     {
-        return ['interview_id', 'interviewer_id', 'score', 'ratings', 'scorecard_id', 'scorecard_snapshot', 'score_percent', 'recommendation', 'feedback', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'];
+        return ['interview_id', 'interviewer_id', 'score', 'ratings', 'scorecard_id', 'scorecard_snapshot', 'score_percent', 'recommendation', 'feedback', 'proposed_net_salary', 'submitted_by', 'version', 'is_current', 'supersedes_id', 'correction_reason', 'locked_at'];
     }
 
     public function lifecycleOwner(): string
@@ -83,6 +84,7 @@ class InterviewFeedback extends Model
             'ratings' => 'array',
             'scorecard_snapshot' => 'array',
             'score_percent' => 'decimal:2',
+            'proposed_net_salary' => 'decimal:2',
             'is_current' => 'boolean',
             'locked_at' => 'datetime',
         ];
@@ -193,6 +195,15 @@ class InterviewFeedback extends Model
         return $this->factorRatings()
             ->map(fn (array $factor): string => "{$factor['name']} {$factor['rating']}/".self::RATING_MAX)
             ->implode(' · ');
+    }
+
+    /**
+     * "₹45,000 a month": the net pay the interviewer of the final round proposes, a reference for HR that sets nothing.
+     * It is pay: show it only to somebody who may viewProposedPay() of the interview.
+     */
+    public function proposedPay(): ?string
+    {
+        return $this->proposed_net_salary !== null ? ClientCurrency::format($this->proposed_net_salary, 0).' a month' : null;
     }
 
     /**
