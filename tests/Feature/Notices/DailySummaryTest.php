@@ -7,6 +7,7 @@ use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\RequisitionStatus;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Resources\Interviews\InterviewResource;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Models\Interview;
@@ -40,6 +41,7 @@ test('each person reads in the morning of their own decisions, day and team', fu
     followUpToday();
     $interviewer = staffMember('employee');
     Interview::factory()->create(['candidate_application_id' => $this->application->id, 'interviewer_id' => $interviewer->employee_id, 'status' => InterviewStatus::Confirmed, 'scheduled_at' => '2026-12-08 15:00:00']);
+    Interview::factory()->create(['candidate_application_id' => CandidateApplication::factory()->create()->id, 'interviewer_id' => $interviewer->employee_id, 'status' => InterviewStatus::Confirmed, 'scheduled_at' => '2026-12-04 15:00:00']);
     RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::PendingApproval]);
     $offer = Offer::factory()->create([
         'candidate_application_id' => CandidateApplication::factory()->create(['recruiter_id' => $this->recruiter->employee_id, 'current_stage' => CandidateStage::OfferInitiated])->id,
@@ -52,9 +54,9 @@ test('each person reads in the morning of their own decisions, day and team', fu
         ->and(bellOf($this->chro)['Your summary for Tuesday, 08 Dec'])->toStartWith('Waiting for you: requisitions to approve (1), offers to release (1). Today: 1 interview, 1 follow-up.')
         ->and(bellOf($this->manager)['Your summary for Tuesday, 08 Dec'])->toStartWith('Waiting for you: offers to release (1). Today: 1 interview, 1 follow-up.')
         ->and(bellOf($this->recruiter)['Your summary for Tuesday, 08 Dec'])->toStartWith('Today: 1 interview, 1 follow-up.')
-        ->and(bellOf($interviewer))->toBe(['Your summary for Tuesday, 08 Dec' => 'Today: 1 interview.'])
+        ->and(bellOf($interviewer))->toBe(['Your summary for Tuesday, 08 Dec' => 'Waiting for you: interviews waiting for your feedback (1). Today: 1 interview.'])
         ->and(bellLinkOf($this->recruiter, 'Your summary for Tuesday, 08 Dec'))->toBe(Dashboard::getUrl())
-        ->and(bellLinkOf($interviewer, 'Your summary for Tuesday, 08 Dec'))->toBeNull()
+        ->and(bellLinkOf($interviewer, 'Your summary for Tuesday, 08 Dec'))->toBe(InterviewResource::getUrl())
         ->and(json_encode(bellOf($this->chro)))->not->toContain($offer->candidateApplication->candidate->full_name);
 });
 

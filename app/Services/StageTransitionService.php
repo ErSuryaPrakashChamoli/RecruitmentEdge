@@ -340,7 +340,7 @@ class StageTransitionService
         $waiting = $this->interviewAwaitingFeedback($application);
 
         if ($waiting !== null) {
-            return "Interview round {$waiting->round_number} on {$waiting->scheduled_at->format('d M Y, h:i A')} has no feedback yet. Submit the feedback before moving the candidate to the next stage.";
+            return "Interview round {$waiting->round_number} on {$waiting->scheduled_at->format('d M Y, h:i A')} has no feedback yet. The candidate can go to the next stage once it is in.";
         }
 
         $unbooked = $this->roundToBook($application);

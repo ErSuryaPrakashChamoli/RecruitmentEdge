@@ -30,12 +30,14 @@ test('a releaser outside the hierarchy cannot release another team\'s offer revi
         ->and($offer->fresh()->offered_ctc)->not->toEqual('1500000.00');
 });
 
-test('a manager outside the hierarchy cannot correct another team\'s interview feedback', function (): void {
+test('nobody but the interviewer who gave it corrects interview feedback', function (): void {
     $interviewer = Employee::factory()->reportingTo($this->managerA)->create();
     $interview = Interview::factory()->create(['candidate_application_id' => $this->application->id, 'interviewer_id' => $interviewer->id, 'status' => InterviewStatus::Scheduled]);
-    $feedback = app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Good', 'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4]], $this->userA);
+    $feedback = app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Good', 'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4]], User::factory()->create(['employee_id' => $interviewer->id])->assignRole('recruiter'));
 
-    expect(fn () => app(InterviewFeedbackService::class)->correct($feedback, ['recommendation' => 'neutral', 'feedback' => 'x'], 'reason', $this->userB))->toThrow(DomainException::class, 'not allowed');
+    foreach ([$this->userA, $this->userB] as $manager) {
+        expect(fn () => app(InterviewFeedbackService::class)->correct($feedback, ['recommendation' => 'neutral', 'feedback' => 'x'], 'reason', $manager))->toThrow(DomainException::class, 'Only the interviewer who gave this feedback');
+    }
 });
 
 test('no Phase 8.3 audit row carries a compensation figure', function (): void {

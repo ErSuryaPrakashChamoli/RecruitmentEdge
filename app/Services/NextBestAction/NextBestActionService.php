@@ -7,7 +7,6 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\FollowupStatus;
 use App\Enums\HiringRiskType;
-use App\Enums\InterviewStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\RecruiterActionType;
@@ -42,7 +41,7 @@ class NextBestActionService
      *
      * @var array<int|string, mixed>
      */
-    public const array RELATIONS = ['candidate:id,full_name', 'recruiter', 'joining', 'interviews.interviewer', 'offers'];
+    public const array RELATIONS = ['candidate:id,full_name', 'recruiter', 'joining', 'interviews.interviewer', 'interviews.feedback', 'offers'];
 
     public function __construct(
         private readonly HierarchyService $hierarchy,
@@ -80,13 +79,13 @@ class NextBestActionService
         }
 
         $interviews = $application->interviews;
-        $awaitingFeedback = $interviews->first(fn (Interview $interview) => $interview->status === InterviewStatus::Completed && $interview->result === null);
+        $awaitingFeedback = $interviews->first(fn (Interview $interview): bool => $interview->isAwaitingFeedback());
 
         if ($awaitingFeedback !== null) {
-            $actions[] = new NextBestAction('feedback_pending', ActionPriority::High, RecruiterActionType::CollectFeedback, "Collect feedback and record a result for interview round {$awaitingFeedback->round_number}.", 'The interview is completed but has no result yet.', $awaitingFeedback, $awaitingFeedback->interviewer ?? $recruiter, now(), 'summarize_interview_feedback');
+            $actions[] = new NextBestAction('feedback_pending', ActionPriority::High, RecruiterActionType::CollectFeedback, "Get the interviewer's feedback for interview round {$awaitingFeedback->round_number}, then record its result.", 'The interview time has passed and the interviewer, who alone can give the feedback, has not done so. If it did not take place, mark a no-show or reschedule it.', $awaitingFeedback, $awaitingFeedback->interviewer ?? $recruiter, now(), 'summarize_interview_feedback');
         }
 
-        $unconfirmedPast = $interviews->first(fn (Interview $interview) => $interview->status->awaitsConfirmation() && $interview->scheduled_at?->isPast());
+        $unconfirmedPast = $interviews->first(fn (Interview $interview) => $interview->status->awaitsConfirmation() && $interview->scheduled_at?->isPast() && ! $interview->isAwaitingFeedback());
 
         if ($unconfirmedPast !== null) {
             $actions[] = new NextBestAction('interview_outcome_missing', ActionPriority::High, RecruiterActionType::CollectFeedback, "Update interview round {$unconfirmedPast->round_number}: it was scheduled for {$unconfirmedPast->scheduled_at->toDayDateTimeString()} but never confirmed or completed.", 'Interview time has passed without a confirmation or outcome.', $unconfirmedPast, $recruiter, now(), 'search_interviews');

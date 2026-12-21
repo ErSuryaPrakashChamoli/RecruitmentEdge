@@ -302,10 +302,10 @@ test('holding an interview from the table requires remarks', function (): void {
 
 test('feedback criteria ratings are captured from the table and default the overall score', function (): void {
     $interview = Interview::factory()->create(['status' => InterviewStatus::Scheduled]);
+    actingAs(User::factory()->create(['employee_id' => $interview->interviewer_id])->assignRole('recruiter'));
 
     Livewire::test(ListInterviews::class)
         ->callAction(TestAction::make('addFeedback')->table($interview), data: [
-            'interviewer_id' => Interviewer::factory()->create()->employee_id,
             'ratings' => ['technical' => '4', 'communication' => '4', 'problem_solving' => '2', 'culture_fit' => '2'],
             'recommendation' => 'neutral',
             'feedback' => 'Mixed.',
@@ -319,6 +319,7 @@ test('feedback criteria ratings are captured from the table and default the over
 
 test('each feedback rating says in words what the number means', function (string $criterion): void {
     $interview = Interview::factory()->create(['status' => InterviewStatus::Scheduled]);
+    actingAs(User::factory()->create(['employee_id' => $interview->interviewer_id])->assignRole('recruiter'));
 
     Livewire::test(ListInterviews::class)
         ->mountAction(TestAction::make('addFeedback')->table($interview))

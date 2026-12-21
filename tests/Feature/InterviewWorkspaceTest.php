@@ -86,7 +86,7 @@ test('rescheduling an interview from the workspace updates scheduled_at and noti
         ->and($recruiterUser->notifications()->count())->toBe(1);
 });
 
-test('adding feedback from the workspace creates a real InterviewFeedback row', function (): void {
+test('the interviewer\'s feedback from the workspace creates a real InterviewFeedback row', function (): void {
     $recruiter = Employee::factory()->create();
     $interviewer = Employee::factory()->create();
     $application = CandidateApplication::factory()->create(['recruiter_id' => $recruiter->id]);
@@ -97,8 +97,8 @@ test('adding feedback from the workspace creates a real InterviewFeedback row', 
         'result' => null,
     ]);
 
-    $user = User::factory()->create(['employee_id' => $recruiter->id]);
-    $user->assignRole('chro');
+    $user = User::factory()->create(['employee_id' => $interviewer->id]);
+    $user->assignRole('manager');
     actingAs($user);
 
     Livewire::test(InterviewWorkspace::class)

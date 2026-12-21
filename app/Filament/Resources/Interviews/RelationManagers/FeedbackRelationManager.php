@@ -17,16 +17,23 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Livewire\Attributes\On;
 
 /**
- * Phase 8.3: feedback is submitted and corrected through InterviewFeedbackService — attributed to
- * the assigned interviewer, locked by the interview decision, never edited or deleted in place.
+ * Phase 8.3: feedback is submitted and corrected through InterviewFeedbackService — by the assigned
+ * interviewer only, locked by the interview decision, never edited or deleted in place.
  */
 class FeedbackRelationManager extends RelationManager
 {
     use GuardsDomainExceptions;
 
     protected static string $relationship = 'feedback';
+
+    #[On(InterviewsTable::FEEDBACK_ADDED)]
+    public function showAddedFeedback(): void
+    {
+        $this->interview()->unsetRelation('feedback');
+    }
 
     public function form(Schema $schema): Schema
     {
@@ -62,18 +69,12 @@ class FeedbackRelationManager extends RelationManager
                     ->boolean()
                     ->state(fn (InterviewFeedback $record): bool => $record->isLocked()),
             ])
-            ->headerActions([
-                Action::make('submitFeedback')
-                    ->label('Add Feedback')
-                    ->icon('heroicon-o-chat-bubble-left-right')
-                    ->visible(fn (): bool => $this->interview()->status->isTerminal() === false
-                        && app(InterviewFeedbackService::class)->canSubmit(auth()->user(), $this->interview()))
-                    ->schema(fn (): array => InterviewsTable::feedbackSchema($this->interview()->ratingScorecard()->snapshot()))
-                    ->action(function (array $data): void {
-                        self::guarded('Feedback could not be recorded', fn () => app(InterviewFeedbackService::class)->submit($this->interview(), $data, auth()->user()));
-                        Notification::make()->title('Feedback added')->success()->send();
-                    }),
-            ])
+            // Given with "Add Feedback" at the top of the page, which only the interviewer has.
+            ->headerActions([])
+            ->emptyStateHeading('No feedback yet')
+            ->emptyStateDescription(fn (): string => $this->interview()->isInterviewer(auth()->user())
+                ? 'Use "Add Feedback" at the top of the page.'
+                : "Only the interviewer can give it: {$this->interview()->interviewer?->fullName()}.")
             ->recordActions([
                 Action::make('correct')
                     ->label('Correct')

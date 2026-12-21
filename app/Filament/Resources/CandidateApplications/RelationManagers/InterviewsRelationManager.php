@@ -14,6 +14,7 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Summary of the application's interview rounds on its 360 view, with a Schedule Interview header
@@ -27,6 +28,14 @@ class InterviewsRelationManager extends RelationManager
     protected static string $relationship = 'interviews';
 
     protected static ?string $title = 'Interviews';
+
+    /**
+     * Every round of the candidate: for those who manage interviews, not for somebody who only holds one of them.
+     */
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return (bool) auth()->user()?->can('interviews.manage');
+    }
 
     public function form(Schema $schema): Schema
     {

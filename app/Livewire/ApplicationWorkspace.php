@@ -156,11 +156,11 @@ class ApplicationWorkspace extends Component implements HasActions, HasSchemas
      */
     public function interviews(): Collection
     {
-        if (! auth()->user()?->can('viewAny', Interview::class)) {
+        if (! auth()->user()?->can('interviews.manage')) {
             return new Collection;
         }
 
-        return $this->application()->interviews()->with('interviewer')->latest('scheduled_at')->limit(5)->get()
+        return $this->application()->interviews()->with('interviewer', 'feedback')->latest('scheduled_at')->limit(5)->get()
             ->sortBy(fn (Interview $interview): int => $interview->status->isTerminal() ? 1 : 0)
             ->values();
     }

@@ -13,6 +13,7 @@ use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\InterviewAvailabilitySlot;
+use App\Models\Interviewer;
 use App\Models\InterviewSchedulingInvitation;
 use App\Services\InterviewSchedulingService;
 use Illuminate\Support\Carbon;
@@ -32,7 +33,7 @@ function schedulingInvitation(): InterviewSchedulingInvitation
 
 test('slots are defined in a local timezone and stored in UTC', function (): void {
     Carbon::setTestNow('2026-09-25 09:00:00');
-    $interviewer = Employee::factory()->create();
+    $interviewer = Interviewer::factory()->create()->employee;
 
     $slots = $this->scheduling->createSlots($interviewer, [
         'starts_at' => '2026-10-01 10:00', 'timezone' => 'Asia/Kolkata', 'duration_minutes' => 30, 'count' => 3, 'mode' => InterviewMode::VideoCall->value,
@@ -48,7 +49,7 @@ test('slots are defined in a local timezone and stored in UTC', function (): voi
 
 test('slot creation refuses overlaps, past times and unknown timezones', function (array $data, string $message): void {
     Carbon::setTestNow('2026-09-25 09:00:00');
-    $interviewer = Employee::factory()->create();
+    $interviewer = Interviewer::factory()->create()->employee;
     $this->scheduling->createSlots($interviewer, ['starts_at' => '2026-10-01 10:00', 'timezone' => 'UTC', 'duration_minutes' => 60, 'mode' => 'video_call']);
 
     expect(fn () => $this->scheduling->createSlots($interviewer, [...['timezone' => 'UTC', 'duration_minutes' => 60, 'mode' => 'video_call'], ...$data]))

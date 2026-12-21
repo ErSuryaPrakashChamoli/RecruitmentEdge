@@ -349,27 +349,36 @@ class CandidateApplicationsTable
     }
 
     /**
-     * Says what the move is waiting for and leads to the form that settles it: the interview's
-     * feedback, or scheduling the interview when none has been held.
+     * Says what the move is waiting for and leads to what settles it: the feedback form for the interviewer, giving the
+     * interview to somebody else for whoever manages it (nobody else may give the feedback), or scheduling the interview
+     * when none has been held.
      */
     private static function interviewFeedbackNotice(CandidateApplication $record, string $blocker): Callout
     {
         $interview = app(StageTransitionService::class)->interviewAwaitingFeedback($record);
 
-        $interviewer = $interview?->interviewer?->fullName();
+        $isTheirs = $interview !== null && InterviewsTable::canAddFeedback($interview);
 
-        $settle = $interview !== null
-            ? Action::make('giveInterviewFeedback')
+        $settle = match (true) {
+            $isTheirs => Action::make('giveInterviewFeedback')
                 ->label('Add feedback')
-                ->url(fn (): string => CandidateActions::url('interviewAddFeedback', InterviewsTable::addFeedbackAction(), $interview))
-                ->visible(fn (): bool => (bool) auth()->user()?->can('update', $interview))
-            : Action::make('scheduleMissingInterview')
+                ->url(fn (): string => CandidateActions::url('interviewAddFeedback', InterviewsTable::addFeedbackAction(), $interview)),
+            $interview !== null => Action::make('changeInterviewer')
+                ->label('Change interviewer')
+                ->url(fn (): string => CandidateActions::url('interviewReschedule', InterviewsTable::rescheduleAction(), $interview))
+                ->visible(fn (): bool => (bool) auth()->user()?->can('update', $interview)),
+            default => Action::make('scheduleMissingInterview')
                 ->label('Schedule interview')
                 ->url(fn (): string => CandidateActions::url('scheduleInterview', ApplicationActions::scheduleInterview(), $record))
-                ->visible(fn (): bool => (bool) auth()->user()?->can('create', Interview::class));
+                ->visible(fn (): bool => (bool) auth()->user()?->can('create', Interview::class)),
+        };
 
-        return Callout::make('Interview feedback is needed first')
-            ->description($interviewer !== null ? "{$blocker} Interviewer: {$interviewer}." : $blocker)
+        $waitingFor = $interview !== null && ! $isTheirs
+            ? " Only the interviewer can give it: {$interview->interviewer?->fullName()}. They are reminded; if they cannot, give the interview to somebody else."
+            : '';
+
+        return Callout::make($isTheirs ? 'Your interview feedback is needed first' : 'Interview feedback is needed first')
+            ->description($blocker.$waitingFor)
             ->warning()
             ->actions([$settle->button()->size('sm')]);
     }

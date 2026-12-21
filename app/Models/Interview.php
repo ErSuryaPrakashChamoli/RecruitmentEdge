@@ -117,6 +117,25 @@ class Interview extends Model
     }
 
     /**
+     * The same for one interview, on what is already loaded.
+     */
+    public function isAwaitingFeedback(): bool
+    {
+        return ! $this->status->isTerminal()
+            && $this->status !== InterviewStatus::Hold
+            && $this->scheduled_at->isPast()
+            && $this->feedback->isEmpty();
+    }
+
+    /**
+     * Whether this person is the one the interview is assigned to: the only one who gives its feedback.
+     */
+    public function isInterviewer(User $user): bool
+    {
+        return $user->employee_id !== null && (int) $user->employee_id === (int) $this->interviewer_id;
+    }
+
+    /**
      * Still to come, today or tomorrow: a change to it has to reach people at once.
      */
     public function isSoon(): bool

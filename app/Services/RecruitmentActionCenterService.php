@@ -65,6 +65,8 @@ class RecruitmentActionCenterService
 
     public const string REFERRALS_TO_REVIEW = 'referrals_to_review';
 
+    public const string FEEDBACK_TO_GIVE = 'interview_feedback_to_give';
+
     public const string JOINING_DETAILS_TO_VERIFY = 'joining_details_to_verify';
 
     /**
@@ -74,7 +76,8 @@ class RecruitmentActionCenterService
      */
     public const array DECISIONS = [
         self::REQUISITIONS_TO_APPROVE, self::OFFERS_TO_RELEASE, self::REVISIONS_TO_RELEASE,
-        self::INCENTIVES_TO_APPROVE, self::INCENTIVES_TO_PAY, self::REFERRALS_TO_REVIEW, self::JOINING_DETAILS_TO_VERIFY,
+        self::INCENTIVES_TO_APPROVE, self::INCENTIVES_TO_PAY, self::REFERRALS_TO_REVIEW,
+        self::FEEDBACK_TO_GIVE, self::JOINING_DETAILS_TO_VERIFY,
     ];
 
     public function __construct(private readonly HierarchyService $hierarchy) {}
@@ -92,7 +95,7 @@ class RecruitmentActionCenterService
             ...($user !== null ? $this->decisionsFor($user, $visibleIds) : []),
             $this->overdueRecruiterActions($visibleIds),
             $this->overdueFollowups($visibleIds),
-            $this->interviewsMissingFeedback($visibleIds),
+            $this->interviewsMissingFeedback($visibleIds, $user),
             $this->unconfirmedInterviews($visibleIds),
             $this->selectedWithoutOffer($visibleIds),
             $this->offersExpiringSoon($visibleIds),
@@ -194,6 +197,15 @@ class RecruitmentActionCenterService
             ->when($user->employee_id !== null, fn (Builder $q) => $q->where('employee_id', '!=', $user->employee_id));
         $withStatus = fn (string $status): array => ['filters' => ['status' => ['value' => $status]]];
         $items = [];
+
+        if ($user->employee_id !== null) {
+            $items[] = $decision(
+                self::FEEDBACK_TO_GIVE,
+                'Interviews waiting for your feedback',
+                Interview::query()->withExistingCandidate()->awaitingFeedback()->where('interviewer_id', $user->employee_id),
+                $this->awaitingFeedbackUrl(),
+            );
+        }
 
         if ($user->can('requisitions.approve')) {
             $items[] = $decision(
@@ -298,13 +310,17 @@ class RecruitmentActionCenterService
     }
 
     /**
+     * Other people's feedback the candidates wait for; a person's own is among their decisions.
+     *
      * @param  Collection<int, int>|null  $visibleIds
      * @return array{key: string, label: string, priority: string, count: int, url: string|null}
      */
-    private function interviewsMissingFeedback(?Collection $visibleIds): array
+    private function interviewsMissingFeedback(?Collection $visibleIds, ?User $user): array
     {
         $count = Interview::query()
+            ->withExistingCandidate()
             ->awaitingFeedback()
+            ->when($user?->employee_id !== null, fn (Builder $q) => $q->where('interviewer_id', '!=', $user->employee_id))
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
             ->count();
 
@@ -313,8 +329,13 @@ class RecruitmentActionCenterService
             'label' => 'Interview feedback pending',
             'priority' => 'critical',
             'count' => $count,
-            'url' => InterviewResource::getUrl('index', ['filters' => ['awaiting_feedback' => ['isActive' => true], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]),
+            'url' => $this->awaitingFeedbackUrl(),
         ];
+    }
+
+    private function awaitingFeedbackUrl(): string
+    {
+        return InterviewResource::getUrl('index', ['filters' => ['awaiting_feedback' => ['isActive' => true], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]);
     }
 
     /**

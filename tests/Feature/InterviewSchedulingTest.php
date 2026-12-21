@@ -70,8 +70,8 @@ test('scheduling an interview for an inactive application is rejected', function
 
 test('scheduling notifies both the interviewer and the recruiter, once each', function (): void {
     $interviewer = Employee::factory()->create();
-    Interviewer::factory()->create(['employee_id' => $interviewer->id]);
     $interviewerUser = User::factory()->create(['employee_id' => $interviewer->id]);
+    Interviewer::factory()->create(['employee_id' => $interviewer->id]);
     $recruiter = Employee::factory()->create();
     $recruiterUser = User::factory()->create(['employee_id' => $recruiter->id]);
     $application = CandidateApplication::factory()->create(['recruiter_id' => $recruiter->id]);

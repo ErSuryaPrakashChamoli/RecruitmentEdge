@@ -25,7 +25,7 @@ beforeEach(function (): void {
 
 test('scheduling an interview notifies the interviewer', function (): void {
     $interviewer = Interviewer::factory()->create()->employee;
-    $interviewerUser = User::factory()->create(['employee_id' => $interviewer->id]);
+    $interviewerUser = $interviewer->user;
     $application = CandidateApplication::factory()->create();
 
     Livewire::test(CreateInterview::class)

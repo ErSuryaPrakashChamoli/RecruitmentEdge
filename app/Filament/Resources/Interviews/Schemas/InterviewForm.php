@@ -154,6 +154,10 @@ class InterviewForm
         return ApplicationPicker::make(modifyOptionsQueryUsing: fn (Builder $query): Builder => $query->where('status', ApplicationStatus::Active))
             ->required()
             ->live()
+            // Not for an interviewer without access to the application: the page's heading says whom they interview.
+            ->hidden(fn (?Model $record, ?string $operation): bool => $operation === 'view'
+                && $record instanceof Interview
+                && ! auth()->user()?->can('view', $record->candidateApplication))
             ->disabled(fn (?string $operation): bool => $operation === 'edit');
     }
 

@@ -24,8 +24,8 @@ class InterviewFeedback extends Model
 
     /**
      * Phase 8.3: feedback is written only by InterviewFeedbackService — submitted by the assigned
-     * interviewer (or an authorised hiring/HR user on their behalf), locked by the interview
-     * decision, and corrected only as a new version with a reason.
+     * interviewer only, locked by the interview decision, and corrected by them only as a new
+     * version with a reason.
      *
      * @return array<int, string>
      */

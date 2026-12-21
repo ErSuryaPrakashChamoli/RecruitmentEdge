@@ -15,9 +15,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Phase 8.3: the only writer of interview feedback.
  *
- * - Attribution is fixed: feedback always belongs to the interview's assigned interviewer. It may
- *   be submitted by that interviewer, or on their behalf by a hiring/HR user who can manage the
- *   interview (interviews.manage within scope) — the submitter is recorded either way.
+ * - Only the interviewer the interview is assigned to gives and corrects its feedback (owner, 2026-12-21): not the
+ *   recruiter who scheduled it, a manager or an administrator. When the interviewer cannot, the interview is given to
+ *   somebody else first (InterviewService::changeInterviewer()).
  * - Feedback is submitted while the interview is still open; completing the interview (the round's
  *   decision) locks it.
  * - A correction never edits the original: it adds a new version with a reason, the original stays
@@ -36,7 +36,7 @@ class InterviewFeedbackService
     public function submit(Interview $interview, array $data, User $actor): InterviewFeedback
     {
         if (! $this->canSubmit($actor, $interview)) {
-            throw new DomainException('Only the assigned interviewer, or someone who manages this interview, can record its feedback.');
+            throw new DomainException('Only the assigned interviewer can give the feedback of this interview.');
         }
 
         if ($interview->status->isTerminal()) {
@@ -76,7 +76,7 @@ class InterviewFeedbackService
         $reason = trim($reason);
 
         if (! $this->canCorrect($actor, $feedback)) {
-            throw new DomainException('You are not allowed to correct this feedback.');
+            throw new DomainException('Only the interviewer who gave this feedback can correct it.');
         }
 
         if ($reason === '') {
@@ -127,13 +127,14 @@ class InterviewFeedbackService
 
     public function canSubmit(User $user, Interview $interview): bool
     {
-        return ($user->employee_id !== null && (int) $user->employee_id === (int) $interview->interviewer_id)
-            || $user->can('update', $interview);
+        return $interview->isInterviewer($user);
     }
 
     public function canCorrect(User $user, InterviewFeedback $feedback): bool
     {
-        return $feedback->is_current && $user->can('update', $feedback->interview);
+        return $feedback->is_current
+            && $user->employee_id !== null
+            && (int) $user->employee_id === (int) $feedback->interviewer_id;
     }
 
     /**

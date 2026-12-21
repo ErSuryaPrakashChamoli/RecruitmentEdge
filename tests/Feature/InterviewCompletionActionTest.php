@@ -4,7 +4,6 @@ use App\Enums\InterviewResult;
 use App\Enums\InterviewStatus;
 use App\Filament\Resources\Interviews\Pages\ListInterviews;
 use App\Models\CandidateApplication;
-use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
 use App\Models\User;
@@ -52,12 +51,11 @@ test('completing an interview that has feedback succeeds from the table', functi
         ->and($this->interview->fresh()->result)->toBe(InterviewResult::Selected);
 });
 
-test('feedback can be added from the interviews table so completion is not a dead end', function (): void {
-    $interviewer = Employee::factory()->create();
+test('the interviewer adds feedback from the interviews table so completion is not a dead end', function (): void {
+    actingAs(User::factory()->create(['employee_id' => $this->interview->interviewer_id])->assignRole('recruiter'));
 
     Livewire::test(ListInterviews::class)
         ->callAction(TestAction::make('addFeedback')->table($this->interview), data: [
-            'interviewer_id' => $interviewer->id,
             'recommendation' => 'recommend',
             'feedback' => 'Strong candidate.',
             'ratings' => ['technical' => 4, 'communication' => 4, 'problem_solving' => 4, 'culture_fit' => 4],

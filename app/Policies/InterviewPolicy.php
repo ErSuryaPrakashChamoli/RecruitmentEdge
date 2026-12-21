@@ -7,6 +7,10 @@ use App\Models\User;
 use App\Policies\Concerns\ForbidsDeletion;
 use App\Services\HierarchyService;
 
+/**
+ * Interviews are managed with interviews.manage, within the person's hierarchy. An interviewer without it sees the
+ * interviews assigned to them, to give their feedback, and changes nothing else.
+ */
 class InterviewPolicy
 {
     use ForbidsDeletion;
@@ -15,12 +19,13 @@ class InterviewPolicy
 
     public function viewAny(User $user): bool
     {
-        return $user->can('interviews.manage');
+        return $user->can('interviews.manage')
+            || ($user->employee_id !== null && Interview::query()->where('interviewer_id', $user->employee_id)->exists());
     }
 
     public function view(User $user, Interview $interview): bool
     {
-        return $user->can('interviews.manage') && $this->isInScope($user, $interview);
+        return $interview->isInterviewer($user) || $this->update($user, $interview);
     }
 
     public function create(User $user): bool

@@ -69,7 +69,7 @@ beforeEach(function (): void {
 
     $carol = Employee::factory()->create(['first_name' => 'PRIVATE-MANAGER-CAROL', 'last_name' => 'Sentinel', 'email' => 'private-carol@example.invalid', 'mobile' => '9777712345']);
     $bob = Employee::factory()->reportingTo($carol)->create(['first_name' => 'PRIVATE-EMPLOYEE-BOB', 'last_name' => 'Sentinel', 'email' => 'private-bob@example.invalid', 'mobile' => '9888812345']);
-    Interviewer::query()->create(['employee_id' => $bob->id, 'is_active' => true]);
+    Interviewer::factory()->create(['employee_id' => $bob->id]);
     $this->user = User::factory()->create(['name' => 'PRIVATE-USER-DAVE', 'employee_id' => $carol->id])->assignRole('chro');
 
     $requisition = RecruitmentRequisition::factory()->create([

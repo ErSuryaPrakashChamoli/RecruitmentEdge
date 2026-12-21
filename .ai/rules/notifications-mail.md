@@ -10,7 +10,7 @@ Phase 8.9 (ED-05/06, PERF-024):
 - `queue` serves communications,default.
 - `queue-priority` serves security,notifications,default.
   - security: OTP / step-up codes, password reset, email-change verification and notice, portal links.
-  - notifications: platform alerts.
+  - notifications: urgent notices by email. The bell itself is written at once and needs no worker (notices.md).
 - `queue-automation` serves automation,default.
 - `queue-background` serves documents,intelligence,integrations,exports,default.
   - documents: Word→PDF offer letters (ConvertOfferLetterJob), interviewer import (ImportInterviewersJob).

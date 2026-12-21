@@ -90,20 +90,21 @@ test('an interview cancelled because its application closed is not announced to 
     app(SendCandidateCommunications::class)->handleInterviewCancelled(new InterviewCancelled($this->interview, null, 'application_rejected'));
 });
 
-test('feedback is always attributed to the assigned interviewer, whoever records it', function (): void {
-    $fromManager = $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $this->managerUser);
+test('feedback is attributed to the assigned interviewer and given once', function (): void {
+    $feedback = $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $this->interviewerUser);
 
-    expect($fromManager->interviewer_id)->toBe($this->interviewer->id)
-        ->and($fromManager->submitted_by)->toBe($this->managerUser->id)
+    expect($feedback->interviewer_id)->toBe($this->interviewer->id)
+        ->and($feedback->submitted_by)->toBe($this->interviewerUser->id)
         ->and(fn () => $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $this->interviewerUser))->toThrow(DomainException::class, 'already recorded');
 });
 
-test('only the assigned interviewer or someone managing the interview can record feedback', function (): void {
-    $stranger = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('recruiter');
-    $otherManager = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('manager');
+test('only the assigned interviewer gives feedback: not the recruiter, their manager or the CHRO', function (): void {
+    $chro = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('chro');
+    $administrator = User::factory()->create()->assignRole('chro');
 
-    expect(fn () => $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $stranger))->toThrow(DomainException::class, 'Only the assigned interviewer')
-        ->and(fn () => $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $otherManager))->toThrow(DomainException::class, 'Only the assigned interviewer')
+    expect(fn () => $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $this->managerUser))->toThrow(DomainException::class, 'Only the assigned interviewer')
+        ->and(fn () => $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $chro))->toThrow(DomainException::class, 'Only the assigned interviewer')
+        ->and(fn () => $this->feedback->submit($this->interview, interviewLifecycleFeedback(), $administrator))->toThrow(DomainException::class, 'Only the assigned interviewer')
         ->and($this->feedback->submit($this->interview, interviewLifecycleFeedback(), $this->interviewerUser)->submitted_by)->toBe($this->interviewerUser->id);
 });
 
@@ -112,11 +113,11 @@ test('completing the interview locks its feedback; later changes are audited cor
     app(InterviewService::class)->complete($this->interview->fresh(), InterviewResult::Selected, $this->manager);
 
     expect($original->fresh()->isLocked())->toBeTrue()
-        ->and(fn () => $this->feedback->submit($this->interview->fresh(), interviewLifecycleFeedback(), $this->managerUser))->toThrow(DomainException::class, 'Use a correction')
+        ->and(fn () => $this->feedback->submit($this->interview->fresh(), interviewLifecycleFeedback(), $this->interviewerUser))->toThrow(DomainException::class, 'Use a correction')
         ->and(fn () => $original->fresh()->update(['feedback' => 'rewritten']))->toThrow(LogicException::class, 'InterviewFeedbackService')
-        ->and(fn () => $this->feedback->correct($original->fresh(), interviewLifecycleFeedback(), ' ', $this->managerUser))->toThrow(DomainException::class, 'reason');
+        ->and(fn () => $this->feedback->correct($original->fresh(), interviewLifecycleFeedback(), ' ', $this->interviewerUser))->toThrow(DomainException::class, 'reason');
 
-    $correction = $this->feedback->correct($original->fresh(), [...interviewLifecycleFeedback('Recorded against the wrong round'), 'recommendation' => 'neutral'], 'Wrong round', $this->managerUser);
+    $correction = $this->feedback->correct($original->fresh(), [...interviewLifecycleFeedback('Recorded against the wrong round'), 'recommendation' => 'neutral'], 'Wrong round', $this->interviewerUser);
     $audit = AuditLog::query()->where('action', 'interview_feedback_corrected')->sole();
 
     expect($correction->version)->toBe(2)

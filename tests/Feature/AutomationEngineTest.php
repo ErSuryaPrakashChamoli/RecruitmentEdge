@@ -129,18 +129,18 @@ test('a rule scoped to a department ignores records from other departments', fun
 test('one failing action leaves the run partially completed and a retry only re-runs the failed action', function (): void {
     AutomationRule::factory()->active()->withActions([
         ['type' => 'create_action', 'action_type' => 'confirm_interview', 'owner' => 'recruiter', 'priority' => 'high', 'title' => 'Confirm'],
-        ['type' => 'notify', 'recipient' => 'interviewer', 'priority' => 'medium', 'title' => 'Heads up'],
+        ['type' => 'notify', 'recipient' => 'requisition_manager', 'priority' => 'medium', 'title' => 'Heads up'],
     ])->create();
+    $managerWithoutLogin = Employee::factory()->create();
 
-    engineInterview(engineApplication($this->recruiter));
+    engineInterview(engineApplication($this->recruiter, ['requisition_id' => RecruitmentRequisition::factory()->create(['manager_id' => $managerWithoutLogin->id])->id]));
     $execution = AutomationExecution::query()->sole();
 
     expect($execution->status)->toBe(AutomationExecutionStatus::PartiallyCompleted)
         ->and($execution->actionExecutions[1]->status)->toBe(AutomationActionStatus::Failed)
         ->and($execution->failure_reason)->toContain('No active recipient');
 
-    $interviewer = Interview::query()->sole()->interviewer;
-    User::factory()->create(['employee_id' => $interviewer->id]);
+    User::factory()->create(['employee_id' => $managerWithoutLogin->id]);
 
     app(AutomationEngine::class)->retry($execution);
 
@@ -152,11 +152,11 @@ test('one failing action leaves the run partially completed and a retry only re-
 
 test('a rule set to stop on failure skips the remaining actions', function (): void {
     AutomationRule::factory()->active()->withActions([
-        ['type' => 'notify', 'recipient' => 'interviewer', 'priority' => 'medium', 'title' => 'Heads up'],
+        ['type' => 'notify', 'recipient' => 'requisition_manager', 'priority' => 'medium', 'title' => 'Heads up'],
         ['type' => 'create_action', 'action_type' => 'confirm_interview', 'owner' => 'recruiter', 'priority' => 'high', 'title' => 'Confirm'],
     ])->create(['failure_behavior' => AutomationFailureBehavior::Stop]);
 
-    engineInterview(engineApplication($this->recruiter));
+    engineInterview(engineApplication($this->recruiter, ['requisition_id' => RecruitmentRequisition::factory()->create(['manager_id' => Employee::factory()->create()->id])->id]));
     $execution = AutomationExecution::query()->sole();
 
     expect($execution->status)->toBe(AutomationExecutionStatus::Failed)

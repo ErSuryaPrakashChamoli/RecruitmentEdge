@@ -18,6 +18,7 @@ use App\Filament\Support\InterviewRatings;
 use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
+use App\Models\Interviewer;
 use App\Models\InterviewFeedback;
 use App\Models\InterviewScorecard;
 use App\Models\RecruitmentRejectionReason;
@@ -51,12 +52,16 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
+use Livewire\Component as LivewireComponent;
 
 /**
  * @phpstan-import-type Snapshot from InterviewScorecard
  */
 class InterviewsTable
 {
+    /** The feedback listed below an interview is read again when some was added from the top of its page. */
+    public const string FEEDBACK_ADDED = 'interview-feedback-added';
+
     use GuardsDomainExceptions;
 
     /**
@@ -95,7 +100,8 @@ class InterviewsTable
                     ->sortable(),
                 TextColumn::make('interviewer.first_name')
                     ->label('Interviewer')
-                    ->formatStateUsing(fn ($record) => $record->interviewer->fullName()),
+                    ->formatStateUsing(fn ($record) => $record->interviewer->fullName())
+                    ->description(fn (Interview $record): ?string => $record->isAwaitingFeedback() ? 'Waiting for feedback' : null),
                 TextColumn::make('scheduled_at')
                     ->dateTime()
                     ->sortable(),
@@ -175,7 +181,7 @@ class InterviewsTable
         return DB::query()->fromSub($ranked, 'ranked_interviews')->where('round_order', 1)->select('id');
     }
 
-    private static function roundLabel(int $roundNumber): string
+    public static function roundLabel(int $roundNumber): string
     {
         return InterviewRoundNumber::tryFrom($roundNumber)?->label() ?? (string) $roundNumber;
     }
@@ -282,13 +288,22 @@ class InterviewsTable
         Notification::make()->title('Interview scheduled')->success()->send();
     }
 
+    /**
+     * Whether the signed-in person manages this interview. The interviewer without interviews.manage sees it too, to give
+     * their feedback, and nothing else (InterviewPolicy).
+     */
+    public static function canManage(Interview $record): bool
+    {
+        return (bool) auth()->user()?->can('update', $record);
+    }
+
     public static function confirmAction(): Action
     {
         return Action::make('confirm')
             ->label('Confirm')
             ->color('success')
             ->icon('heroicon-o-check')
-            ->visible(fn (Interview $record) => $record->status->awaitsConfirmation())
+            ->visible(fn (Interview $record): bool => $record->status->awaitsConfirmation() && self::canManage($record))
             ->action(fn (Interview $record) => self::performConfirm($record));
     }
 
@@ -305,35 +320,57 @@ class InterviewsTable
             ->label('Reschedule')
             ->color('warning')
             ->icon('heroicon-o-calendar')
-            ->visible(fn (Interview $record) => ! $record->status->isTerminal())
-            ->schema(self::rescheduleSchema())
+            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
+            ->modalDescription('Choose a new time, another interviewer, or both. The candidate is told of a new time only.')
+            ->fillForm(fn (Interview $record): array => self::rescheduleState($record))
+            ->schema(fn (Interview $record): array => self::rescheduleSchema($record))
             ->action(fn (Interview $record, array $data) => self::performReschedule($record, $data));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function rescheduleState(Interview $record): array
+    {
+        return ['interviewer_id' => $record->interviewer_id, 'scheduled_at' => $record->scheduled_at];
     }
 
     /**
      * @return array<int, Component>
      */
-    public static function rescheduleSchema(): array
+    public static function rescheduleSchema(Interview $record): array
     {
         return [
-            DateTimePicker::make('scheduled_at')->label('New date & time')->required(),
+            DateTimePicker::make('scheduled_at')->label('Date & time')->required(),
+            Select::make('interviewer_id')
+                ->label('Interviewer')
+                ->options(fn (): array => Interviewer::selectOptions($record->interviewer_id))
+                ->helperText('The new interviewer is told, and is then the only one who can give the feedback.')
+                ->searchable()
+                ->required(),
             Textarea::make('remarks')->label('Reason / remarks'),
         ];
     }
 
     /**
+     * A new time, another interviewer, or both. With the time left as it is only the interviewer changes, and the
+     * candidate is not written to. An interview on hold is taken up again, at the same time too.
+     *
      * @param  array<string, mixed>  $data
      */
     public static function performReschedule(Interview $record, array $data): void
     {
-        self::guarded('Interview could not be rescheduled', fn () => app(InterviewService::class)->reschedule(
-            $record,
-            Carbon::parse($data['scheduled_at']),
-            $data['remarks'] ?? null,
-            auth()->user()?->employee,
-        ));
+        $scheduledAt = Carbon::parse($data['scheduled_at']);
+        $interviewerId = (int) ($data['interviewer_id'] ?? $record->interviewer_id);
+        $onlyInterviewer = $record->status !== InterviewStatus::Hold && $scheduledAt->format('Y-m-d H:i') === $record->scheduled_at->format('Y-m-d H:i');
+        $remarks = $data['remarks'] ?? null;
+        $actor = auth()->user()?->employee;
 
-        Notification::make()->title('Interview rescheduled')->success()->send();
+        self::guarded('Interview could not be rescheduled', fn () => $onlyInterviewer
+            ? app(InterviewService::class)->changeInterviewer($record, $interviewerId, $remarks, $actor)
+            : app(InterviewService::class)->reschedule($record, $scheduledAt, $remarks, $actor, ['interviewer_id' => $interviewerId]));
+
+        Notification::make()->title($onlyInterviewer ? 'Interviewer changed' : 'Interview rescheduled')->success()->send();
     }
 
     public static function holdAction(): Action
@@ -342,7 +379,7 @@ class InterviewsTable
             ->label('Hold')
             ->color('warning')
             ->icon('heroicon-o-pause-circle')
-            ->visible(fn (Interview $record) => ! $record->status->isTerminal() && $record->status !== InterviewStatus::Hold)
+            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && $record->status !== InterviewStatus::Hold && self::canManage($record))
             ->schema(self::holdSchema())
             ->action(fn (Interview $record, array $data) => self::performHold($record, $data));
     }
@@ -377,8 +414,8 @@ class InterviewsTable
             ->label('Complete')
             ->color('success')
             ->icon('heroicon-o-check-circle')
-            ->modalDescription('At least one feedback entry must be recorded before an interview can be completed.')
-            ->visible(fn (Interview $record) => ! $record->status->isTerminal())
+            ->modalDescription('The interviewer\'s feedback must be in before an interview can be completed.')
+            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
             ->schema(fn (Interview $record): array => self::completeSchema($record))
             ->action(fn (Interview $record, array $data) => self::performComplete($record, $data));
     }
@@ -513,8 +550,8 @@ class InterviewsTable
     /**
      * Completing an interview requires feedback, so feedback has to be capturable from the same
      * surface as the Complete action — otherwise the guard above is a dead end from the list page.
-     * Phase 8.3: feedback is always attributed to the assigned interviewer and written through
-     * InterviewFeedbackService (the interviewer, or a hiring/HR user managing the interview).
+     * Offered to the assigned interviewer only, and until they have given it (InterviewFeedbackService); everybody else
+     * waits for them, or gives the interview to somebody else with "Reschedule".
      */
     public static function addFeedbackAction(): Action
     {
@@ -522,11 +559,24 @@ class InterviewsTable
             ->label('Add Feedback')
             ->color('gray')
             ->icon('heroicon-o-chat-bubble-left-right')
-            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal()
-                && auth()->user() !== null
-                && app(InterviewFeedbackService::class)->canSubmit(auth()->user(), $record))
+            ->visible(fn (Interview $record): bool => self::canAddFeedback($record))
+            ->modalHeading(fn (Interview $record): string => "Your feedback on {$record->candidateApplication->candidate->full_name}")
             ->schema(fn (Interview $record): array => self::feedbackSchema($record->ratingScorecard()->snapshot()))
-            ->action(fn (Interview $record, array $data) => self::performAddFeedback($record, $data));
+            ->action(fn (Interview $record, array $data) => self::performAddFeedback($record, $data))
+            ->after(fn (LivewireComponent $livewire) => $livewire->dispatch(self::FEEDBACK_ADDED));
+    }
+
+    /**
+     * Whether the signed-in person is the interviewer whose feedback is still to be given.
+     */
+    public static function canAddFeedback(Interview $record): bool
+    {
+        $user = auth()->user();
+
+        return $user !== null
+            && ! $record->status->isTerminal()
+            && $record->feedback->isEmpty()
+            && app(InterviewFeedbackService::class)->canSubmit($user, $record);
     }
 
     /**
@@ -541,7 +591,7 @@ class InterviewsTable
                 ->options(collect(FeedbackRecommendation::cases())->mapWithKeys(fn (FeedbackRecommendation $r) => [$r->value => $r->label()]))
                 ->required(),
             Textarea::make('feedback')->required()->columnSpanFull()
-                ->helperText('Recorded as the assigned interviewer\'s feedback. It is locked once the interview is completed.'),
+                ->helperText('Recorded in your name. It is locked once the interview is completed.'),
         ];
     }
 
@@ -589,6 +639,7 @@ class InterviewsTable
     public static function performAddFeedback(Interview $record, array $data): void
     {
         self::guarded('Feedback could not be recorded', fn () => app(InterviewFeedbackService::class)->submit($record, $data, auth()->user()));
+        $record->unsetRelation('feedback');
 
         Notification::make()->title('Feedback added')->success()->send();
     }
@@ -599,7 +650,7 @@ class InterviewsTable
             ->label('No Show')
             ->color('danger')
             ->icon('heroicon-o-x-circle')
-            ->visible(fn (Interview $record) => ! $record->status->isTerminal())
+            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
             ->requiresConfirmation()
             ->action(fn (Interview $record) => self::performNoShow($record));
     }
@@ -617,7 +668,7 @@ class InterviewsTable
             ->label('Cancel')
             ->color('gray')
             ->icon('heroicon-o-no-symbol')
-            ->visible(fn (Interview $record) => ! $record->status->isTerminal())
+            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
             ->schema([Textarea::make('remarks')->label('Reason')->required()->rows(2)])
             ->modalDescription('The candidate and interviewer are notified and the calendar event is removed.')
             ->action(fn (Interview $record, array $data) => self::performCancel($record, $data['remarks']));

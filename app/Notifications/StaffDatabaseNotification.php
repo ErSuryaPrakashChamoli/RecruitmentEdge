@@ -8,9 +8,12 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Phase 8.7 (D8.7-001/003/004/017): the in-app staff alert, queued on the dedicated
- * `notifications` queue with an encrypted payload (alert text names candidates and requisitions),
- * three tries with backoff, and a failure that is logged without its content.
+ * The in-app staff alert. NotificationDispatchService, its only sender, writes it at once (notifyNow) and queues nothing.
+ *
+ * Filament's notification is queueable, so the queue settings stay for alerts that a version before 2026-12-21 left waiting
+ * and for anyone who queues it by mistake: Phase 8.7 (D8.7-001/003/004/017), the dedicated `notifications` queue, an
+ * encrypted payload (alert text names candidates and requisitions), three tries with backoff, and a failure that is logged
+ * without its content.
  */
 class StaffDatabaseNotification extends DatabaseNotification implements ShouldBeEncrypted
 {

@@ -27,6 +27,9 @@ use Illuminate\Support\Facades\Mail;
  * Phase 6: the Notification Center page reads the same table. `priority` and `meta` (source
  * automation rule/execution, related entity) are stored in viewData alongside the category, so the
  * centre can filter and explain notifications without a second notification store.
+ *
+ * The notice is in the bell at once: it is written here, with the work it tells of, and never waits for a queue worker
+ * (owner, 2026-12-21: with no worker running not one notice had ever arrived). Only the email beside it is queued.
  */
 class NotificationDispatchService
 {
@@ -60,9 +63,11 @@ class NotificationDispatchService
             return;
         }
 
-        // Phase 8.7 (P83-BACKLOG-010): the database row is written by a queued job, so two alerts
-        // dispatched together would both pass the table check — claim the key atomically first.
-        if ($dedupeKey !== null && ($this->alreadySent($recipient, $dedupeKey) || ! Cache::add(TenantCache::key('alert-dedupe:'.$recipient->getKey().':'.sha1($dedupeKey)), true, now()->addDays(self::DEDUPE_DAYS)))) {
+        // Phase 8.7 (P83-BACKLOG-010): two alerts sent together would both pass the table check, so the
+        // key is claimed atomically first.
+        $claim = $dedupeKey !== null ? TenantCache::key('alert-dedupe:'.$recipient->getKey().':'.sha1($dedupeKey)) : null;
+
+        if ($claim !== null && ($this->alreadySent($recipient, $dedupeKey) || ! Cache::add($claim, true, now()->addDays(self::DEDUPE_DAYS)))) {
             return;
         }
 
@@ -83,8 +88,12 @@ class NotificationDispatchService
                 Action::make('view')->button()->url($url)->markAsRead(),
             ]));
 
-        // Phase 8.7 (D8.7-001/017): encrypted, on the `notifications` queue.
-        $recipient->notify(new StaffDatabaseNotification($notification->getDatabaseMessage()));
+        // A notice that cannot be written is reported and given up, so that a later run may send it: it never undoes or
+        // stops the work it tells of.
+        rescue(
+            fn () => $recipient->notifyNow(new StaffDatabaseNotification($notification->getDatabaseMessage())),
+            fn () => $claim !== null ? Cache::forget($claim) : null,
+        );
 
         if ($alsoByEmail && $recipient instanceof User) {
             $this->email($recipient, $title, $body, $url);

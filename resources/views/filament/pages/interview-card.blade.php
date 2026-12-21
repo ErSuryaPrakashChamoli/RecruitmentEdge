@@ -3,7 +3,8 @@
     $meetingUrl = filled($interview->meeting_link)
         ? $interview->meeting_link
         : ($interview->mode->value === 'video_call' && filled($interview->location) && str_starts_with($interview->location, 'http') ? $interview->location : null);
-    $feedbackPending = $interview->status->value === 'completed' && $interview->result === null;
+    $feedbackPending = $interview->isAwaitingFeedback();
+    $mayAddFeedback = \App\Filament\Resources\Interviews\Tables\InterviewsTable::canAddFeedback($interview);
     $isOpen = ! $interview->status->isTerminal();
 @endphp
 
@@ -34,7 +35,7 @@
     @if ($feedbackPending)
         <p class="mt-1.5 flex items-center gap-1 text-xs text-rose-600 dark:text-rose-400">
             <x-filament::icon icon="heroicon-o-exclamation-circle" class="h-3 w-3" />
-            Feedback pending for {{ $interview->scheduled_at->diffForHumans(null, true) }}
+            {{ $mayAddFeedback ? 'Your feedback is due' : 'Waiting for the interviewer\'s feedback' }}, {{ $interview->scheduled_at->diffForHumans(null, true) }} after the interview
         </p>
     @endif
 
@@ -62,7 +63,7 @@
                 Hold
             </button>
         @endif
-        @if ($isOpen || $feedbackPending)
+        @if ($mayAddFeedback)
             <button type="button" wire:click="mountAction('addFeedback', { interviewId: {{ $interview->id }} })" @class([
                 'rounded-md px-2 py-1 text-xs font-medium',
                 'bg-rose-50 text-rose-600 hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-400' => $feedbackPending,
