@@ -9,6 +9,7 @@ use App\Filament\Exports\OfferExporter;
 use App\Filament\Resources\Offers\Schemas\OfferCompensationFields;
 use App\Filament\Resources\Offers\Schemas\OfferLetterSelect;
 use App\Filament\Resources\Offers\Schemas\OfferSalaryFields;
+use App\Filament\Support\LetterDetailFields;
 use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\AuditLog;
 use App\Models\Designation;
@@ -18,6 +19,7 @@ use App\Models\OfferLetterTemplate;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\InformationSheets\InformationSheetLinks;
+use App\Services\OfferLetterDetails;
 use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferLetterRenderer;
 use App\Services\OfferResponseService;
@@ -212,6 +214,12 @@ class OffersTable
             TextEntry::make('letter')
                 ->label('Offer letter')
                 ->state(fn (Offer $record): string => app(OfferLetterRenderer::class)->letterName($record)),
+            TextEntry::make('letter_blanks')
+                ->label('Still blank in the letter')
+                ->state(fn (Offer $record): string => implode(', ', app(OfferLetterDetails::class)->missing($record)))
+                ->helperText('Open the offer and fill these in first. A letter with blanks is not sent.')
+                ->color('danger')
+                ->visible(fn (Offer $record): bool => app(OfferLetterDetails::class)->missing($record) !== []),
             SalaryBreakupPanel::make($breakup, 'This offer has no salary breakup.')
                 ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view')),
         ];
@@ -361,7 +369,8 @@ class OffersTable
                         ->visible(OfferSalaryFields::available(...))
                         ->columnSpanFull()
                         ->schema(OfferSalaryFields::make(revision: true)),
-                    OfferLetterSelect::make(),
+                    OfferLetterSelect::make()->columnSpanFull(),
+                    ...LetterDetailFields::forOffer(revision: true),
                     Textarea::make('reason')->label('Reason for the revision')->required()->rows(2)->maxLength(255)->columnSpanFull(),
                 ]),
             ])

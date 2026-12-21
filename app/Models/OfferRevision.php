@@ -20,7 +20,7 @@ use LogicException;
  */
 #[Fillable([
     'offer_id', 'revision', 'status', 'designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary',
-    'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'reason', 'requested_by', 'decided_by', 'decided_at',
+    'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details', 'reason', 'requested_by', 'decided_by', 'decided_at',
 ])]
 class OfferRevision extends Model
 {
@@ -32,12 +32,12 @@ class OfferRevision extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body'];
+    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
 
     /**
      * @var array<int, string>
      */
-    private const array STORED_AS_JSON = ['salary_options', 'salary_breakup'];
+    private const array STORED_AS_JSON = ['salary_options', 'salary_breakup', 'letter_details'];
 
     /**
      * @var array<int, string>
@@ -54,6 +54,7 @@ class OfferRevision extends Model
             'joining_bonus' => 'decimal:2',
             'salary_options' => StoredJson::class,
             'salary_breakup' => StoredJson::class,
+            'letter_details' => StoredJson::class,
             'offer_expiry' => 'date',
             'expected_joining_date' => 'date',
             'decided_at' => 'datetime',

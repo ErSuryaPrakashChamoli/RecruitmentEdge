@@ -271,7 +271,7 @@ class PageGuide
                 'purpose' => 'Make the offer to a selected candidate and follow it until it is accepted.',
                 'steps' => [
                     'Click "New offer" and enter the CTC (per year or per month), the valid-until date and the expected joining date.',
-                    'Check the offer letter, then use "Release Offer": the candidate gets an email with a private link. Releasing needs its own permission.',
+                    'Check the offer letter and fill in what it still asks for, then use "Release Offer": the candidate gets an email with a private link. Releasing needs its own permission.',
                     'The candidate accepts or declines on that link, and the offer and the stage change by themselves. Use "Change Status" only for an answer given on paper or by phone, and "Request revision" if the terms change.',
                     'To send the link yourself, for example on WhatsApp, use "Copy offer link". Before answering, the candidate then enters a code we email them.',
                     'An accepted offer creates the joining record for you, and the candidate is emailed the form for their joining details.',
@@ -369,7 +369,7 @@ class PageGuide
             ],
             OfferLetterTemplateResource::class => [
                 'purpose' => 'The design and wording of your offer letters.',
-                'steps' => ['Start from the standard letter or upload your own Word file.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
+                'steps' => ['Start from the standard letter, add a ready one such as the "Full Employment Offer Letter" from the Template Library, or upload your own Word file.', 'Fill in the usual details once: probation, notice, working days and who signs.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
                 'next' => OfferResource::class,
             ],
             SalaryStructureResource::class => [

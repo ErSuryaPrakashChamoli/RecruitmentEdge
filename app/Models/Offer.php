@@ -41,6 +41,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'remarks',
     'offer_letter_template_id',
     'offer_letter_body',
+    'letter_details',
     'created_by',
 ])]
 class Offer extends Model
@@ -56,7 +57,7 @@ class Offer extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body'];
+    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
 
     /**
      * Compensation figures — recorded as changed in the audit log, never copied into it.
@@ -103,7 +104,7 @@ class Offer extends Model
      */
     public function auditRedactedAttributes(): array
     {
-        return [...self::COMPENSATION, 'offer_letter_body'];
+        return [...self::COMPENSATION, 'offer_letter_body', 'letter_details'];
     }
 
     protected function casts(): array
@@ -116,6 +117,7 @@ class Offer extends Model
             'joining_bonus' => 'decimal:2',
             'salary_options' => StoredJson::class,
             'salary_breakup' => StoredJson::class,
+            'letter_details' => StoredJson::class,
             'offer_date' => 'date',
             'offer_expiry' => 'date',
             'accepted_at' => 'datetime',

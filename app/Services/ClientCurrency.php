@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 use NumberFormatter;
 
 /**
@@ -57,6 +58,23 @@ final class ClientCurrency
         $amount = $decimals === null ? (float) $amount : round((float) $amount, $decimals);
 
         return (string) Number::currency($amount, self::code(), self::locale(), $decimals);
+    }
+
+    /**
+     * The amount in words, as letters and cheques give it: "Rupees Six Lakh Only", "USD Sixty Thousand and 50/100 Only".
+     */
+    public static function inWords(float $amount): string
+    {
+        [$whole, $fraction] = explode('.', number_format($amount, 2, '.', ''));
+        $words = fn (string $number): string => Str::title(str_replace('-', ' ', (string) new NumberFormatter(self::locale(), NumberFormatter::SPELLOUT)->format((int) $number)));
+        $isRupees = self::code() === self::RUPEES;
+        $rest = match (true) {
+            (int) $fraction === 0 => '',
+            $isRupees => " and {$words($fraction)} Paise",
+            default => " and {$fraction}/100",
+        };
+
+        return ($isRupees ? 'Rupees' : self::code())." {$words($whole)}{$rest} Only";
     }
 
     /**

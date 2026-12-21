@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Offers\Schemas;
 
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Support\ActiveMasterDataOptions;
+use App\Filament\Support\LetterDetailFields;
 use App\Models\CandidateApplication;
 use App\Models\Offer;
 use App\Services\Metrics\MetricPeriod;
@@ -17,6 +18,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Component;
 
 class OfferForm
 {
@@ -95,7 +97,10 @@ class OfferForm
                 Section::make('Offer letter')
                     ->columns(['default' => 1, 'md' => 2])
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
-                    ->schema([OfferLetterSelect::make()]),
+                    ->description(fn (Get $get, ?Offer $record, Component $livewire): ?string => LetterDetailFields::hasAny($get, $record, $livewire)
+                        ? 'What is shown in grey goes into the letter by itself. Type only what is different for this person.'
+                        : null)
+                    ->schema([OfferLetterSelect::make()->columnSpanFull(), ...LetterDetailFields::forOffer()]),
                 // Last, because it follows from everything above. It can still be changed after release: it is no offer term.
                 Section::make('Salary in HumIQ')
                     ->columns(['default' => 1, 'md' => 2])

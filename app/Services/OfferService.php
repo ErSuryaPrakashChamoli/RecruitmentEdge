@@ -80,6 +80,7 @@ class OfferService
         private readonly HumiqCatalogues $humiqLists,
         private readonly OfferSalary $salary,
         private readonly RequisitionOpenings $openings,
+        private readonly OfferLetterDetails $letterDetails,
     ) {}
 
     /**
@@ -154,7 +155,7 @@ class OfferService
             $this->checkWording(new Offer, $attributes, (bool) $actor?->user?->can('offer-letters.manage'));
 
             $offer = Offer::query()->create([
-                ...$this->salary->settle($attributes, $application),
+                ...$this->salary->settle(self::withCleanDetails($attributes), $application),
                 'status' => $attributes['status'] ?? OfferStatus::Draft,
                 'created_by' => $attributes['created_by'] ?? $actor?->id,
             ]);
@@ -241,6 +242,10 @@ class OfferService
                 throw new DomainException("{$blocker} Open the offer, check the pay and save it before releasing it.");
             }
 
+            if ($to === OfferStatus::Released && ($blocker = $this->letterDetails->blocker($offer)) !== null) {
+                throw new DomainException("{$blocker} Open the offer and fill them in before releasing it.");
+            }
+
             if ($to === OfferStatus::Released) {
                 // Worked out once more with the structure and the rules as they are now; from here on it stays.
                 $offer->fill(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), ['offered_ctc', 'variable_salary', 'fixed_salary', 'salary_options', 'salary_breakup']));
@@ -308,7 +313,7 @@ class OfferService
             $this->checkHumiqChoices($offer, $attributes);
             $this->checkChoices($offer, $attributes);
             $this->checkWording($offer, $attributes, (bool) $actor?->can('customizeLetter', $offer));
-            $offer->update($this->salary->settle($attributes, $offer->candidateApplication, $offer));
+            $offer->update($this->salary->settle(self::withCleanDetails($attributes), $offer->candidateApplication, $offer));
 
             if ($offer->wasChanged(array_keys(Offer::HUMIQ)) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
                 $this->humiq->offerRevised($offer);
@@ -363,6 +368,33 @@ class OfferService
     }
 
     /**
+     * What the letter names (OfferLetterDetails), as it is worth keeping.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private static function withCleanDetails(array $attributes): array
+    {
+        return array_key_exists('letter_details', $attributes)
+            ? [...$attributes, 'letter_details' => OfferLetterDetails::clean($attributes['letter_details'])]
+            : $attributes;
+    }
+
+    /**
+     * Revised terms come with a letter of their own, which has no blanks either.
+     *
+     * @param  array<string, mixed>  $terms  as OfferRevision::termsOf() gives them
+     */
+    private function ensureLetterIsComplete(Offer $offer, array $terms): void
+    {
+        $revised = (new Offer)->setRawAttributes($offer->getAttributes())->forceFill($terms);
+
+        if (($blocker = $this->letterDetails->blocker($revised)) !== null) {
+            throw new DomainException("{$blocker} Fill them in with the revision.");
+        }
+    }
+
+    /**
      * Phase 8.3: withdraws every open offer of an application (the application closed — rejection
      * or dropout). Idempotent: already-closed offers are left alone. Returns how many were withdrawn.
      */
@@ -408,7 +440,7 @@ class OfferService
 
             $this->checkChoices($offer, $terms);
             $this->checkWording($offer, $terms, $actor->can('customizeLetter', $offer));
-            $terms = $this->salary->settle($terms, $offer->candidateApplication, $offer);
+            $terms = $this->salary->settle(self::withCleanDetails($terms), $offer->candidateApplication, $offer);
             $inForce = OfferRevision::termsOf($offer);
 
             if ($offer->revisions()->doesntExist()) {
@@ -422,6 +454,7 @@ class OfferService
             }
 
             $proposed = [...$inForce, ...Arr::only($terms, OfferRevision::TERMS)];
+            $this->ensureLetterIsComplete($offer, $proposed);
 
             $revision = $offer->revisions()->create([
                 ...$proposed,
@@ -471,6 +504,7 @@ class OfferService
             }
 
             $terms = OfferRevision::termsOf($current);
+            $this->ensureLetterIsComplete($offer, $terms);
             $changed = OfferRevision::differences(OfferRevision::termsOf($offer), $terms);
 
             $offer->revisions()->where('status', OfferRevisionStatus::Released->value)->get()

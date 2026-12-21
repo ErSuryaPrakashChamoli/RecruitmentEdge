@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\OfferLetterDesign;
 use App\Enums\OfferLetterTemplateFormat;
+use App\Models\Casts\StoredJson;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\ForPositions;
+use App\Services\OfferLetterDetails;
 use App\Services\OfferPosition;
 use Database\Factories\OfferLetterTemplateFactory;
 use DomainException;
@@ -25,6 +28,9 @@ use Illuminate\Support\Str;
  * fallback for every offer, so it can never be deleted or deactivated; its file can still be
  * replaced or restored.
  *
+ * A letter that names terms RMS has no field for (probation, notice, who signs) keeps their usual values in letter_details;
+ * see OfferLetterDetails.
+ *
  * Each offer gets the letter chosen for it, else the one made for its position (applies_to, ForPositions), else the
  * default.
  *
@@ -33,7 +39,7 @@ use Illuminate\Support\Str;
  * too), and a superseded Word file is kept, never deleted. A template that offers or issued letters
  * refer to, or that has version history, is deactivated rather than deleted.
  */
-#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
+#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'design', 'footer', 'letter_details', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
 class OfferLetterTemplate extends Model
 {
     /** @use HasFactory<OfferLetterTemplateFactory> */
@@ -42,7 +48,7 @@ class OfferLetterTemplate extends Model
     /**
      * @var array<string, mixed>
      */
-    protected $attributes = ['attach_breakup' => true];
+    protected $attributes = ['attach_breakup' => true, 'design' => 'plain'];
 
     /**
      * Directory on the local (private) disk where Word template files are stored.
@@ -61,6 +67,10 @@ class OfferLetterTemplate extends Model
         static::saving(function (OfferLetterTemplate $template): void {
             if ($template->is_system && ! $template->is_active) {
                 throw new DomainException('The standard offer letter is the fallback for every offer and cannot be deactivated.');
+            }
+
+            if ($template->isDirty('letter_details')) {
+                $template->letter_details = OfferLetterDetails::clean($template->letter_details);
             }
         });
 
@@ -158,6 +168,8 @@ class OfferLetterTemplate extends Model
         return [
             'format' => OfferLetterTemplateFormat::class,
             'attach_breakup' => 'boolean',
+            'design' => OfferLetterDesign::class,
+            'letter_details' => StoredJson::class,
             'is_default' => 'boolean',
             'is_active' => 'boolean',
             'is_system' => 'boolean',
