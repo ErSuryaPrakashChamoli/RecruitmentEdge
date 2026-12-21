@@ -80,7 +80,7 @@ final class PhoneNumber
             return "+{$home[0]}{$afterCode}";
         }
 
-        if (preg_match('/^[\s(]*(\+|00)/', $number) === 1) {
+        if (self::startsWithCode($number)) {
             return strlen($digits) >= self::MIN_DIGITS && strlen($digits) <= self::MAX_DIGITS ? "+{$digits}" : null;
         }
 
@@ -121,7 +121,7 @@ final class PhoneNumber
      */
     public static function stored(?string $number, ?string $country = null): ?string
     {
-        $full = self::international($number, $country);
+        $full = self::typed($number, $country);
 
         if ($full === null) {
             $typed = (string) preg_replace('/[^\d+]/', '', (string) $number);
@@ -137,7 +137,7 @@ final class PhoneNumber
      */
     public static function isMobile(?string $number, ?string $country = null): bool
     {
-        $full = self::international($number, $country);
+        $full = self::typed($number, $country);
         $home = self::COUNTRIES[self::country($country)] ?? null;
 
         return $full !== null
@@ -152,7 +152,7 @@ final class PhoneNumber
     {
         $length = strlen((string) preg_replace('/\D+/', '', (string) $number));
 
-        return self::international($number, $country) !== null
+        return self::typed($number, $country) !== null
             || (self::country($country) !== self::INDIA && $length >= self::MIN_DIGITS && $length <= self::MAX_DIGITS);
     }
 
@@ -166,15 +166,20 @@ final class PhoneNumber
 
     /**
      * For a form that checks numbers in the browser as isMobile() does here: the calling code and the pattern of the
-     * client's own mobile numbers, or null when every number needs its country code.
+     * client's own mobile numbers, or null when every number needs its country code. "digits" is how many the box takes,
+     * for an Indian client only.
      *
-     * @return array{code: string, pattern: string}|null
+     * @return array{code: string, pattern: string, digits: ?int}|null
      */
     public static function formRule(?string $country = null): ?array
     {
         $home = self::COUNTRIES[self::country($country)] ?? null;
 
-        return $home === null ? null : ['code' => $home[0], 'pattern' => self::pattern($home)];
+        return $home === null ? null : [
+            'code' => $home[0],
+            'pattern' => self::pattern($home),
+            'digits' => self::country($country) === self::INDIA ? $home[3] : null,
+        ];
     }
 
     /**
@@ -205,6 +210,24 @@ final class PhoneNumber
     private static function country(?string $country): string
     {
         return strtoupper($country ?? TenantContext::current()->tenant()?->country ?? self::INDIA);
+    }
+
+    /**
+     * The full number of what somebody types in now. An Indian client's numbers have ten digits (owner, 2026-12-21), so a
+     * longer one is a slip of the finger, not a number from abroad, unless it starts with + or 00. international() stays
+     * kinder, for the numbers that were saved before.
+     */
+    private static function typed(?string $number, ?string $country): ?string
+    {
+        $full = self::international($number, $country);
+        $isSlip = $full !== null && self::country($country) === self::INDIA && ! str_starts_with($full, '+91') && ! self::startsWithCode((string) $number);
+
+        return $isSlip ? null : $full;
+    }
+
+    private static function startsWithCode(string $number): bool
+    {
+        return preg_match('/^[\s(]*(\+|00)/', $number) === 1;
     }
 
     /**
