@@ -16,6 +16,7 @@ use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Integrations\Http\HostResolver;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqDelivery;
 use App\Services\Integrations\Humiq\HumiqDocuments;
@@ -93,6 +94,22 @@ test('a new connection needs all three credentials and a safe HumIQ URL, and sta
     $connection = $this->settings->configure($this->humiq->admin, [...$settings, 'signing_secret' => str_repeat('s', 20), 'webhook_secret' => str_repeat('w', 20)]);
 
     expect($connection)->status->toBe(ConnectionStatus::Disabled)->public_key->toMatch('/^hq_[a-z0-9]{32}$/');
+});
+
+test('HumIQ on the private network connects in production only once the operator names its host', function (): void {
+    app(HostResolver::class)->answers['humiq.example.com'] = ['192.168.10.20'];
+    HumiqWorld::fakeHumiq(HumiqWorld::refused(422, 'unsupported_event_type'));
+    app()->detectEnvironment(fn (): string => 'production');
+    $settings = ['base_url' => 'https://humiq.example.com', 'system_code' => 'rms'];
+
+    expect(fn () => $this->settings->configure($this->humiq->admin, $settings))->toThrow(DomainException::class, 'private or reserved network address')
+        ->and($this->settings->test($this->humiq->admin)['ok'])->toBeFalse();
+    Http::assertNothingSent();
+
+    config(['humiq.private_hosts' => ['humiq.example.com']]);
+
+    expect($this->settings->configure($this->humiq->admin, $settings)->config['base_url'])->toBe('https://humiq.example.com')
+        ->and($this->settings->test($this->humiq->admin)['ok'])->toBeTrue();
 });
 
 test('only members holding integrations.manage change the connection', function (): void {
@@ -243,6 +260,22 @@ test('settings are saved from the page without showing the saved credentials', f
         ->assertHasNoActionErrors();
 
     expect($this->humiq->connection->fresh()->secrets['api_key'])->toBe(IntegrationConnectionFactory::HUMIQ_API_KEY);
+});
+
+test('the first setup starts with the recommended hand-over checks, and saves them', function (): void {
+    $this->humiq->connection->delete();
+    $this->actingAs($this->humiq->admin);
+    $details = ['personal', 'address', 'family', 'emergency_contact', 'education', 'previous_employment', 'statutory', 'documents', 'reporting_manager', 'shift', 'grade', 'employee_category'];
+
+    Livewire::test(HumiqIntegration::class)
+        ->mountAction('configure')
+        ->assertActionDataSet(['handover_requires_confirmed_joining' => true, 'handover_documents' => 'submitted', 'handover_details' => $details, 'enabled' => false])
+        ->setActionData(['base_url' => 'https://humiq.example.com', 'system_code' => 'rms', 'api_key' => 'hq_live_FirstApiKey0123456789', 'signing_secret' => str_repeat('s', 20), 'webhook_secret' => str_repeat('w', 20)])
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect(HumiqConnectionService::current())->status->toBe(ConnectionStatus::Disabled)
+        ->config->toMatchArray(['handover_requires_confirmed_joining' => true, 'handover_documents' => 'submitted', 'handover_details' => $details]);
 });
 
 test('members without integrations.manage reach neither HumIQ page', function (string $page): void {

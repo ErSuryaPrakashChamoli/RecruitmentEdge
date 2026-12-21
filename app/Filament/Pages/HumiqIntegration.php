@@ -175,13 +175,15 @@ class HumiqIntegration extends Page implements HasTable
                 ->label(fn (): string => $this->connection() === null ? 'Set up connection' : 'Edit settings')
                 ->icon('heroicon-o-cog-6-tooth')
                 ->modalDescription('Enter the values HumIQ issued for this connection. Saved credentials are never shown again; leave a credential blank to keep the saved one.')
-                ->fillForm(fn (): array => ($connection = $this->connection()) === null ? ['enabled' => false] : [
-                    'base_url' => $connection->config['base_url'] ?? null,
-                    'system_code' => $connection->config['system_code'] ?? null,
-                    'not_joined_reason_id' => $connection->config['not_joined_reason_id'] ?? null,
+                // Filled for the first setup too: Filament ignores a field's default() once anything is filled.
+                ->fillForm(fn (): array => [
+                    'base_url' => ($connection = $this->connection())?->config['base_url'] ?? null,
+                    'system_code' => $connection?->config['system_code'] ?? null,
+                    'not_joined_reason_id' => $connection?->config['not_joined_reason_id'] ?? null,
                     'handover_requires_confirmed_joining' => HumiqHandovers::checks($connection)['requires_confirmed_joining'],
                     'handover_documents' => HumiqHandovers::checks($connection)['documents'],
                     'handover_details' => HumiqHandovers::checks($connection)['details'],
+                    'enabled' => false,
                 ])
                 ->schema([
                     TextInput::make('base_url')->label('HumIQ URL')->required()->url()->maxLength(500)->placeholder('https://hr.example.com'),
@@ -196,12 +198,12 @@ class HumiqIntegration extends Page implements HasTable
                     Select::make('not_joined_reason_id')->label('Reason recorded when HumIQ reports "not joined"')
                         ->options(fn (): array => HumiqConnectionService::notJoinedReasonOptions())
                         ->helperText('Without one, a "not joined" report waits on the HumIQ webhooks list.'),
-                    Toggle::make('handover_requires_confirmed_joining')->label('A hand-over needs the candidate\'s joining confirmed')->default(true),
+                    Toggle::make('handover_requires_confirmed_joining')->label('A hand-over needs the candidate\'s joining confirmed'),
                     Select::make('handover_documents')->label('A hand-over needs the joining documents')
-                        ->options(HumiqHandovers::documentOptions())->default(HumiqHandovers::DOCUMENTS_SUBMITTED)->required()
+                        ->options(HumiqHandovers::documentOptions())->required()
                         ->helperText('HumIQ HR verifies every document again before the person joins.'),
                     CheckboxList::make('handover_details')->label('A hand-over needs these details filled in')
-                        ->options(HumiqHandovers::detailOptions())->default(HumiqHandovers::checks(null)['details'])->columns(2)->bulkToggleable()
+                        ->options(HumiqHandovers::detailOptions())->columns(2)->bulkToggleable()
                         ->helperText('Filled by the candidate through the preboarding link, or by the recruiter. What HumIQ itself requires is always needed too.'),
                     Toggle::make('enabled')->label('Switch on now')->visible(fn (): bool => $this->connection() === null),
                 ])
