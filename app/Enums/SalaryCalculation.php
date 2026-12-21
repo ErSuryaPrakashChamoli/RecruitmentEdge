@@ -16,7 +16,7 @@ enum SalaryCalculation: string
     case PercentOfGross = 'percent_of_gross';
     case PercentOfBasic = 'percent_of_basic';
 
-    /** Of one or more other monthly components taken together (`of`). */
+    /** Of one or more other components taken together (`of`). */
     case PercentOfComponents = 'percent_of_components';
     case Fixed = 'fixed';
 
@@ -62,16 +62,18 @@ enum SalaryCalculation: string
     }
 
     /**
-     * The ways that make sense for a kind of component. Only a monthly one can take the rest, and the variable pay is known
-     * before anything else is. Where the CTC is added up from the components, none can be taken from it.
+     * The ways that make sense for a kind of component. Only one paid every month can take the rest, the variable pay is known
+     * before anything else is, and a figure for formulas is typed for each person. Where the CTC is added up from the
+     * components, none can be taken from it.
      *
      * @return array<int, self>
      */
     public static function for(SalaryComponentType $type, bool $addsUp = false): array
     {
         $ways = match ($type) {
-            SalaryComponentType::Earning => self::cases(),
+            SalaryComponentType::Earning, SalaryComponentType::Reimbursement => self::cases(),
             SalaryComponentType::Variable => [self::PercentOfCtc, self::Fixed, self::PerOffer, self::Formula],
+            SalaryComponentType::Input => [self::PerOffer],
             default => array_filter(self::cases(), fn (self $way): bool => $way !== self::Balance),
         };
 
@@ -85,6 +87,15 @@ enum SalaryCalculation: string
     public function needsTheCtc(SalaryComponentType $type): bool
     {
         return in_array($this, [self::PercentOfCtc, self::PercentOfFixedCtc, self::Balance], true)
-            || ($this === self::PercentOfGross && $type === SalaryComponentType::Earning);
+            || ($this === self::PercentOfGross && $type->isPaidMonthly());
+    }
+
+    /**
+     * Whether the percentage is a share of the pay itself, so never more than all of it. One of other components can be:
+     * an allowance of 150% of Basic.
+     */
+    public function isShareOfPay(): bool
+    {
+        return in_array($this, [self::PercentOfCtc, self::PercentOfFixedCtc, self::PercentOfGross], true);
     }
 }

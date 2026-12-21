@@ -4,6 +4,7 @@ use App\Filament\Resources\SalaryStructures\Pages\CreateSalaryStructure;
 use App\Filament\Resources\SalaryStructures\Pages\EditSalaryStructure;
 use App\Filament\Resources\SalaryStructures\Pages\ListSalaryStructures;
 use App\Filament\Resources\SalaryStructures\SalaryStructureResource;
+use App\Filament\Support\AmountInput;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Offer;
@@ -62,7 +63,7 @@ test('an administrator builds a structure of their own from an empty list', func
             ['key' => 'new-b', 'name' => 'DA', 'type' => 'earning', 'category' => 'da', 'calculation' => 'percent_of_basic', 'value' => 20],
             ['key' => 'new-c', 'name' => 'HRA', 'type' => 'earning', 'category' => 'hra', 'calculation' => 'percent_of_components', 'value' => 50, 'of' => ['new-a', 'new-b']],
             ['key' => 'new-d', 'name' => 'Field incentive', 'type' => 'variable', 'calculation' => 'fixed', 'value' => 36000],
-            ['key' => 'new-e', 'name' => 'Food coupons', 'type' => 'earning', 'category' => 'other', 'calculation' => 'per_offer', 'pf_wages' => true, 'esi_exempt' => true],
+            ['key' => 'new-e', 'name' => 'Food coupons', 'type' => 'earning', 'category' => 'other', 'calculation' => 'per_offer', 'pf_wages' => true, 'not_for' => ['esi', 'esi_limit']],
             ['key' => 'new-f', 'name' => 'Other allowance', 'type' => 'earning', 'category' => 'other', 'calculation' => 'balance'],
         ]])
         ->assertSee('50% of Basic + DA')
@@ -75,8 +76,8 @@ test('an administrator builds a structure of their own from an empty list', func
         ->and($components['basic'])->toMatchArray(['calculation' => 'percent_of_ctc', 'value' => 35])
         ->and($components['hra']['of'])->toBe(['basic', 'da'])
         ->and($components['field_incentive'])->toMatchArray(['type' => 'variable', 'value' => 36000, 'category' => null])
-        ->and($components['food_coupons'])->toMatchArray(['editable' => true, 'pf_wages' => true, 'esi_exempt' => true])
-        ->and($components['other_allowance'])->toMatchArray(['pf_wages' => false, 'esi_exempt' => false]);
+        ->and($components['food_coupons'])->toMatchArray(['editable' => true, 'pf_wages' => true, 'not_for' => ['esi', 'esi_limit']])
+        ->and($components['other_allowance'])->toMatchArray(['pf_wages' => false])->not->toHaveKey('not_for');
 });
 
 test('a new structure can begin as a copy of another one', function (): void {
@@ -319,4 +320,89 @@ test('the list says which positions a structure is for', function (): void {
     SalaryStructure::factory()->create(['applies_to' => ['department_ids' => [$sales->id]]]);
 
     Livewire::test(ListSalaryStructures::class)->assertSee('Field Sales');
+});
+
+test('what goes with something a component is left out of is filled in, and can be taken out again', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    $page = Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()]);
+    $place = collect($page->get('data.components'))->search(fn (array $component): bool => $component['key'] === 'conveyance_allowance');
+
+    $page->set("data.components.{$place}.not_for", ['gross'])
+        ->assertSet("data.components.{$place}.not_for", ['gross', 'pt', 'lwf'])
+        ->set("data.components.{$place}.not_for", ['gross', 'lwf'])
+        ->assertSet("data.components.{$place}.not_for", ['gross', 'lwf'])
+        ->set("data.components.{$place}.not_for", ['gross', 'lwf', 'esi'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(collect($structure->refresh()->components)->firstWhere('key', 'conveyance_allowance')['not_for'])->toBe(['gross', 'esi', 'esi_limit', 'lwf']);
+});
+
+test('a structure with the older mark for ESI opens with it in the list, and keeps it', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    $components = $structure->components;
+    $components[2]['esi_exempt'] = true;
+    DB::table('salary_structures')->where('id', $structure->id)->update(['components' => json_encode($components)]);
+
+    $page = Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()]);
+
+    expect(array_values($page->get('data.components'))[2]['not_for'])->toBe(['esi', 'esi_limit']);
+
+    $page->call('save')->assertHasNoFormErrors();
+
+    expect($structure->refresh()->components[2])->toMatchArray(['not_for' => ['esi', 'esi_limit']])->not->toHaveKey('esi_exempt');
+});
+
+test('a reimbursement and a figure for the formulas are components too', function (): void {
+    $page = Livewire::test(CreateSalaryStructure::class)
+        ->fillForm(['name' => 'Field staff'])
+        ->set('data.start_from', 'empty')
+        ->set('data.components', [
+            'a' => ['key' => 'new-a', 'name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],
+            'b' => ['key' => 'new-b', 'name' => 'Km a month', 'type' => 'earning', 'category' => 'other', 'calculation' => 'percent_of_ctc', 'value' => 1],
+            'c' => ['key' => 'new-c', 'name' => 'Travel', 'type' => 'reimbursement', 'calculation' => 'formula', 'formula' => 'km_a_month * 8', 'not_for' => []],
+            'd' => ['key' => 'new-d', 'name' => 'Special allowance', 'type' => 'earning', 'category' => 'other', 'calculation' => 'balance'],
+        ])
+        ->assertFormFieldVisible('components.b.calculation')
+        ->set('data.components.b.type', 'input')
+        ->assertSet('data.components.b.calculation', 'per_offer')
+        ->assertFormFieldHidden('components.b.calculation')
+        ->assertFormFieldHidden('components.b.not_for')
+        ->set('data.try_state', null)
+        ->set('data.try_ctc', '6,00,000')
+        ->assertSee('Km a month is typed on each offer and is not yet, so the formulas read it as 0.')
+        ->assertFormFieldExists('try_amounts.new-b', fn (AmountInput $field): bool => $field->getPrefixLabel() === null)
+        ->set('data.try_amounts.new-b', '500')
+        ->assertSee('4,000')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(SalaryStructure::query()->sole()->components)->toHaveCount(4)
+        ->sequence(
+            fn ($component) => $component->type->toBe('earning'),
+            fn ($component) => $component->toMatchArray(['key' => 'km_a_month', 'type' => 'input', 'calculation' => 'per_offer', 'editable' => true, 'category' => null]),
+            fn ($component) => $component->toMatchArray(['key' => 'travel', 'type' => 'reimbursement', 'category' => null]),
+            fn ($component) => $component->type->toBe('earning'),
+        );
+});
+
+test('the bonus percentage of the company is kept within what the law allows', function (string $typed, bool $isAllowed): void {
+    $structure = SalaryStructure::factory()->create();
+    $page = Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])
+        ->assertFormFieldHidden('statutory.bonus.percent')
+        ->set('data.statutory.bonus.on', true)
+        ->set('data.statutory.bonus.percent', $typed)
+        ->call('save');
+
+    $isAllowed ? $page->assertHasNoFormErrors() : $page->assertHasFormErrors(['statutory.bonus.percent']);
+
+    expect($structure->refresh()->statutory['bonus']['percent'] ?? null)->toEqual($isAllowed ? (float) $typed : null);
+})->with(['the least, as it is shown' => ['8.33', true], 'between' => ['12.5', true], 'the most' => ['20', true], 'less' => ['8', false], 'more' => ['21', false]]);
+
+test('trying a structure says when Basic is a small part of the pay', function (): void {
+    $structure = SalaryStructure::factory()->create();
+
+    Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])
+        ->set('data.try_ctc', '6,00,000')
+        ->assertSee('allowances above 50% of the pay count as wages');
 });

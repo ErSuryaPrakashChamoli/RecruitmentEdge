@@ -5,9 +5,11 @@ namespace App\Services\Salary;
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentCategory;
 use App\Enums\SalaryComponentType;
+use App\Enums\SalaryCount;
 use App\Enums\StatutoryItem;
 use DomainException;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * What a salary structure is made of, and the structures to start from. A structure is checked here every time it is saved
@@ -22,7 +24,7 @@ final class SalaryStructureDefinition
      */
     private const array RESERVED = ['bonus', 'variable', 'income_tax', 'gratuity', 'pt', 'pf_employer', 'pf_employee', 'pf_charges', 'esi_employer', 'esi_employee', 'lwf_employer', 'lwf_employee'];
 
-    public const string ONE_TAKES_THE_REST = 'One monthly component must take the rest of the CTC, and only one, so that the parts add up to it. Usually that is the special allowance.';
+    public const string ONE_TAKES_THE_REST = 'One component paid every month must take the rest of the CTC, and only one, so that the parts add up to it. Usually that is the special allowance.';
 
     /** The entry of SalaryStructure::$statutory that says whether the variable pay is part of the CTC. */
     public const string VARIABLE_PAY = 'variable';
@@ -45,7 +47,7 @@ final class SalaryStructureDefinition
 
         foreach (array_values($components ?? []) as $component) {
             $type = self::enum(SalaryComponentType::class, $component['type'] ?? null);
-            $calculation = self::enum(SalaryCalculation::class, $component['calculation'] ?? null);
+            $calculation = $type === SalaryComponentType::Input ? SalaryCalculation::PerOffer : self::enum(SalaryCalculation::class, $component['calculation'] ?? null);
             $name = Str::squish((string) ($component['name'] ?? ''));
 
             if ($name === '' || $type === null || $calculation === null) {
@@ -66,7 +68,7 @@ final class SalaryStructureDefinition
                 throw new DomainException("{$name}: enter ".($calculation->isPercent() ? 'the percentage.' : 'the amount.'));
             }
 
-            if ($calculation->isPercent() && $value > 100) {
+            if ($calculation->isShareOfPay() && $value > 100) {
                 throw new DomainException("{$name}: a percentage cannot be more than 100.");
             }
 
@@ -86,7 +88,8 @@ final class SalaryStructureDefinition
                 'minimum' => $minimum,
                 'maximum' => $maximum,
                 'editable' => $calculation === SalaryCalculation::PerOffer || ($calculation !== SalaryCalculation::Balance && (bool) ($component['editable'] ?? false)),
-                ...($type === SalaryComponentType::Earning ? ['pf_wages' => self::countsForPf($component), 'esi_exempt' => ! self::countsForEsi($component)] : []),
+                ...($type === SalaryComponentType::Earning ? ['pf_wages' => self::countsForPf($component)] : []),
+                ...(($notFor = self::notFor([...$component, 'type' => $type->value])) !== [] ? ['not_for' => $notFor] : []),
             ];
         }
 
@@ -98,13 +101,65 @@ final class SalaryStructureDefinition
 
     /**
      * Whether the CTC is added up from the components, as amounts given for each person, instead of being split: then none
-     * takes the rest of it.
+     * is worked out from the CTC, neither the usual ways nor by a formula.
      *
      * @param  array<int|string, array<string, mixed>>|null  $components
      */
     public static function addsUp(?array $components): bool
     {
-        return array_filter($components ?? [], fn (array $component): bool => self::enum(SalaryCalculation::class, $component['calculation'] ?? null) === SalaryCalculation::Balance) === [];
+        return ! array_any($components ?? [], self::needsTheCtc(...));
+    }
+
+    /**
+     * @param  array<string, mixed>  $component
+     */
+    private static function needsTheCtc(array $component): bool
+    {
+        $type = self::enum(SalaryComponentType::class, $component['type'] ?? null) ?? SalaryComponentType::Earning;
+        $calculation = self::enum(SalaryCalculation::class, $component['calculation'] ?? null);
+
+        return $calculation === SalaryCalculation::Formula
+            ? array_intersect(self::namesIn($component), array_diff(array_keys(SalaryFormula::PAY), SalaryFormula::payFor($type, addsUp: true))) !== []
+            : (bool) $calculation?->needsTheCtc($type);
+    }
+
+    /**
+     * What the formula of a component names; nothing while it cannot be read, as half typed on a form.
+     *
+     * @param  array<string, mixed>  $component
+     * @return array<int, string>
+     */
+    private static function namesIn(array $component): array
+    {
+        try {
+            return SalaryFormula::names((string) ($component['formula'] ?? ''));
+        } catch (RuntimeException) {
+            return [];
+        }
+    }
+
+    /**
+     * What the administrator left a component out of. Until 2026-12-21 there was only one such choice, ESI (`esi_exempt`).
+     *
+     * @param  array<string, mixed>  $component
+     * @return array<int, string> SalaryCount values, in their order
+     */
+    public static function notFor(array $component): array
+    {
+        $type = self::enum(SalaryComponentType::class, $component['type'] ?? null) ?? SalaryComponentType::Earning;
+        $chosen = $component['not_for'] ?? (($component['esi_exempt'] ?? false) ? [SalaryCount::InsuranceContributions->value, SalaryCount::InsuranceLimit->value] : []);
+
+        return array_values(array_intersect(array_column(SalaryCount::for($type), 'value'), array_map(strval(...), (array) $chosen)));
+    }
+
+    /**
+     * Whether a component counts for something: everything its kind counts for that it was not left out of.
+     *
+     * @param  array<string, mixed>  $component  as it is kept
+     */
+    public static function countsFor(array $component, SalaryCount $count): bool
+    {
+        return in_array($count, SalaryCount::for(SalaryComponentType::from($component['type'])), true) && ! in_array($count->value, self::notFor($component), true);
     }
 
     /**
@@ -120,16 +175,6 @@ final class SalaryStructureDefinition
     }
 
     /**
-     * Whether a monthly component is counted for ESI, as everything is that the administrator does not take out.
-     *
-     * @param  array<string, mixed>  $component
-     */
-    public static function countsForEsi(array $component): bool
-    {
-        return ! ($component['esi_exempt'] ?? false);
-    }
-
-    /**
      * Whether the variable pay is part of the CTC, so that the monthly pay is what is left of it. If not the whole CTC is
      * paid every month and the variable pay comes on top of it, as in HumIQ's Standard structure.
      *
@@ -141,7 +186,8 @@ final class SalaryStructureDefinition
     }
 
     /**
-     * What each monthly component is called in a formula: its key, or the one it gets when it is saved.
+     * What each component is called in a formula: its key, or the one it gets when it is saved. The variable pay has a name
+     * of its own (variable_target_annual).
      *
      * @param  array<int|string, array<string, mixed>>  $components  as they stand on a form
      * @return array<string, string> key => name
@@ -152,20 +198,21 @@ final class SalaryStructureDefinition
         $keys = self::keys($named);
 
         return collect($named)
-            ->filter(fn (array $component): bool => self::enum(SalaryComponentType::class, $component['type'] ?? null) === SalaryComponentType::Earning)
+            ->filter(fn (array $component): bool => self::enum(SalaryComponentType::class, $component['type'] ?? null) !== SalaryComponentType::Variable)
             ->mapWithKeys(fn (array $component, int $place): array => [$keys[$place] => Str::squish((string) $component['name'])])
             ->all();
     }
 
     /**
-     * Components for a form: one without a key gets a passing one, so that another component can already refer to it.
+     * Components for a form: one without a key gets a passing one, so that another component can already refer to it, and
+     * what it is left out of is the way it is kept now.
      *
      * @param  array<int|string, array<string, mixed>>  $components
      * @return array<int|string, array<string, mixed>>
      */
     public static function forForm(array $components): array
     {
-        return array_map(fn (array $component): array => [...$component, 'key' => $component['key'] ?? self::passingKey()], $components);
+        return array_map(fn (array $component): array => [...$component, 'key' => $component['key'] ?? self::passingKey(), 'not_for' => self::notFor($component)], $components);
     }
 
     public static function passingKey(): string
@@ -190,6 +237,8 @@ final class SalaryStructureDefinition
                 'optional' => (bool) ($given['optional'] ?? false),
                 ...($item->hasCtcChoice() ? ['in_ctc' => $item->isInsideCtc($given)] : []),
                 ...($item === StatutoryItem::ProvidentFund ? ['basis' => ($given['basis'] ?? 'ceiling') === 'actual' ? 'actual' : 'ceiling'] : []),
+                // Until somebody enters one the company pays the least the law asks for.
+                ...($item === StatutoryItem::StatutoryBonus && ($percent = self::number($given['percent'] ?? null)) > 0 ? ['percent' => round($percent, 2)] : []),
             ]];
         })->put(self::VARIABLE_PAY, ['in_ctc' => self::variableIsInsideCtc($statutory)])
             ->put(StatutoryRules::INCOME_TAX, ['in_letter' => (bool) ($statutory[StatutoryRules::INCOME_TAX]['in_letter'] ?? false)])->all();
@@ -295,18 +344,21 @@ final class SalaryStructureDefinition
      */
     private static function check(array $components): void
     {
-        $earnings = array_filter($components, fn (array $component): bool => $component['type'] === SalaryComponentType::Earning->value);
         $isBalance = fn (array $component): bool => $component['calculation'] === SalaryCalculation::Balance->value;
-        $basic = array_filter($earnings, fn (array $component): bool => $component['category'] === SalaryComponentCategory::Basic->value);
+        $basic = array_filter($components, fn (array $component): bool => $component['category'] === SalaryComponentCategory::Basic->value);
         $names = array_map(fn (array $component): string => mb_strtolower($component['name']), $components);
 
         $addsUp = self::addsUp($components);
 
-        if ($earnings === []) {
+        if (! array_any($components, fn (array $component): bool => SalaryComponentType::from($component['type'])->isPaidMonthly())) {
             throw new DomainException('A salary needs at least one component that is paid every month.');
         }
 
-        if (count(array_filter($components, $isBalance)) > 1 || ($addsUp && array_filter($components, fn (array $component): bool => SalaryCalculation::from($component['calculation'])->needsTheCtc(SalaryComponentType::from($component['type']))) !== [])) {
+        if (($onTop = array_find($components, fn (array $component): bool => $isBalance($component) && ! self::countsFor($component, SalaryCount::Ctc))) !== null) {
+            throw new DomainException("{$onTop['name']} is paid on top of the CTC, so it cannot take the rest of it.");
+        }
+
+        if (count(array_filter($components, $isBalance)) > 1 || (! $addsUp && ! self::somethingTakesTheRest($components))) {
             throw new DomainException(self::ONE_TAKES_THE_REST);
         }
 
@@ -320,7 +372,7 @@ final class SalaryStructureDefinition
             throw new DomainException('The variable pay takes all of the CTC, so nothing is left for the monthly pay.');
         }
 
-        $monthly = array_column($earnings, null, 'key');
+        $others = array_column(array_filter($components, fn (array $component): bool => $component['type'] !== SalaryComponentType::Variable->value), null, 'key');
 
         foreach ($components as $component) {
             $name = $component['name'];
@@ -336,8 +388,8 @@ final class SalaryStructureDefinition
             }
 
             if ($component['calculation'] === SalaryCalculation::PercentOfComponents->value) {
-                if ($component['of'] === [] || array_diff($component['of'], array_keys($monthly)) !== []) {
-                    throw new DomainException("{$name}: choose the monthly components it is a percentage of.");
+                if ($component['of'] === [] || array_diff($component['of'], array_keys($others)) !== []) {
+                    throw new DomainException("{$name}: choose the components it is a percentage of.");
                 }
 
                 if (in_array($component['key'], $component['of'], true)) {
@@ -346,61 +398,95 @@ final class SalaryStructureDefinition
             }
 
             if ($component['calculation'] === SalaryCalculation::Formula->value) {
-                SalaryFormula::check($component, array_keys($monthly), $addsUp);
+                SalaryFormula::check($component, array_keys($others), $addsUp);
             }
         }
 
-        // A monthly component has to be known before the rest is, and before the ones taken from it.
-        foreach ($monthly as $component) {
+        // A part of the CTC has to be known before the rest is, and before the ones taken from it.
+        foreach (array_filter($others, fn (array $component): bool => ! $isBalance($component)) as $component) {
             $name = $component['name'];
 
-            foreach (self::leadsTo($component, $monthly) as $key) {
-                if ($key === $component['key']) {
-                    throw new DomainException("{$name} is worked out from something that is itself worked out from {$name}. Work out one of them another way.");
+            foreach (self::leadsTo($component, $others) as $key) {
+                if ($isBalance($others[$key]) && self::countsFor($component, SalaryCount::Ctc)) {
+                    throw new DomainException("{$name} is worked out from {$others[$key]['name']}, but {$others[$key]['name']} is what is left after it. Work out one of them another way.");
                 }
 
-                if ($isBalance($monthly[$key])) {
-                    throw new DomainException("{$name} is worked out from {$monthly[$key]['name']}, but {$monthly[$key]['name']} is what is left after it. Work out one of them another way.");
+                if ($key === $component['key']) {
+                    throw new DomainException("{$name} is worked out from something that is itself worked out from {$name}. Work out one of them another way.");
                 }
             }
         }
     }
 
     /**
-     * The monthly components a component is worked out from.
+     * Whether the parts add up to the CTC: a component is the rest of it, or a formula takes the CTC less another component,
+     * or all of it is one component.
+     *
+     * @param  array<int, array<string, mixed>>  $components
+     */
+    private static function somethingTakesTheRest(array $components): bool
+    {
+        $paid = array_filter($components, fn (array $component): bool => SalaryComponentType::from($component['type'])->isPaidMonthly() && self::countsFor($component, SalaryCount::Ctc));
+        $keys = array_column($components, 'key');
+
+        return array_any($paid, function (array $component) use ($paid, $keys): bool {
+            $names = $component['calculation'] === SalaryCalculation::Formula->value ? self::namesIn($component) : [];
+            $isFromTheCtc = array_intersect($names, SalaryFormula::OF_THE_CTC) !== [];
+
+            return $component['calculation'] === SalaryCalculation::Balance->value
+                || ($isFromTheCtc && array_intersect($names, array_diff($keys, [$component['key']])) !== [])
+                || (count($paid) === 1 && ($isFromTheCtc || (SalaryCalculation::from($component['calculation'])->isShareOfPay() && $component['value'] >= 100)));
+        });
+    }
+
+    /**
+     * The other components a component is worked out from; the rest of the CTC from every other part of it.
      *
      * @param  array<string, mixed>  $component
-     * @param  array<string, array<string, mixed>>  $monthly  the monthly components by key
+     * @param  array<string, array<string, mixed>>  $others  every component but the variable pay, by key
      * @return array<int, string>
      */
-    public static function takenFrom(array $component, array $monthly): array
+    public static function takenFrom(array $component, array $others): array
     {
         return match ($component['calculation']) {
-            SalaryCalculation::PercentOfBasic->value => array_keys(array_filter($monthly, fn (array $other): bool => $other['category'] === SalaryComponentCategory::Basic->value)),
+            SalaryCalculation::PercentOfBasic->value => array_keys(array_filter($others, fn (array $other): bool => $other['category'] === SalaryComponentCategory::Basic->value)),
             SalaryCalculation::PercentOfComponents->value => $component['of'],
-            SalaryCalculation::Formula->value => array_values(array_intersect(SalaryFormula::names($component['formula']), array_keys($monthly))),
+            SalaryCalculation::Formula->value => array_values(array_intersect(SalaryFormula::names($component['formula']), array_keys($others))),
+            SalaryCalculation::Balance->value => self::restOf($component, $others),
             default => [],
         };
+    }
+
+    /**
+     * What is taken out of the CTC before the component that takes the rest.
+     *
+     * @param  array<string, mixed>  $component
+     * @param  array<string, array<string, mixed>>  $others  by key
+     * @return array<int, string>
+     */
+    public static function restOf(array $component, array $others): array
+    {
+        return array_values(array_diff(array_keys(array_filter($others, fn (array $other): bool => self::countsFor($other, SalaryCount::Ctc))), [$component['key']]));
     }
 
     /**
      * Everything a component depends on, directly or through another one.
      *
      * @param  array<string, mixed>  $component
-     * @param  array<string, array<string, mixed>>  $monthly
+     * @param  array<string, array<string, mixed>>  $others
      * @return array<int, string>
      */
-    private static function leadsTo(array $component, array $monthly): array
+    private static function leadsTo(array $component, array $others): array
     {
         $found = [];
-        $open = self::takenFrom($component, $monthly);
+        $open = self::takenFrom($component, $others);
 
         while ($open !== []) {
             $key = array_shift($open);
 
             if (! in_array($key, $found, true)) {
                 $found[] = $key;
-                $open = [...$open, ...self::takenFrom($monthly[$key], $monthly)];
+                $open = [...$open, ...self::takenFrom($others[$key], $others)];
             }
         }
 

@@ -5,12 +5,14 @@ namespace App\Filament\Resources\SalaryStructures\Schemas;
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentCategory;
 use App\Enums\SalaryComponentType;
+use App\Enums\SalaryCount;
 use App\Enums\StatutoryItem;
 use App\Filament\Support\AmountInput;
 use App\Filament\Support\PositionFields;
 use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\Location;
 use App\Models\SalaryStructure;
+use App\Services\ClientCurrency;
 use App\Services\ClientRegion;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqLists;
@@ -19,6 +21,8 @@ use App\Services\Salary\OfferSalary;
 use App\Services\Salary\SalaryBreakup;
 use App\Services\Salary\SalaryFormula;
 use App\Services\Salary\SalaryStructureDefinition;
+use App\Services\Salary\SalaryStructureHints;
+use App\Services\Salary\StatutoryRule;
 use App\Services\Salary\StatutoryRules;
 use BackedEnum;
 use Closure;
@@ -28,6 +32,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Fieldset;
@@ -93,7 +98,7 @@ class SalaryStructureForm
                 Section::make('What the salary is made of')
                     ->description(fn (Get $get): string => 'Add the components you pay, say what each one counts as, and set its percentage or amount. Amounts are per month, variable pay is per year. '
                         .(self::addsUp($get('ctc_mode')) ? 'Amounts that differ for each person are typed on the offer, and the CTC is the sum of all its parts.' : 'One component takes the rest of the CTC, so that the parts add up.')
-                        .(ClientRegion::isIndia() ? ' Basic and dearness allowance count in full for PF, ESI and gratuity. PF, ESI, gratuity and the statutory bonus are not components: switch them on under Statutory items below.' : ''))
+                        .(ClientRegion::isIndia() ? ' Basic and dearness allowance count in full for PF, ESI and gratuity. PF, ESI, gratuity and the yearly statutory bonus are not components: switch them on under Statutory items below.' : ''))
                     ->schema([
                         Radio::make('ctc_mode')
                             ->label('How an offer is made')
@@ -163,11 +168,7 @@ class SalaryStructureForm
                         Grid::make(['default' => 1, 'md' => 3])
                             ->columnSpanFull()
                             ->visible(fn (Get $get): bool => self::leftOpen((array) $get('components')) !== [])
-                            ->schema(fn (Get $get): array => array_map(
-                                fn (string $key, string $label): AmountInput => AmountInput::make("try_amounts.{$key}")->label($label)->placeholder('An amount to try')->minValue(0)->dehydrated(false)->live(onBlur: true),
-                                array_keys(self::leftOpen((array) $get('components'))),
-                                self::leftOpen((array) $get('components')),
-                            )),
+                            ->schema(fn (Get $get): array => array_map(self::toTry(...), self::leftOpen((array) $get('components')))),
                         SalaryBreakupPanel::make(fn (Get $get): ?SalaryBreakup => self::tried($get), 'Enter a CTC to see the salary breakup.'),
                     ]),
             ]);
@@ -178,7 +179,8 @@ class SalaryStructureForm
         $is = fn (string $field, BackedEnum ...$values): Closure => fn (Get $get): bool => in_array(self::value($get($field)), array_map(fn (BackedEnum $value): string => (string) $value->value, $values), true);
         $isPercent = $is('calculation', ...array_filter(SalaryCalculation::cases(), fn (SalaryCalculation $way): bool => $way->isPercent()));
         $isVariable = $is('type', SalaryComponentType::Variable);
-        $isMonthly = $is('type', SalaryComponentType::Earning);
+        $isEarning = $is('type', SalaryComponentType::Earning);
+        $isInput = $is('type', SalaryComponentType::Input);
         $isBasic = $is('category', SalaryComponentCategory::Basic, SalaryComponentCategory::DearnessAllowance);
 
         return Repeater::make('components')
@@ -187,7 +189,14 @@ class SalaryStructureForm
             ->default(fn (): array => SalaryStructureDefinition::forForm(SalaryStructureDefinition::presets()['standard']['components']))
             ->minItems(1)
             ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                if (! self::addsUp($get('ctc_mode')) && SalaryStructureDefinition::addsUp((array) $value)) {
+                try {
+                    $isSplit = self::addsUp($get('ctc_mode')) || ! SalaryStructureDefinition::addsUp(SalaryStructureDefinition::components((array) $value));
+                } catch (DomainException $e) {
+                    // Anything else is said at the field it is about, or when the structure is saved.
+                    $isSplit = $e->getMessage() !== SalaryStructureDefinition::ONE_TAKES_THE_REST;
+                }
+
+                if (! $isSplit) {
                     $fail(SalaryStructureDefinition::ONE_TAKES_THE_REST);
                 }
             })
@@ -211,9 +220,13 @@ class SalaryStructureForm
                     ->required()
                     ->live()
                     ->afterStateUpdated(function (mixed $state, Get $get, Set $set): void {
-                        if (! array_key_exists(self::value($get('calculation')), self::ways($state, $get('../../ctc_mode')))) {
-                            $set('calculation', SalaryCalculation::Fixed->value);
+                        $ways = self::ways($state, $get('../../ctc_mode'));
+
+                        if (! array_key_exists(self::value($get('calculation')), $ways)) {
+                            $set('calculation', isset($ways[SalaryCalculation::Fixed->value]) ? SalaryCalculation::Fixed->value : array_key_first($ways));
                         }
+
+                        $set('not_for', array_values(array_intersect((array) $get('not_for'), array_keys(self::counts($state)))));
                     }),
                 Select::make('category')
                     ->label('Counts as')
@@ -222,19 +235,21 @@ class SalaryStructureForm
                     ->selectablePlaceholder(false)
                     ->required()
                     ->live()
-                    ->visible($is('type', SalaryComponentType::Earning)),
+                    ->visible($isEarning),
                 Select::make('calculation')
                     ->label('Worked out as')
                     ->options(fn (Get $get): array => self::ways($get('type'), $get('../../ctc_mode')))
                     ->default(SalaryCalculation::Fixed->value)
                     ->selectablePlaceholder(false)
                     ->required()
-                    ->live(),
+                    ->live()
+                    ->hidden($isInput),
                 TextInput::make('value')
                     ->label('Percent')
                     ->numeric()
                     ->minValue(0)
-                    ->maxValue(100)
+                    // An allowance can be more than all of Basic, but not more than all of the CTC.
+                    ->maxValue(fn (Get $get): int => SalaryCalculation::tryFrom(self::value($get('calculation')))?->isShareOfPay() ? 100 : 1000)
                     ->suffix('%')
                     ->required()
                     ->live(onBlur: true)
@@ -242,7 +257,7 @@ class SalaryStructureForm
                 Select::make('of')
                     ->label('Percent of')
                     ->multiple()
-                    ->options(fn (Get $get): array => self::monthlyNames((array) $get('../../components'), $get('key')))
+                    ->options(fn (Get $get): array => self::otherNames((array) $get('../../components'), $get('key')))
                     ->placeholder('Choose')
                     ->required()
                     ->live()
@@ -253,7 +268,9 @@ class SalaryStructureForm
                     ->required()
                     ->live(onBlur: true)
                     ->visible($is('calculation', SalaryCalculation::Fixed)),
-                TextInput::make('formula')
+                Textarea::make('formula')
+                    ->rows(2)
+                    ->autosize()
                     ->label(fn (Get $get): string => $isVariable($get) ? 'Formula, for the amount of a year' : 'Formula, for the amount of a month')
                     ->placeholder('e.g. if(work_city == "Mumbai", basic * 50 / 100, basic * 40 / 100)')
                     ->helperText(fn (Get $get): string => 'It can use '.collect(self::formulaNames($get))->keys()->push('what the guide lists')->join(', ', ' and ').'.')
@@ -263,7 +280,7 @@ class SalaryStructureForm
                     ->maxLength(SalaryFormula::LONGEST)
                     ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
                         try {
-                            SalaryFormula::check(['name' => 'Formula', 'type' => self::value($get('type')), 'formula' => $value], array_keys(self::monthlyKeys($get)), self::addsUp($get('../../ctc_mode')));
+                            SalaryFormula::check(['name' => 'Formula', 'type' => self::value($get('type')), 'formula' => $value], array_keys(self::otherKeys($get)), self::addsUp($get('../../ctc_mode')));
                         } catch (DomainException $e) {
                             $fail(Str::ucfirst(Str::after($e->getMessage(), 'Formula: ')));
                         }
@@ -286,17 +303,21 @@ class SalaryStructureForm
                 Toggle::make('editable')
                     ->label('Can be changed on an offer')
                     ->inline(false)
-                    ->hidden($is('calculation', SalaryCalculation::Balance, SalaryCalculation::PerOffer)),
+                    ->hidden(fn (Get $get): bool => $isInput($get) || $is('calculation', SalaryCalculation::Balance, SalaryCalculation::PerOffer)($get)),
                 Toggle::make('pf_wages')
                     ->label('Counts in full for PF')
                     ->inline(false)
                     ->live()
-                    ->visible(fn (Get $get): bool => ClientRegion::isIndia() && $isMonthly($get) && ! $isBasic($get)),
-                Toggle::make('esi_exempt')
-                    ->label('Not counted for ESI')
-                    ->inline(false)
+                    ->visible(fn (Get $get): bool => ClientRegion::isIndia() && $isEarning($get) && ! $isBasic($get)),
+                Select::make('not_for')
+                    ->label('Does not count for')
+                    ->multiple()
+                    ->options(fn (Get $get): array => self::counts($get('type')))
+                    ->placeholder('Counts for all of them')
                     ->live()
-                    ->visible(fn (Get $get): bool => ClientRegion::isIndia() && $isMonthly($get)),
+                    ->afterStateUpdated(fn (?array $state, ?array $old, Get $get, Set $set) => $set('not_for', self::withWhatFollows((array) $state, (array) $old, $get('type'))))
+                    ->columnSpan(['default' => 1, 'md' => 2])
+                    ->visible(fn (Get $get): bool => self::counts($get('type')) !== []),
             ]);
     }
 
@@ -355,15 +376,44 @@ class SalaryStructureForm
     }
 
     /**
-     * The other monthly components on the form, to take a percentage of.
+     * What a kind of component counts for until the administrator leaves it out.
+     *
+     * @return array<string, string>
+     */
+    private static function counts(mixed $type): array
+    {
+        return self::options(SalaryCount::for(self::kind($type), ClientRegion::isIndia()));
+    }
+
+    /**
+     * What goes with something newly left out, as in HumIQ: professional tax and the welfare fund go by the gross pay, and the
+     * ESI limit by what ESI is paid on. It is only filled in, so each can be taken out of the list again.
+     *
+     * @param  array<int, string>  $chosen
+     * @param  array<int, string>  $before
+     * @return array<int, string>
+     */
+    private static function withWhatFollows(array $chosen, array $before, mixed $type): array
+    {
+        $new = array_diff($chosen, $before);
+        $follows = [
+            ...(in_array(SalaryCount::Gross->value, $new, true) ? [SalaryCount::ProfessionalTax->value, SalaryCount::LabourWelfareFund->value] : []),
+            ...(in_array(SalaryCount::InsuranceContributions->value, $new, true) ? [SalaryCount::InsuranceLimit->value] : []),
+        ];
+
+        return array_values(array_unique([...$chosen, ...array_intersect($follows, array_keys(self::counts($type)))]));
+    }
+
+    /**
+     * The other components on the form, to take a percentage of.
      *
      * @param  array<int|string, array<string, mixed>>  $components
      * @return array<string, string>
      */
-    private static function monthlyNames(array $components, ?string $except): array
+    private static function otherNames(array $components, ?string $except): array
     {
         return collect($components)
-            ->filter(fn (array $component): bool => self::value($component['type'] ?? null) === SalaryComponentType::Earning->value && filled($component['name'] ?? null) && filled($component['key'] ?? null) && $component['key'] !== $except)
+            ->filter(fn (array $component): bool => self::kind($component['type'] ?? null) !== SalaryComponentType::Variable && filled($component['name'] ?? null) && filled($component['key'] ?? null) && $component['key'] !== $except)
             ->pluck('name', 'key')
             ->all();
     }
@@ -388,7 +438,7 @@ class SalaryStructureForm
 
     /**
      * The components after the administrator changed how an offer is made: what was taken from the CTC is typed on each
-     * offer, and the other way round the last monthly one takes the rest of the CTC.
+     * offer, and the other way round the last one paid every month takes the rest of the CTC.
      *
      * @param  array<int|string, array<string, mixed>>  $components
      * @return array<int|string, array<string, mixed>>
@@ -401,7 +451,7 @@ class SalaryStructureForm
                 : $component, $components);
         }
 
-        $last = array_key_last(array_filter($components, fn (array $component): bool => self::kind($component['type'] ?? null) === SalaryComponentType::Earning));
+        $last = array_key_last(array_filter($components, fn (array $component): bool => self::kind($component['type'] ?? null) === SalaryComponentType::Earning && ! in_array(SalaryCount::Ctc->value, (array) ($component['not_for'] ?? []), true)));
 
         if ($last !== null && SalaryStructureDefinition::addsUp($components)) {
             $components[$last]['calculation'] = SalaryCalculation::Balance->value;
@@ -411,26 +461,26 @@ class SalaryStructureForm
     }
 
     /**
-     * The monthly components as a formula of the component being edited can name them.
+     * The components as a formula of the one being edited can name them.
      *
      * @return array<string, string> key => name
      */
-    private static function monthlyKeys(Get $get): array
+    private static function otherKeys(Get $get): array
     {
         return SalaryStructureDefinition::formulaNames((array) $get('../../components'));
     }
 
     /**
-     * The names to show under a formula: the pay figures and the other monthly components.
+     * The names to show under a formula: the pay figures and the other components.
      *
      * @return array<string, string> name => what it is
      */
     private static function formulaNames(Get $get): array
     {
         $pay = array_map(fn (array $entry): string => $entry[0], self::payNames($get));
-        $monthly = self::kind($get('type')) === SalaryComponentType::Variable ? [] : array_filter(self::monthlyKeys($get), fn (string $name): bool => $name !== Str::squish((string) $get('name')));
+        $others = self::kind($get('type')) === SalaryComponentType::Variable ? [] : array_filter(self::otherKeys($get), fn (string $name): bool => $name !== Str::squish((string) $get('name')));
 
-        return [...$monthly, ...$pay];
+        return [...$others, ...$pay];
     }
 
     /**
@@ -451,7 +501,7 @@ class SalaryStructureForm
             ->modalHeading('How to write a formula')
             ->modalWidth(Width::ThreeExtraLarge)
             ->modalContent(fn (Get $get): View => view('filament.salary.formula-guide', [
-                'components' => self::kind($get('type')) === SalaryComponentType::Variable ? [] : self::monthlyKeys($get),
+                'components' => self::kind($get('type')) === SalaryComponentType::Variable ? [] : self::otherKeys($get),
                 'pay' => self::payNames($get),
             ]))
             ->modalSubmitAction(false)
@@ -462,14 +512,31 @@ class SalaryStructureForm
      * The components whose amount is typed on each offer, to try the structure with.
      *
      * @param  array<int|string, array<string, mixed>>  $components
-     * @return array<string, string> key on the form => label
+     * @return list<array<string, mixed>>
      */
     private static function leftOpen(array $components): array
     {
         return collect($components)
-            ->filter(fn (array $component): bool => self::value($component['calculation'] ?? null) === SalaryCalculation::PerOffer->value && filled($component['name'] ?? null) && filled($component['key'] ?? null))
-            ->mapWithKeys(fn (array $component): array => [$component['key'] => $component['name'].(self::kind($component['type'] ?? null) === SalaryComponentType::Variable ? ', a year' : ', a month')])
+            ->filter(fn (array $component): bool => (self::value($component['calculation'] ?? null) === SalaryCalculation::PerOffer->value || self::kind($component['type'] ?? null) === SalaryComponentType::Input) && filled($component['name'] ?? null) && filled($component['key'] ?? null))
+            ->values()
             ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $component
+     */
+    private static function toTry(array $component): AmountInput
+    {
+        $kind = self::kind($component['type'] ?? null);
+        $isFigure = $kind === SalaryComponentType::Input;
+
+        return AmountInput::make("try_amounts.{$component['key']}")
+            ->label($component['name'].$kind->per())
+            ->prefix($isFigure ? null : ClientCurrency::symbol())
+            ->placeholder($isFigure ? 'A figure to try' : 'An amount to try')
+            ->minValue(0)
+            ->dehydrated(false)
+            ->live(onBlur: true);
     }
 
     /**
@@ -542,7 +609,29 @@ class SalaryStructureForm
                         ->live()
                         ->visible($on),
                 ] : []),
+                ...($item === StatutoryItem::StatutoryBonus ? [
+                    TextInput::make("{$path}.percent")
+                        ->label('Percent the company pays')
+                        ->numeric()
+                        ->suffix('%')
+                        ->placeholder(fn (): string => 'The least: '.round(self::bonusRule()?->number('minimum_rate') * 100, 2))
+                        ->helperText(fn (): ?string => self::isWithHumiq() ? 'HumIQ has one percentage for the whole company, under Setup centre, Payroll. Enter the same there.' : null)
+                        ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                            $rule = self::bonusRule();
+
+                            if ($rule !== null && is_numeric($value) && ! in_array(round((float) $value, 2), [$least = round($rule->number('minimum_rate') * 100, 2), $most = round($rule->number('maximum_rate') * 100, 2)], true) && ($value < $least || $value > $most)) {
+                                $fail("The law allows a bonus of {$least}% to {$most}%.");
+                            }
+                        })
+                        ->live(onBlur: true)
+                        ->visible($on),
+                ] : []),
             ]);
+    }
+
+    private static function bonusRule(): ?StatutoryRule
+    {
+        return app(StatutoryRules::class)->for(StatutoryItem::StatutoryBonus);
     }
 
     private static function explanation(StatutoryItem $item): string
@@ -551,7 +640,7 @@ class SalaryStructureForm
             StatutoryItem::ProvidentFund => 'All over India. The company and the employee each pay a share, and the company pays the administration and insurance charges.',
             StatutoryItem::StateInsurance => 'All over India, up to a limit of wages. Above it nothing is taken.',
             StatutoryItem::Gratuity => 'All over India. Set aside monthly, paid on leaving.',
-            StatutoryItem::StatutoryBonus => 'All over India, up to a limit of wages. Paid once a year.',
+            StatutoryItem::StatutoryBonus => 'All over India, up to a limit of wages. Paid once a year. For a part paid with the monthly pay add a component that counts as statutory bonus: it is taken off this.',
             StatutoryItem::ProfessionalTax => 'By state. Taken off the pay.',
             StatutoryItem::LabourWelfareFund => 'By state. The company and the employee each pay a share.',
         };
@@ -590,16 +679,18 @@ class SalaryStructureForm
         $variable = $get('try_variable');
         $location = (new Location)->forceFill(['state' => IndianStates::name($get('try_state'))]);
 
-        return app(OfferSalary::class)->withStructure($structure, (float) $ctc, is_numeric($variable) ? (float) $variable : 0.0, ['amounts' => $amounts], $location, null);
+        $breakup = app(OfferSalary::class)->withStructure($structure, (float) $ctc, is_numeric($variable) ? (float) $variable : 0.0, ['amounts' => $amounts], $location, null);
+
+        return $breakup->withWarnings(SalaryStructureHints::of($structure->components, $breakup));
     }
 
     /**
-     * @param  array<int, SalaryComponentType|SalaryComponentCategory|SalaryCalculation>  $cases
+     * @param  array<int, SalaryComponentType|SalaryComponentCategory|SalaryCalculation|SalaryCount>  $cases
      * @return array<string, string>
      */
     private static function options(array $cases): array
     {
-        return collect($cases)->mapWithKeys(fn (SalaryComponentType|SalaryComponentCategory|SalaryCalculation $case): array => [$case->value => $case->label()])->all();
+        return collect($cases)->mapWithKeys(fn (SalaryComponentType|SalaryComponentCategory|SalaryCalculation|SalaryCount $case): array => [$case->value => $case->label()])->all();
     }
 
     private static function value(mixed $state): string

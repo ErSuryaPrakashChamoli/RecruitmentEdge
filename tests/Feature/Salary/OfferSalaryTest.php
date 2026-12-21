@@ -4,12 +4,15 @@ use App\Enums\CandidateStage;
 use App\Enums\OfferStatus;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
+use App\Models\HumiqCatalogue;
 use App\Models\Location;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\SalaryStructure;
 use App\Models\User;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\OfferService;
+use App\Services\Salary\OfferSalary;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Storage;
 
@@ -225,4 +228,64 @@ test('a structure or letter that is switched off cannot be chosen any more', fun
 
 test('a CTC the structure cannot split is refused in plain words', function (): void {
     expect(fn () => offerWithSalary(['offered_ctc' => 5]))->toThrow(DomainException::class, 'too low for the structure');
+});
+
+/**
+ * HumIQ's grades and levels as RMS holds them, and a structure whose allowance goes by the grade.
+ */
+function structureByGrade(): SalaryStructure
+{
+    HumiqCatalogue::factory()->create();
+    app(HumiqCatalogues::class)->forget();
+
+    return tap(test()->structure)->update(['components' => [
+        ['name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],
+        ['name' => 'Grade allowance', 'type' => 'earning', 'calculation' => 'formula', 'formula' => 'lookup(grade, "G1", 1600, "G2", 2400, 0)'],
+        ['name' => 'Special allowance', 'type' => 'earning', 'calculation' => 'balance'],
+    ]]);
+}
+
+test('a formula goes by the HumIQ grade chosen on the offer, and says when none is', function (): void {
+    structureByGrade();
+    $offer = offerWithSalary(['humiq_grade_code' => 'G2'])->refresh();
+    $missing = 'This salary structure goes by the grade in HumIQ, and none is chosen on the offer. Choose it, or the payroll can come to another salary.';
+
+    expect($offer->breakup()->row('grade_allowance')['monthly'])->toEqual(2400)
+        ->and($offer->breakup()->warnings)->not->toContain($missing);
+
+    $this->offers->updateTerms($offer, ['humiq_grade_code' => 'G1']);
+    expect($offer->refresh()->breakup()->row('grade_allowance')['monthly'])->toEqual(1600);
+
+    $this->offers->updateTerms($offer, ['humiq_grade_code' => null]);
+    expect($offer->refresh()->breakup())->row('grade_allowance')->toBeNull()->warnings->toContain($missing);
+});
+
+test('only another choice the structure goes by works the salary out again', function (): void {
+    $structure = structureByGrade();
+    $offer = offerWithSalary(['humiq_grade_code' => 'G2'])->refresh();
+    $structure->update(['components' => array_replace_recursive($structure->components, [0 => ['value' => 40]])]);
+    $pay = fn (array $chosen): array => array_column($this->offers->updateTerms($offer, $chosen)->refresh()->breakup()->rows, 'monthly', 'key');
+
+    // The form sends these with every save.
+    expect($pay(['humiq_grade_code' => 'G2', 'humiq_level_code' => 'L1']))->toMatchArray(['basic' => 25000.0, 'grade_allowance' => 2400.0])
+        ->and($pay(['humiq_grade_code' => 'G1', 'humiq_level_code' => 'L1']))->toMatchArray(['basic' => 20000.0, 'grade_allowance' => 1600.0]);
+});
+
+test('another grade after the release changes nothing in the salary that was offered', function (): void {
+    structureByGrade();
+    $offer = released(offerWithSalary(['humiq_grade_code' => 'G2']));
+
+    $this->offers->updateTerms($offer, ['humiq_grade_code' => 'G1']);
+
+    expect($offer->refresh())->humiq_grade_code->toBe('G1')
+        ->breakup()->row('grade_allowance')->monthly->toEqual(2400);
+});
+
+test('who is older than the age Assam names pays no professional tax on a small income', function (): void {
+    $guwahati = Location::factory()->create(['city' => 'Guwahati', 'state' => 'Assam', 'country' => 'India']);
+    $tax = fn (int $ctc, array $options): ?float => app(OfferSalary::class)->withStructure($this->structure, $ctc, 0, $options, $guwahati, '2027-02-01')->row('pt')['yearly'] ?? null;
+
+    expect($tax(420000, []))->toEqual(2496)
+        ->and($tax(420000, ['above_exempt_age' => true]))->toBeNull()
+        ->and($tax(900000, ['above_exempt_age' => true]))->toEqual(2496);
 });

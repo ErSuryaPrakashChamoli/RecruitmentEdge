@@ -104,7 +104,7 @@ class HandOverToHumiqAction
         $typed = collect($offer->salary_options['amounts'] ?? [])
             ->map(fn (mixed $amount, string $key): ?array => $breakup->row($key))
             ->filter(fn (?array $row): bool => $row !== null && $row['monthly'] !== null)
-            ->map(fn (array $row): string => "{$row['label']} ".OfferCompensation::money($row['monthly']).' a month');
+            ->map(fn (array $row): string => $row['group'] === SalaryBreakup::FIGURE ? "{$row['label']} {$row['monthly']} (for the formulas)" : "{$row['label']} ".OfferCompensation::money($row['monthly']).' a month');
         $leftOut = array_map(fn (string $item): string => StatutoryItem::from($item)->shortLabel(), array_keys(array_filter($breakup->statutoryItems(), fn (bool $given): bool => ! $given)));
 
         $inside = array_filter([

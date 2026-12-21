@@ -21,6 +21,7 @@ final readonly class SalaryTerms
      * @param  array<int, string>  $leftOut  statutory items left out for this person (StatutoryItem values)
      * @param  bool  $inIndia  outside India no statutory item applies
      * @param  array<string, string|null>  $position  about the position, for formulas (SalaryFormula::POSITION)
+     * @param  bool  $aboveExemptAge  older than the age from which the state takes no professional tax on a small income
      */
     public function __construct(
         public float $ctc,
@@ -35,6 +36,7 @@ final readonly class SalaryTerms
         public bool $withDisability = false,
         public bool $inIndia = true,
         public array $position = [],
+        public bool $aboveExemptAge = false,
     ) {}
 
     /**
@@ -76,6 +78,16 @@ final readonly class SalaryTerms
     public function isInsideCtc(StatutoryItem $item): bool
     {
         return $item->isInsideCtc($this->statutory[$item->value] ?? []);
+    }
+
+    /**
+     * The statutory bonus the company pays, in percent of the wages; null for the least the law asks for.
+     */
+    public function bonusPercent(): ?float
+    {
+        $percent = $this->statutory[StatutoryItem::StatutoryBonus->value]['percent'] ?? null;
+
+        return is_numeric($percent) ? (float) $percent : null;
     }
 
     /**

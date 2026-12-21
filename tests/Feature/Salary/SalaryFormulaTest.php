@@ -92,12 +92,13 @@ test('a formula that cannot be worked out is refused when the structure is saved
 })->with([
     'nothing typed' => [' ', 'By formula: enter the formula.'],
     'a percent sign' => ['basic * 40%', 'not percent'],
-    'an unknown name' => ['basic + grade', 'there is no "grade" a formula can use'],
+    'an unknown name' => ['basic + scale', 'there is no "scale" a formula can use'],
+    'what only HumIQ knows' => ['basic + grade_rank', 'cannot use "grade_rank", the rank of the grade, which HumIQ does not tell. Use grade instead.'],
     'itself' => ['by_formula + 1', 'itself worked out from By formula'],
     'what is left after it' => ['special_allowance * 2', 'is worked out from Special allowance, but Special allowance is what is left after it'],
     'round in a circle' => ['food * 2', 'itself worked out from By formula', [['name' => 'Food', 'calculation' => 'formula', 'formula' => 'by_formula / 2']]],
     'monthly pay in the variable pay' => ['basic * 2', 'cannot use "basic"', [], 'variable'],
-    'too long' => [str_repeat('1 + ', 130).'1', 'up to 500 characters'],
+    'too long' => [str_repeat('1 + ', 510).'1', 'up to 2000 characters'],
 ]);
 
 test('a formula that fails for one person says which component and why', function (): void {

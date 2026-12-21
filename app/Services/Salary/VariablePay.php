@@ -45,7 +45,7 @@ final class VariablePay
         $amount = match (SalaryCalculation::from($component['calculation'])) {
             SalaryCalculation::PercentOfCtc => $ctc * (float) $component['value'] / 100,
             SalaryCalculation::Fixed => (float) $component['value'],
-            SalaryCalculation::Formula => SalaryFormula::evaluate($component, ['ctc_annual' => $ctc, 'ctc_monthly' => round($ctc / 12, 2), ...SalaryFormula::position($position)]),
+            SalaryCalculation::Formula => SalaryFormula::evaluate($component, ['ctc_annual' => $ctc, 'ctc_monthly' => round($ctc / 12, 2), ...SalaryFormula::onAnOffer($position)]),
             default => 0.0,
         };
         $amount = isset($component['minimum']) ? max($amount, (float) $component['minimum']) : $amount;

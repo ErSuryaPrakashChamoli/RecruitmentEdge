@@ -5,6 +5,7 @@ use App\Filament\Pages\StatutoryRulesPage;
 use App\Models\Employee;
 use App\Models\StatutoryRuleChange;
 use App\Models\User;
+use App\Services\Salary\StatutoryMath;
 use App\Services\Salary\StatutoryRules;
 use App\Services\Salary\StatutoryRuleText;
 use Database\Seeders\RolePermissionSeeder;
@@ -139,4 +140,45 @@ test('a change recorded by mistake can be taken back', function (): void {
         ->assertNotified('Change taken back');
 
     expect(StatutoryRuleChange::query()->whereKey($change->id)->exists())->toBeFalse();
+});
+
+test('a welfare fund by bands of pay can be recorded, for a pay from an amount on', function (): void {
+    Livewire::test(StatutoryRulesPage::class)
+        ->callAction(TestAction::make('change')->table('lwf-MH'), data: [
+            'effective_from' => '2027-04-01',
+            'levied' => true,
+            'months' => [6, 12],
+            'by' => 'bands',
+            'bands' => [['up_to' => 3000, 'employee' => 6, 'employer' => 18], ['up_to' => null, 'employee' => 12, 'employer' => 36]],
+            'wage_floor' => 1000,
+            'change_source' => 'G.R. 1',
+        ])
+        ->assertHasNoFormErrors()
+        ->assertNotified('Change recorded');
+
+    $rule = app(StatutoryRules::class)->for('lwf', 'MH', '2027-04-01');
+    $yearly = fn (float $wages, string $of): float => array_sum(array_column(StatutoryMath::labourWelfareFund($wages, $rule), $of));
+
+    expect($rule->parameters)->toMatchArray(['slabs' => [[3000, 6, 18], [null, 12, 36]], 'wage_floor' => 1000])->not->toHaveKeys(['employee_amount', 'employer_amount'])
+        ->and([$yearly(500, 'employee'), $yearly(3000, 'employee'), $yearly(20000, 'employer')])->toEqual([0, 12, 72]);
+});
+
+test('an age from which a state takes no professional tax can be recorded', function (): void {
+    Livewire::test(StatutoryRulesPage::class)
+        ->callAction(TestAction::make('change')->table('pt-MH'), data: ['effective_from' => '2027-04-01', 'exempt_above_age' => 65, 'exempt_max_annual_income' => 400000, 'change_source' => 'Act 1'])
+        ->assertHasNoFormErrors();
+
+    expect(app(StatutoryRules::class)->for('pt', 'MH', '2027-04-01')->parameters)->toMatchArray(['exempt_above_age' => 65, 'exempt_max_annual_income' => 400000]);
+});
+
+test('a rate nobody touched keeps its exact value when another one is changed', function (): void {
+    $before = app(StatutoryRules::class)->for('bonus')->number('minimum_rate');
+
+    Livewire::test(StatutoryRulesPage::class)
+        ->callAction(TestAction::make('change')->table('bonus'), data: ['effective_from' => '2027-04-01', 'calculation_ceiling' => 10000, 'change_source' => 'S.O. 1'])
+        ->assertHasNoFormErrors();
+
+    expect(app(StatutoryRules::class)->for('bonus', null, '2027-04-01'))
+        ->number('minimum_rate')->toBe($before)
+        ->number('calculation_ceiling')->toEqual(10000);
 });

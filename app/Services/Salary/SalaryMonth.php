@@ -5,6 +5,7 @@ namespace App\Services\Salary;
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentCategory;
 use App\Enums\SalaryComponentType;
+use App\Enums\SalaryCount;
 use App\Enums\StatutoryItem;
 use Closure;
 use DomainException;
@@ -25,6 +26,8 @@ use DomainException;
  *   Where rounding makes one take turns for ever, the higher amount stays, so the CTC is never exceeded. One that stayed
  *   while the others still moved goes back to what is due when the month holds with it.
  * - ESI and the statutory bonus are worked out as if due, and dropped when the pay that leaves is above their limit.
+ * - What each amount goes by is what the administrator lets a component count for (SalaryCount). A reimbursement is pay, but
+ *   no wages. The bonus paid every month is taken off the bonus still to set aside.
  * - The welfare fund is given from outside (SalaryCalculator::settled). It is nothing for a state without one.
  */
 final class SalaryMonth
@@ -43,6 +46,9 @@ final class SalaryMonth
     /** @var array<string, float> what each component comes to, by key; the deductions too */
     public private(set) array $amounts = [];
 
+    /** @var array<int, string> keys of the components whose formula came to less than nothing, so they are paid as 0 */
+    public private(set) array $belowZero = [];
+
     /** The company's share of PF. */
     public private(set) float $pf = 0.0;
 
@@ -57,7 +63,11 @@ final class SalaryMonth
 
     public private(set) float $esiEmployee = 0.0;
 
+    /** The wages the contributions to ESI go by. */
     public private(set) float $esiWages = 0.0;
+
+    /** The wages that decide whether ESI covers the person at all. */
+    public private(set) float $esiLimitWages = 0.0;
 
     public private(set) float $gratuity = 0.0;
 
@@ -66,6 +76,9 @@ final class SalaryMonth
 
     /** The wages the statutory bonus goes by. */
     public private(set) float $bonusWages = 0.0;
+
+    /** The statutory bonus already paid with the pay of the month. */
+    public private(set) float $bonusPaid = 0.0;
 
     /** Wages under the Labour Codes over all the pay. */
     public private(set) float $wages = 0.0;
@@ -81,11 +94,17 @@ final class SalaryMonth
     /** @var array<int, string> the SHARES that are part of the CTC */
     private readonly array $inside;
 
-    /** @var array<string, array<string, mixed>> the monthly components and the benefits, in the order they are worked out */
+    /** @var array<string, array<string, mixed>> all but the variable pay and the figures for formulas, in the order they are worked out */
     private readonly array $parts;
 
-    /** @var array<string, array<string, mixed>> */
+    /** @var array<string, array<string, mixed>> what is paid to the person every month */
+    private readonly array $paid;
+
+    /** @var array<string, array<string, mixed>> of these, the ones that are wages: all but the reimbursements */
     private readonly array $earnings;
+
+    /** @var array<string, float> the figures typed for the formulas, by key */
+    private readonly array $inputs;
 
     /** @var array<string, string|null> formula by key, null where an amount is typed */
     private readonly array $formulas;
@@ -107,9 +126,13 @@ final class SalaryMonth
     {
         $this->addsUp = SalaryStructureDefinition::addsUp($terms->components);
         $this->month = $this->addsUp ? 0.0 : round($terms->ctc / 12, 2);
-        $this->parts = $this->inOrder(array_filter($terms->components, fn (array $component): bool => in_array($component['type'], [SalaryComponentType::Earning->value, SalaryComponentType::Benefit->value], true)));
+        $ofType = fn (SalaryComponentType ...$types): array => array_filter($terms->components, fn (array $component): bool => in_array(SalaryComponentType::from($component['type']), $types, true));
+        $inputs = array_column($ofType(SalaryComponentType::Input), null, 'key');
+        $this->inputs = array_map(fn (array $component): float => (float) ($terms->amounts[$component['key']] ?? 0), $inputs);
+        $this->parts = $this->inOrder($ofType(SalaryComponentType::Earning, SalaryComponentType::Reimbursement, SalaryComponentType::Benefit, SalaryComponentType::Deduction));
+        $this->paid = array_filter($this->parts, fn (array $component): bool => SalaryComponentType::from($component['type'])->isPaidMonthly());
         $this->earnings = array_filter($this->parts, fn (array $component): bool => $component['type'] === SalaryComponentType::Earning->value);
-        $this->formulas = array_map(fn (array $component): ?string => $this->isTyped($component) ? null : ComponentFormulas::for($component, $this->parts, $terms->statutory), $this->parts);
+        $this->formulas = array_map(fn (array $component): ?string => $this->isTyped($component) ? null : ComponentFormulas::for($component, $this->parts + $inputs, $terms->statutory), $this->parts);
         $this->wagesRule = $terms->inIndia ? $rules->for(StatutoryRules::WAGES, null, $terms->on) : null;
 
         $this->inside = array_keys(array_filter([
@@ -126,16 +149,19 @@ final class SalaryMonth
     }
 
     /**
-     * @return array<string, float>
+     * Everything paid for the month, before anything is taken off.
      */
-    public function earnings(): array
-    {
-        return array_intersect_key($this->amounts, $this->earnings);
-    }
-
     public function gross(): float
     {
-        return (float) array_sum($this->earnings());
+        return $this->sumOf($this->amounts, $this->countedFor(SalaryCount::Gross));
+    }
+
+    /**
+     * The part of the pay something goes by: professional tax, the welfare fund, income tax.
+     */
+    public function wagesFor(SalaryCount $count): float
+    {
+        return $this->sumOf($this->amounts, array_intersect($this->countedFor($count), array_keys($this->earnings)));
     }
 
     private function settle(): void
@@ -185,18 +211,20 @@ final class SalaryMonth
         $run = $this->givenBack($run, $taken, $assumed);
         $used = $run['used'];
         $this->amounts = $run['amounts'];
+        $this->belowZero = $run['belowZero'];
         $this->pf = $used['pf'] ?? $run['due']['pf'];
         $this->pfCharges = $used['charges'] ?? $run['due']['charges'];
         $this->pfWages = $this->pfWagesOf($run['amounts']);
-        $this->esiWages = $this->esiWagesOf($run['amounts']);
+        $this->esiWages = $this->esiWagesOf($run['amounts'], SalaryCount::InsuranceContributions);
+        $this->esiLimitWages = $this->esiWagesOf($run['amounts'], SalaryCount::InsuranceLimit);
         $this->esiEmployer = $used['esi'] ?? $run['esi']['employer'];
         $this->esiEmployee = $run['esi']['employee'];
         $this->hasEsi = $run['covered']['esi'];
-        $this->wages = $this->wagesOf($run['amounts'], array_keys($this->earnings), $this->core());
+        $this->wages = $this->allWagesOf($run['amounts']);
         $this->gratuity = $used['gratuity'] ?? $run['due']['gratuity'];
         $this->bonusWages = $this->bonusWagesOf($run['amounts']);
+        $this->bonusPaid = $this->bonusPaidIn($run['amounts']);
         $this->bonus = $used['bonus'] ?? ($run['covered']['bonus'] ? $run['due']['bonus'] : 0.0);
-        $this->amounts += $this->deductions();
     }
 
     /**
@@ -235,11 +263,12 @@ final class SalaryMonth
      *
      * @param  array<string, float|null>  $taken  by SHARES, and the gratuity
      * @param  array<int, string>  $assumed  the LIMITED shares still worked out as if the pay were within their limit
-     * @return array{amounts: array<string, float>, used: array<string, float|null>, due: array<string, float>, esi: array{covered: bool, employee: float, employer: float}, covered: array{esi: bool, bonus: bool}}
+     * @return array{amounts: array<string, float>, belowZero: array<int, string>, used: array<string, float|null>, due: array<string, float>, esi: array{covered: bool, employee: float, employer: float}, covered: array{esi: bool, bonus: bool}}
      */
     private function run(array $taken, array $assumed): array
     {
         $amounts = [];
+        $belowZero = [];
         $used = array_fill_keys(array_keys(self::SHARES), null);
         $share = function (string $share) use (&$amounts, &$used, $taken): float {
             return in_array($share, $this->inside, true) ? $used[$share] = $taken[$share] ?? $this->dueOn($amounts)[$share] : 0.0;
@@ -248,7 +277,13 @@ final class SalaryMonth
 
         foreach ($this->parts as $key => $component) {
             $formula = $this->formulas[$key];
-            $amount = self::whole($formula !== null ? SalaryFormula::evaluate([...$component, 'formula' => $formula], $known) : (float) ($this->terms->amounts[$key] ?? 0));
+            $amount = $formula !== null ? SalaryFormula::evaluate([...$component, 'formula' => $formula], $known) : (float) ($this->terms->amounts[$key] ?? 0);
+
+            if ($amount < 0) {
+                $belowZero[] = $key;
+            }
+
+            $amount = self::whole($amount);
             $names = SalaryFormula::names((string) $formula);
 
             if ($key === $this->givesGratuity && array_intersect(['gratuity_ctc', 'gross_monthly'], $names) === []) {
@@ -268,6 +303,7 @@ final class SalaryMonth
 
         return [
             'amounts' => $amounts,
+            'belowZero' => $belowZero,
             'used' => [...$used, 'gratuity' => $this->gratuityComesOff ? $taken['gratuity'] : null],
             'due' => [...$due, ...$nothing, 'gratuity' => $this->gratuityOn($amounts)],
             'esi' => $esi,
@@ -298,51 +334,30 @@ final class SalaryMonth
      */
     private function known(array &$amounts, Closure $share, float $gratuity): Closure
     {
-        $position = SalaryFormula::position($this->terms->position);
+        $onAnOffer = SalaryFormula::onAnOffer($this->terms->position);
         $inside = $this->gratuityComesOff ? $gratuity : 0.0;
 
-        return function (string $name) use (&$amounts, $share, $inside, $position): float|string|null {
+        return function (string $name) use (&$amounts, $share, $inside, $onAnOffer): float|string|null {
             return match (true) {
                 array_key_exists($name, $amounts) => $amounts[$name],
+                array_key_exists($name, $this->inputs) => $this->inputs[$name],
                 $name === 'ctc_annual' => $this->terms->ctc,
                 $name === 'ctc_monthly' => $this->month,
                 $name === 'gross_monthly' => $this->addsUp
-                    ? (float) array_sum(array_intersect_key($amounts, $this->earnings))
+                    ? $this->sumOf($amounts, $this->countedFor(SalaryCount::Gross))
                     : round($this->month - array_sum(array_map($share, array_keys(self::SHARES))) - $this->fund - $inside, 2),
                 $name === 'variable_target_annual' => $this->terms->variable,
                 $name === 'pf_employer' => $share('pf'),
                 $name === 'esi_employer' => $share('esi'),
                 $name === 'gratuity_ctc' => $inside,
-                default => $position[$name] ?? null,
+                default => $onAnOffer[$name] ?? null,
             };
         };
     }
 
     /**
-     * What is taken off the pay besides the statutory items. Nothing is worked out from it, so it comes last.
-     *
-     * @return array<string, float>
-     */
-    private function deductions(): array
-    {
-        $amounts = $this->amounts;
-        $paid = array_intersect_key(['pf' => $this->pf, 'charges' => $this->pfCharges, 'esi' => $this->esiEmployer, 'bonus' => $this->bonus], array_flip($this->inside));
-        $known = $this->known($amounts, fn (string $share): float => $paid[$share] ?? 0.0, $this->gratuity);
-        $deductions = [];
-
-        foreach ($this->terms->components as $component) {
-            if ($component['type'] === SalaryComponentType::Deduction->value) {
-                $formula = $this->isTyped($component) ? null : ComponentFormulas::for($component, $this->parts, $this->terms->statutory);
-                $deductions[$component['key']] = self::whole($formula !== null ? SalaryFormula::evaluate([...$component, 'formula' => $formula], $known) : (float) ($this->terms->amounts[$component['key']] ?? 0));
-            }
-        }
-
-        return $deductions;
-    }
-
-    /**
      * The components as the administrator put them, but none before what it is worked out from, and the one that takes the
-     * rest last. A benefit can be taken from a gross pay that is added up, so there the benefits follow the pay.
+     * rest last. What is not paid out can be taken from a gross pay that is added up, so there it follows the pay.
      *
      * @param  array<int, array<string, mixed>>  $components
      * @return array<string, array<string, mixed>>
@@ -352,7 +367,7 @@ final class SalaryMonth
         $components = array_column($components, null, 'key');
 
         if ($this->addsUp) {
-            uasort($components, fn (array $a, array $b): int => ($a['type'] === SalaryComponentType::Benefit->value) <=> ($b['type'] === SalaryComponentType::Benefit->value));
+            uasort($components, fn (array $a, array $b): int => SalaryComponentType::from($b['type'])->isPaidMonthly() <=> SalaryComponentType::from($a['type'])->isPaidMonthly());
         }
 
         $isLast = fn (array $component): bool => $component['calculation'] === SalaryCalculation::Balance->value;
@@ -363,7 +378,7 @@ final class SalaryMonth
             }
 
             // A structure whose components go round in a circle cannot be saved (SalaryStructureDefinition).
-            foreach (SalaryStructureDefinition::takenFrom($components[$key], $components) as $before) {
+            foreach (array_intersect(SalaryStructureDefinition::takenFrom($components[$key], $components), array_keys($components)) as $before) {
                 $put($before);
             }
 
@@ -378,25 +393,37 @@ final class SalaryMonth
     }
 
     /**
-     * The last monthly component worked out from the CTC less other components; null when there is none.
+     * The last part of the CTC paid every month that is worked out from the CTC less other components; null when there is
+     * none.
      */
     private function takesTheRest(): ?string
     {
-        return array_find_key(array_reverse($this->earnings, true), function (array $component, string $key): bool {
+        $others = [...array_keys($this->parts), ...array_keys($this->inputs)];
+
+        return array_find_key(array_reverse($this->paidInsideTheCtc(), true), function (array $component, string $key) use ($others): bool {
             $uses = $this->formulas[$key] !== null ? SalaryFormula::names($this->formulas[$key]) : [];
 
-            return array_intersect($uses, ['ctc_monthly', 'ctc_annual', 'gross_monthly']) !== [] && array_intersect($uses, array_diff(array_keys($this->parts), [$key])) !== [];
+            return array_intersect($uses, SalaryFormula::OF_THE_CTC) !== [] && array_intersect($uses, array_diff($others, [$key])) !== [];
         });
     }
 
     /**
-     * The only monthly component, when it is worked out from the CTC: all that is left of the CTC is that one.
+     * The only part of the CTC paid every month, when it is worked out from the CTC: all that is left of the CTC is that one.
      */
     private function onlyFromTheCtc(): ?string
     {
-        $key = count($this->earnings) === 1 ? array_key_first($this->earnings) : null;
+        $paid = $this->paidInsideTheCtc();
+        $key = count($paid) === 1 ? array_key_first($paid) : null;
 
-        return $key !== null && $this->formulas[$key] !== null && array_intersect(SalaryFormula::names($this->formulas[$key]), ['ctc_monthly', 'ctc_annual', 'gross_monthly']) !== [] ? $key : null;
+        return $key !== null && $this->formulas[$key] !== null && array_intersect(SalaryFormula::names($this->formulas[$key]), SalaryFormula::OF_THE_CTC) !== [] ? $key : null;
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function paidInsideTheCtc(): array
+    {
+        return array_filter($this->paid, fn (array $component): bool => SalaryStructureDefinition::countsFor($component, SalaryCount::Ctc));
     }
 
     /**
@@ -408,13 +435,37 @@ final class SalaryMonth
     }
 
     /**
+     * @return array<int, string> keys of what is paid every month and counts for something
+     */
+    private function countedFor(SalaryCount $count): array
+    {
+        return array_keys(array_filter($this->paid, fn (array $component): bool => SalaryStructureDefinition::countsFor($component, $count)));
+    }
+
+    /**
      * @return array<int, string> keys of the components that are wages in full
      */
     private function core(): array
     {
-        $core = (array) ($this->wagesRule->parameters['core'] ?? ['basic', 'da']);
+        return $this->ofCategory((array) ($this->wagesRule->parameters['core'] ?? ['basic', 'da']));
+    }
 
-        return array_keys(array_filter($this->earnings, fn (array $component): bool => in_array($component['category'], $core, true)));
+    /**
+     * @param  array<int, string>  $categories  SalaryComponentCategory values
+     * @return array<int, string> keys
+     */
+    private function ofCategory(array $categories): array
+    {
+        return array_keys(array_filter($this->earnings, fn (array $component): bool => in_array($component['category'], $categories, true)));
+    }
+
+    /**
+     * @param  array<string, float>  $amounts
+     * @param  array<int, string>  $keys
+     */
+    private function sumOf(array $amounts, array $keys): float
+    {
+        return round((float) array_sum(array_intersect_key($amounts, array_flip($keys))), 2);
     }
 
     /**
@@ -424,9 +475,21 @@ final class SalaryMonth
      */
     private function wagesOf(array $amounts, array $counted, array $core): float
     {
-        $sum = fn (array $keys): float => round((float) array_sum(array_intersect_key($amounts, array_flip($keys))), 2);
+        return $this->wagesRule !== null
+            ? StatutoryMath::wages($this->sumOf($amounts, $core), $this->sumOf($amounts, $counted), $this->wagesRule)
+            : $this->sumOf($amounts, $core);
+    }
 
-        return $this->wagesRule !== null ? StatutoryMath::wages($sum($core), $sum($counted), $this->wagesRule) : $sum($core);
+    /**
+     * Wages over all the pay, reimbursements included, as the gratuity goes by.
+     *
+     * @param  array<string, float>  $amounts
+     */
+    private function allWagesOf(array $amounts): float
+    {
+        $counted = $this->countedFor(SalaryCount::Gross);
+
+        return $this->wagesOf($amounts, $counted, array_intersect($counted, $this->core()));
     }
 
     /**
@@ -434,15 +497,20 @@ final class SalaryMonth
      */
     private function pfWagesOf(array $amounts): float
     {
-        return $this->wagesOf($amounts, array_keys($this->earnings), array_keys(array_filter($this->earnings, SalaryStructureDefinition::countsForPf(...))));
+        $inFull = array_keys(array_filter($this->earnings, SalaryStructureDefinition::countsForPf(...)));
+        $counted = array_unique([...array_intersect($this->countedFor(SalaryCount::Gross), array_keys($this->earnings)), ...$inFull]);
+
+        // Before the Labour Codes, and outside them, only what counts in full.
+        return $this->wagesOf($amounts, $counted, $this->wagesRule !== null ? array_unique([...$inFull, ...$this->core()]) : $inFull);
     }
 
     /**
      * @param  array<string, float>  $amounts
+     * @param  SalaryCount  $count  the contributions, or the limit of wages
      */
-    private function esiWagesOf(array $amounts): float
+    private function esiWagesOf(array $amounts, SalaryCount $count): float
     {
-        $counted = array_keys(array_filter($this->earnings, SalaryStructureDefinition::countsForEsi(...)));
+        $counted = $this->countedFor($count);
 
         return $this->wagesOf($amounts, $counted, array_intersect($counted, $this->core()));
     }
@@ -454,14 +522,14 @@ final class SalaryMonth
      */
     private function esiOn(array $amounts, bool $assumed): array
     {
-        $wages = $this->esiWagesOf($amounts);
         $rule = $this->terms->gives(StatutoryItem::StateInsurance) ? $this->rules->countryRule(StatutoryItem::StateInsurance, $this->terms->on) : null;
+        $wages = $this->esiWagesOf($amounts, SalaryCount::InsuranceContributions);
+        $limited = $this->esiWagesOf($amounts, SalaryCount::InsuranceLimit);
+        $isCovered = $rule !== null && ($assumed ? $wages > 0 : $limited > 0 && $limited <= StatutoryMath::insuranceCeiling($rule, $this->terms->withDisability));
 
-        if ($rule === null || $wages <= 0 || (! $assumed && $wages > StatutoryMath::insuranceCeiling($rule, $this->terms->withDisability))) {
-            return ['covered' => false, 'employee' => 0.0, 'employer' => 0.0];
-        }
-
-        return ['covered' => true, ...StatutoryMath::stateInsurance($wages, $rule)];
+        return $isCovered
+            ? ['covered' => true, ...StatutoryMath::stateInsurance($wages, $limited, $rule)]
+            : ['covered' => false, 'employee' => 0.0, 'employer' => 0.0];
     }
 
     /**
@@ -470,7 +538,7 @@ final class SalaryMonth
     private function gratuityOn(array $amounts): float
     {
         return $this->terms->gives(StatutoryItem::Gratuity)
-            ? StatutoryMath::gratuity($this->wagesOf($amounts, array_keys($this->earnings), $this->core()), $this->rules->countryRule(StatutoryItem::Gratuity, $this->terms->on))
+            ? StatutoryMath::gratuity($this->allWagesOf($amounts), $this->rules->countryRule(StatutoryItem::Gratuity, $this->terms->on))
             : 0.0;
     }
 
@@ -479,20 +547,26 @@ final class SalaryMonth
      */
     private function bonusWagesOf(array $amounts): float
     {
-        $counted = array_filter($this->earnings, fn (array $component): bool => in_array($component['category'], self::BONUS_WAGES, true));
-
-        return round((float) array_sum(array_intersect_key($amounts, $counted)), 2);
+        return $this->sumOf($amounts, $this->ofCategory(self::BONUS_WAGES));
     }
 
     /**
-     * The statutory bonus of the month, as if the pay were within its limit.
+     * @param  array<string, float>  $amounts
+     */
+    private function bonusPaidIn(array $amounts): float
+    {
+        return $this->sumOf($amounts, $this->ofCategory([SalaryComponentCategory::Bonus->value]));
+    }
+
+    /**
+     * The statutory bonus to set aside for the month, as if the pay were within its limit.
      *
      * @param  array<string, float>  $amounts
      */
     private function bonusOn(array $amounts): float
     {
         return $this->terms->gives(StatutoryItem::StatutoryBonus)
-            ? StatutoryMath::bonus($this->bonusWagesOf($amounts), $this->rules->countryRule(StatutoryItem::StatutoryBonus, $this->terms->on))
+            ? StatutoryMath::bonus($this->bonusWagesOf($amounts), $this->bonusPaidIn($amounts), $this->rules->countryRule(StatutoryItem::StatutoryBonus, $this->terms->on), $this->terms->bonusPercent())
             : 0.0;
     }
 

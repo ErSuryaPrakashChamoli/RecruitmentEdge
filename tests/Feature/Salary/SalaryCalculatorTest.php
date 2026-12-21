@@ -321,9 +321,10 @@ test('a structure that cannot be worked out is refused', function (array $compon
     expect(fn () => ownStructure($components))->toThrow(DomainException::class, $message);
 })->with([
     'two that are taken from each other' => [[['name' => 'A', 'key' => 'a', 'calculation' => 'percent_of_components', 'value' => 10, 'of' => ['b']], ['name' => 'B', 'key' => 'b', 'calculation' => 'percent_of_components', 'value' => 10, 'of' => ['a']]], 'A is worked out from something that is itself worked out from A.'],
-    'one that is taken from the rest' => [[['name' => 'A', 'calculation' => 'percent_of_components', 'value' => 10, 'of' => ['new:rest']], ['name' => 'Other', 'key' => 'other', 'calculation' => 'percent_of_components', 'value' => 10, 'of' => ['special_allowance']]], 'choose the monthly components it is a percentage of'],
+    'one that is taken from the rest' => [[['name' => 'A', 'calculation' => 'percent_of_components', 'value' => 10, 'of' => ['new:rest']], ['name' => 'Other', 'key' => 'other', 'calculation' => 'percent_of_components', 'value' => 10, 'of' => ['special_allowance']]], 'choose the components it is a percentage of'],
     'one that is taken from itself' => [[['name' => 'A', 'key' => 'a', 'calculation' => 'percent_of_components', 'value' => 10, 'of' => ['a']]], 'A cannot be a percentage of itself'],
-    'nothing chosen to take it from' => [[['name' => 'A', 'calculation' => 'percent_of_components', 'value' => 10]], 'A: choose the monthly components it is a percentage of'],
+    'one that is more than all of the CTC' => [[['name' => 'A', 'calculation' => 'percent_of_ctc', 'value' => 101]], 'A: a percentage cannot be more than 100.'],
+    'nothing chosen to take it from' => [[['name' => 'A', 'calculation' => 'percent_of_components', 'value' => 10]], 'A: choose the components it is a percentage of'],
     'variable pay from the monthly pay' => [[['name' => 'Basic', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50], ['name' => 'Incentive', 'type' => 'variable', 'calculation' => 'percent_of_basic', 'value' => 10]], 'Incentive: variable pay is a percentage of the CTC'],
     'variable pay that is all of the CTC' => [[['name' => 'Incentive', 'type' => 'variable', 'calculation' => 'percent_of_ctc', 'value' => 60], ['name' => 'Bonus', 'type' => 'variable', 'calculation' => 'percent_of_ctc', 'value' => 40]], 'nothing is left for the monthly pay'],
 ]);
@@ -367,13 +368,18 @@ test('the breakup says which statutory items the pay has and which it is agreed 
 ]);
 
 test('figures that are not confirmed are used, and the person who makes the offer is told', function (): void {
+    $breakup = breakupOf(600000, with: ['state' => 'MN']);
+
+    expect($breakup->row('pt')['yearly'])->toEqual(2500)
+        ->and($breakup->warnings)->toContain('The professional tax figures for Manipur are not confirmed. An administrator can see why, and correct them, under Statutory Rules.')
+        ->and(breakupOf(600000, with: ['state' => 'MH'])->warnings)->toBe([]);
+});
+
+test('a state that levies professional tax without rates in HumIQ takes nothing, and it is said', function (): void {
     $breakup = breakupOf(600000, with: ['state' => 'ML']);
 
-    // The gross is about 5.5 lakh a year here (above 5 lakh: 1,500), and about 4.5 lakh in the second one (above 3 lakh: 1,000).
-    expect($breakup->row('pt')['yearly'])->toEqual(1500)
-        ->and(breakupOf(500000, with: ['state' => 'ML'])->row('pt')['yearly'])->toEqual(1000)
-        ->and($breakup->warnings)->toContain('The professional tax figures for Meghalaya are not confirmed. An administrator can see why, and correct them, under Statutory Rules.')
-        ->and(breakupOf(600000, with: ['state' => 'MH'])->warnings)->toBe([]);
+    expect($breakup->row('pt'))->toBeNull()
+        ->and($breakup->warnings)->toContain('Meghalaya levies professional tax, but its rates are not on record. An administrator can add them under Statutory Rules.');
 });
 
 /**
@@ -384,8 +390,9 @@ test('the professional tax of a state follows its schedule', function (string $s
 
     expect(round(array_sum(StatutoryMath::professionalTax($gross, $rule, woman: false)), 2))->toEqualWithDelta($year, 0.05);
 })->with([
-    'Manipur since 2020: up to 2 lakh a year' => ['MN', 15000, 1800],
-    'Manipur since 2020: up to 1 lakh a year' => ['MN', 8000, 0],
+    'Manipur, the bands of HumIQ: above 1.25 lakh a year' => ['MN', 15000, 2500],
+    'Manipur, the bands of HumIQ: up to 1 lakh a year' => ['MN', 8000, 2000],
+    'Manipur, the bands of HumIQ: up to 50,000 a year' => ['MN', 4000, 0],
     'Kerala: 1,00,000 to 1,24,999 in half a year' => ['KL', 20000, 2000],
     'Kerala: above 1,25,000 in half a year' => ['KL', 21000, 2500],
     'Karnataka: 300 in February' => ['KA', 25000, 2500],
@@ -393,3 +400,75 @@ test('the professional tax of a state follows its schedule', function (string $s
     'Punjab: above the income that is free of income tax' => ['PB', 40000, 2400],
     'Punjab: below it' => ['PB', 39000, 0],
 ]);
+
+/**
+ * @param  array<string, mixed>  $rest
+ * @param  array<int, array<string, mixed>>  $more
+ * @return array<int, array<string, mixed>>
+ */
+function restOfTheCtcAs(array $rest, array $more = []): array
+{
+    return SalaryStructureDefinition::components([
+        ['name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],
+        ...$more,
+        ['name' => 'Other allowance', 'type' => 'earning', ...$rest],
+    ]);
+}
+
+test('something has to take the rest of the CTC, the balance or a formula, and it has to be part of the CTC', function (): void {
+    expect(restOfTheCtcAs(['calculation' => 'formula', 'formula' => 'max(0, gross_monthly - basic)']))->toHaveCount(2)
+        ->and(fn () => restOfTheCtcAs(['calculation' => 'percent_of_ctc', 'value' => 40]))->toThrow(DomainException::class, SalaryStructureDefinition::ONE_TAKES_THE_REST)
+        ->and(fn () => restOfTheCtcAs(['calculation' => 'balance', 'not_for' => ['ctc']]))->toThrow(DomainException::class, 'Other allowance is paid on top of the CTC, so it cannot take the rest of it.');
+});
+
+test('a formula that leaves some of the CTC is said, never made up for', function (): void {
+    $breakup = breakupOf(1200000, 'fixed_pay', ['components' => restOfTheCtcAs(['calculation' => 'formula', 'formula' => 'min(20000, ctc_monthly - basic)'])]);
+
+    expect($breakup->gross()['monthly'])->toEqual(70000)
+        ->and($breakup->warnings)->toContain('This comes to ₹70,000 a month, ₹30,000 less than the CTC. Let one component take the rest of the CTC in the salary structure.');
+});
+
+test('what is paid on top of the CTC is in the gross pay and the take-home, not in the CTC', function (): void {
+    $breakup = breakupOf(1200000, 'fixed_pay', ['components' => restOfTheCtcAs(['calculation' => 'balance'], [['name' => 'Shift allowance', 'type' => 'earning', 'calculation' => 'fixed', 'value' => 2500, 'not_for' => ['ctc']]])]);
+
+    expect($breakup->fixed()['monthly'])->toEqual(100000)
+        ->and($breakup->gross()['monthly'])->toEqual(102500)
+        ->and($breakup->takeHome()['monthly'])->toEqual(102500)
+        ->and($breakup->warnings)->toBe([])
+        ->and(collect(SalaryBreakupLines::of($breakup, forCandidate: true))->firstWhere('label', 'Shift allowance')['note'])->toBe('Paid on top of the CTC');
+});
+
+test('a reimbursement is paid, but no wages: ESI and professional tax do not count it', function (): void {
+    $with = fn (string $type): SalaryBreakup => breakupOf(588000, with: ['state' => 'MH', 'components' => SalaryStructureDefinition::components([
+        ['name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 20],
+        ['name' => 'Travel', 'type' => $type, 'calculation' => 'fixed', 'value' => 6000],
+        ['name' => 'Special allowance', 'type' => 'earning', 'calculation' => 'balance'],
+    ])]);
+
+    // Half of the pay counts as wages: with the 6,000 that is above the limit of ESI, without them it is not.
+    expect($with('reimbursement')->row('esi_employee'))->not->toBeNull()
+        ->and($with('reimbursement')->taxedWages)->toEqual($with('reimbursement')->gross()['monthly'] - 6000)
+        ->and($with('earning')->row('esi_employee'))->toBeNull();
+});
+
+test('a figure typed for the formulas is kept with the breakup, but in no table and no sum', function (): void {
+    $breakup = breakupOf(1200000, 'fixed_pay', ['amounts' => ['km' => 300.0], 'components' => restOfTheCtcAs(['calculation' => 'balance'], [
+        ['name' => 'Km', 'type' => 'input'],
+        ['name' => 'Travel', 'type' => 'reimbursement', 'calculation' => 'formula', 'formula' => 'km * 10'],
+    ])]);
+
+    expect($breakup->row('km'))->toMatchArray(['group' => SalaryBreakup::FIGURE, 'monthly' => 300])
+        ->and($breakup->row('travel')['monthly'])->toEqual(3000)
+        ->and($breakup->fixed()['yearly'])->toEqual(1200000)
+        ->and(array_column(SalaryBreakupLines::of($breakup), 'label'))->toContain('Travel')->not->toContain('Km');
+});
+
+test('a bonus paid every month is taken off the bonus of the year', function (): void {
+    $bonus = fn (float $paid, ?float $percent = null): ?float => breakupOf(300000, with: ['components' => restOfTheCtcAs(['calculation' => 'balance'], [['name' => 'Monthly bonus', 'type' => 'earning', 'category' => 'bonus', 'calculation' => 'fixed', 'value' => $paid]])], statutory: ['bonus' => ['on' => true, 'percent' => $percent]])->row('bonus')['monthly'] ?? null;
+
+    // A twelfth of 7,000 a month, the most the bonus is counted on.
+    expect($bonus(0))->toEqual(583)
+        ->and($bonus(500))->toEqual(83)
+        ->and($bonus(600))->toBeNull()
+        ->and($bonus(0, 20))->toEqual(1400);
+});

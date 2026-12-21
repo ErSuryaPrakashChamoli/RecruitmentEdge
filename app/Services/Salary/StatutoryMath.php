@@ -52,11 +52,13 @@ final class StatutoryMath
     /**
      * ESI of one month for somebody it covers, each share rounded up. The lowest paid pay no share of their own.
      *
+     * @param  float  $wages  the contributions go by
+     * @param  float  $limited  the wages that decide whether the person is covered, and is one of the lowest paid
      * @return array{employee: float, employer: float}
      */
-    public static function stateInsurance(float $wages, StatutoryRule $rule): array
+    public static function stateInsurance(float $wages, float $limited, StatutoryRule $rule): array
     {
-        $daily = round($wages / max(1, $rule->number('daily_wage_divisor', 26)), 2);
+        $daily = round($limited / max(1, $rule->number('daily_wage_divisor', 26)), 2);
         $exempt = $daily <= $rule->number('employee_exempt_daily_average_wage');
 
         return [
@@ -74,25 +76,54 @@ final class StatutoryMath
     }
 
     /**
-     * The statutory bonus of a month for somebody it is due to.
+     * The statutory bonus of a month for somebody it is due to: a twelfth of the year's, less what is paid with the pay.
+     *
+     * @param  float  $paid  bonus paid every month already
+     * @param  float|null  $percent  what the company pays; null for the least the law asks for
      */
-    public static function bonus(float $wages, StatutoryRule $rule): float
+    public static function bonus(float $wages, float $paid, StatutoryRule $rule, ?float $percent = null): float
     {
-        return SalaryMonth::whole(min($wages, $rule->number('calculation_ceiling', $wages)) * $rule->number('minimum_rate'));
+        if ($wages <= 0) {
+            return 0.0;
+        }
+
+        $ceiling = $rule->number('calculation_ceiling');
+        $year = max(round(($ceiling > 0 ? min($wages, $ceiling) : $wages) * 12 * self::bonusRate($rule, $percent), 2), $rule->number('minimum_amount'));
+
+        return SalaryMonth::whole($year / 12 - $paid);
     }
 
     /**
-     * Professional tax month by month (1 = January), on one month's gross pay.
+     * The rate of the bonus: the company's percentage between the least and the most of the law, else the least. One typed to
+     * two decimals stands for the rate of the law it rounds to (8.33% is a twelfth).
+     */
+    public static function bonusRate(StatutoryRule $rule, ?float $percent): float
+    {
+        $least = $rule->number('minimum_rate');
+        $most = $rule->number('maximum_rate', $least);
+        $rate = match ($percent !== null ? round($percent, 2) : null) {
+            null, round($least * 100, 2) => $least,
+            round($most * 100, 2) => $most,
+            default => round($percent, 2) / 100,
+        };
+
+        return $rate < $least || $rate > $most ? $least : $rate;
+    }
+
+    /**
+     * Professional tax month by month (1 = January), on what of one month's pay counts for it.
      *
+     * @param  bool  $aboveExemptAge  the person is older than the age from which the state takes nothing on a small income
      * @return array<int, float>
      */
-    public static function professionalTax(float $gross, StatutoryRule $rule, bool $woman): array
+    public static function professionalTax(float $wages, StatutoryRule $rule, bool $woman, bool $aboveExemptAge = false): array
     {
         $parameters = $rule->parameters;
         $basis = self::MONTHS_OF_BASIS[$parameters['basis'] ?? 'monthly'] ?? 1;
         $due = isset($parameters['deduction_months']) ? array_map(intval(...), (array) $parameters['deduction_months']) : null;
-        $exempt = (isset($parameters['min_annual_salary']) && $gross * 12 <= self::least($parameters['min_annual_salary']))
-            || ($woman && isset($parameters['female_exempt_upto']) && $gross <= (float) $parameters['female_exempt_upto']);
+        $exempt = (isset($parameters['min_annual_salary']) && $wages * 12 <= self::least($parameters['min_annual_salary']))
+            || ($woman && isset($parameters['female_exempt_upto']) && $wages <= (float) $parameters['female_exempt_upto'])
+            || ($aboveExemptAge && self::hasExemptAge($wages, $rule));
         $months = [];
 
         foreach (range(1, 12) as $month) {
@@ -103,11 +134,12 @@ final class StatutoryMath
             }
 
             $slabs = (array) ($parameters['month_slabs'][$month] ?? $parameters['slabs'] ?? []);
-            [$upTo, $amount] = self::slab($slabs, round($gross * $basis, 2));
+            [$upTo, $amount] = self::slab($slabs, round($wages * $basis, 2));
+            $special = [2 => $parameters['february_amount'] ?? null, 3 => $parameters['march_amount'] ?? null][$month] ?? null;
 
             // Maharashtra and Karnataka take more in February, from the highest slab only.
-            if ($basis === 1 && $month === 2 && $upTo === null && $amount > 0 && isset($parameters['february_amount'])) {
-                $amount = (float) $parameters['february_amount'];
+            if ($basis === 1 && $special !== null && $upTo === null && $amount > 0) {
+                $amount = (float) $special;
             }
 
             $months[$month] = $basis > 1 && $due === null ? round($amount / $basis, 2) : $amount;
@@ -117,25 +149,38 @@ final class StatutoryMath
     }
 
     /**
-     * Labour welfare fund month by month (1 = January), on one month's gross pay.
+     * Whether a state takes nothing from older people with this pay.
+     */
+    public static function hasExemptAge(float $wages, StatutoryRule $rule): bool
+    {
+        return isset($rule->parameters['exempt_above_age']) && $wages * 12 <= $rule->number('exempt_max_annual_income', INF);
+    }
+
+    /**
+     * Labour welfare fund month by month (1 = January), on what of one month's pay counts for it: an amount, an amount by
+     * band of pay, or a percentage.
      *
      * @return array<int, array{employee: float, employer: float}>
      */
-    public static function labourWelfareFund(float $gross, StatutoryRule $rule): array
+    public static function labourWelfareFund(float $wages, StatutoryRule $rule): array
     {
         $parameters = $rule->parameters;
         $due = array_map(intval(...), (array) ($parameters['months'] ?? []));
-        $outside = isset($parameters['wage_ceiling']) && $gross > (float) $parameters['wage_ceiling'];
+        $isOutside = $wages <= 0 || $wages > $rule->number('wage_ceiling', INF) || $wages < $rule->number('wage_floor');
         $share = ['employee' => $rule->number('employee_amount'), 'employer' => $rule->number('employer_amount')];
 
-        if (isset($parameters['employee_rate'])) {
-            $employee = min(round($gross * (float) $parameters['employee_rate'], 2), $rule->number('employee_cap', INF));
+        if (($parameters['slabs'] ?? []) !== []) {
+            [, $employee, $employer] = array_pad(array_find((array) $parameters['slabs'], fn (array $band): bool => $band[0] === null || $wages <= (float) $band[0]) ?? [], 3, 0);
+            $share = ['employee' => (float) $employee, 'employer' => (float) $employer];
+        } elseif (isset($parameters['employee_rate'])) {
+            $employee = min(round($wages * (float) $parameters['employee_rate'], 2), $rule->number('employee_cap', INF));
             $share = ['employee' => $employee, 'employer' => round($employee * $rule->number('employer_multiplier', 1), 2)];
         }
 
-        return collect(range(1, 12))->mapWithKeys(fn (int $month): array => [
-            $month => in_array($month, $due, true) && ! $outside && $gross > 0 ? $share : ['employee' => 0.0, 'employer' => 0.0],
-        ])->all();
+        return array_map(
+            fn (int $month): array => ! $isOutside && in_array($month, $due, true) ? $share : ['employee' => 0.0, 'employer' => 0.0],
+            array_combine(range(1, 12), range(1, 12)),
+        );
     }
 
     /**

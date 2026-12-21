@@ -281,6 +281,25 @@ test('the HumIQ structure linked to the offer\'s own salary structure is taken b
         ->not->toHaveKeys(['statutory', 'salary_breakup']);
 });
 
+test('the approver is told the figures the formulas read for this person', function (): void {
+    humiqListsStored(['salary_structure' => [HumiqCatalogueFactory::structure('ONE', 'One')]]);
+    $joining = HumiqWorld::readyForHandover();
+    $structure = SalaryStructure::factory()->create(['humiq_structure_code' => 'ONE', 'components' => [
+        ['name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],
+        ['name' => 'Km a month', 'type' => 'input'],
+        ['name' => 'Travel', 'type' => 'reimbursement', 'calculation' => 'formula', 'formula' => 'km_a_month * 8.5'],
+        ['name' => 'Special allowance', 'type' => 'earning', 'calculation' => 'balance'],
+    ]]);
+    $options = ['amounts' => ['km_a_month' => 412.5]];
+    $breakup = app(OfferSalary::class)->withStructure($structure, 600000, 0, $options, null, '2027-01-04')->toArray();
+    lifecycleFixture(fn () => $joining->offer->forceFill(['salary_breakup' => $breakup, 'salary_options' => $options])->save());
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee('Enter in HumIQ for this person too: Km a month 412.5 (for the formulas).');
+});
+
 test('the approver is told to have the company\'s PF over the CTC and the statutory bonus in it in HumIQ too', function (): void {
     humiqListsStored(['salary_structure' => [HumiqCatalogueFactory::structure('ONE', 'One')]]);
     $joining = HumiqWorld::readyForHandover();

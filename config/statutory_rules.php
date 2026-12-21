@@ -17,12 +17,16 @@
 | shipped here is the starting point and is updated with a release.
 |
 | Rates are fractions (0.12 is 12%), wages and amounts rupees a month. Slabs are [up to, amount]; null means "and above".
+| Those of a labour welfare fund are [up to, the employee's amount, the company's amount].
+|
+| Owner, 2026-12-21: RMS follows HumIQ. Where the two differ the figure here is HumIQ's, because that is what the payroll
+| takes off, and `check_note` says what else was found.
 |
 */
 
 return [
 
-    'checked_on' => '2026-12-19',
+    'checked_on' => '2026-12-21',
 
     /*
      * Every state and union territory, and whether it levies professional tax on salaries (pt) and has a labour welfare
@@ -51,6 +55,7 @@ return [
         'MP' => ['name' => 'Madhya Pradesh', 'pt' => true, 'lwf' => true],
         'MH' => ['name' => 'Maharashtra', 'pt' => true, 'lwf' => true],
         'MN' => ['name' => 'Manipur', 'pt' => true, 'lwf' => false],
+        // No rates: the notification of the Meghalaya bands was not found, and HumIQ takes nothing off either.
         'ML' => ['name' => 'Meghalaya', 'pt' => true, 'lwf' => false],
         'MZ' => ['name' => 'Mizoram', 'pt' => true, 'lwf' => false],
         'NL' => ['name' => 'Nagaland', 'pt' => true, 'lwf' => false],
@@ -97,7 +102,7 @@ return [
             'code' => 'bonus',
             'state' => null,
             'from' => '2025-11-21',
-            'parameters' => ['eligibility_ceiling' => 21000, 'calculation_ceiling' => 7000, 'minimum_rate' => 1 / 12],
+            'parameters' => ['eligibility_ceiling' => 21000, 'calculation_ceiling' => 7000, 'minimum_rate' => 1 / 12, 'maximum_rate' => 0.2, 'minimum_amount' => 100],
             'source' => 'Code on Wages, 2019 ss.26–41 (in force 21 Nov 2025, S.O. 5322(E)); S.O. 4711(E) and S.O. 4710(E) of 25 Aug 2026, deemed from 21 Nov 2025; Wages (Central) Rules, 2026 rr.21–28',
             'checked' => 'official',
             'check_note' => 'Where the minimum wage is above ₹7,000, the bonus is counted on the minimum wage. If that is so for you, record it here as the limit it is counted on.',
@@ -234,20 +239,11 @@ return [
         [
             'code' => 'pt',
             'state' => 'MN',
-            'from' => '2020-04-01',
-            'parameters' => ['basis' => 'annual', 'slabs' => [[100000, 0], [200000, 1800], [null, 2500]]],
-            'source' => 'Manipur Professions, Trades, Callings and Employments Taxation (Ninth Amendment) Act, 2020 (Act 7 of 2020), Schedule entry 1; Manipur Gazette Extraordinary No. 431 of 06-03-2020',
-            'checked' => 'official',
-            'check_note' => 'The bands are in the gazette. The notification of their first day was not found; other sources say 1 April 2020.',
-        ],
-        [
-            'code' => 'pt',
-            'state' => 'ML',
-            'from' => '2022-04-01',
-            'parameters' => ['basis' => 'annual', 'slabs' => [[180000, 0], [300000, 500], [500000, 1000], [750000, 1500], [null, 2500]]],
-            'source' => 'Meghalaya Professions, Trades, Callings and Employments Taxation Act as amended by Act 15 of 2022 (rates by notification); bands as decided by the cabinet on 04-07-2022, from press reports',
+            'from' => '2012-08-31',
+            'parameters' => ['basis' => 'annual', 'slabs' => [[50000, 0], [75000, 1200], [100000, 2000], [125000, 2400], [null, 2500]]],
+            'source' => 'Manipur Professions, Trades, Callings and Employments Taxation Act, 1981 (Eighth Amendment, 2012) Schedule; Rules, 1982',
             'checked' => 'open',
-            'check_note' => 'The act of 2022 leaves the rates to a notification that could not be found. These are the bands the cabinet announced. Ask the Commissioner of Taxes in Shillong.',
+            'check_note' => 'These are the bands HumIQ takes off. The Ninth Amendment Act, 2020 (Manipur Gazette Extraordinary No. 431 of 06-03-2020) has others: nothing up to ₹1,00,000 a year, ₹1,800 up to ₹2,00,000, ₹2,500 above. Change both systems once your payroll adviser confirms them.',
         ],
         [
             'code' => 'pt',
