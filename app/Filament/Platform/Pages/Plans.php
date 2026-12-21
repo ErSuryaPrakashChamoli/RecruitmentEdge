@@ -195,7 +195,7 @@ class Plans extends Page implements HasTable
 
         return $table
             ->query(fn (): Builder => $directory->planCatalog())
-            ->defaultSort('plan_id')
+            ->defaultSort('plan_id', 'desc')
             ->columns([
                 TextColumn::make('plan.name')->label('Plan')->description(fn (PlanVersion $record): string => (string) $record->plan?->code),
                 TextColumn::make('plan.status')->label('Offered')->badge()

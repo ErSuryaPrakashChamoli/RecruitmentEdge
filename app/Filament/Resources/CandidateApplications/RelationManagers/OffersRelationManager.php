@@ -42,7 +42,6 @@ class OffersRelationManager extends RelationManager
                     ->formatStateUsing(fn (OfferStatus $state) => $state->label())
                     ->color(fn (OfferStatus $state) => $state->color()),
             ])
-            ->defaultSort('offer_date', 'desc')
             ->headerActions([])
             ->recordActions([])
             ->toolbarActions([]);

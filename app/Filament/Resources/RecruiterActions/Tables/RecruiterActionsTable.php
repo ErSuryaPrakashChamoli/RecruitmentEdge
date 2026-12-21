@@ -32,7 +32,6 @@ class RecruiterActionsTable
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['owner:id,first_name,last_name', 'candidate:id,full_name', 'requisition:id,code', 'automationRule:id,name']))
-            ->defaultSort('priority')
             ->columns([
                 TextColumn::make('priority')
                     ->sortable(query: fn (Builder $query, string $direction): Builder => $query

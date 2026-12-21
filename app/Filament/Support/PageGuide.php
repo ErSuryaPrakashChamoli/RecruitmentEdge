@@ -294,8 +294,8 @@ class PageGuide
 
             // Daily work
             RecruiterActionResource::class => [
-                'purpose' => 'What needs your attention now, most important first.',
-                'steps' => ['Start with the top of the list.', 'Open the record, do what it asks, then mark the action complete.', 'Dismiss what no longer applies, with a reason.'],
+                'purpose' => 'What needs your attention now.',
+                'steps' => ['Start with the Critical and Overdue tabs. Within a tab the newest is at the top.', 'Open the record, do what it asks, then mark the action complete.', 'Dismiss what no longer applies, with a reason.'],
                 'next' => RecruitmentFollowupResource::class,
             ],
             RecruitmentFollowupResource::class => [

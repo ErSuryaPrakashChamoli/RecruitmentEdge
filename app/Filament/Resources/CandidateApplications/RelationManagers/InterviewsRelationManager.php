@@ -60,7 +60,6 @@ class InterviewsRelationManager extends RelationManager
                     ->formatStateUsing(fn (?InterviewResult $state) => $state?->label() ?? '—')
                     ->color(fn (?InterviewResult $state) => $state?->color() ?? 'gray'),
             ])
-            ->defaultSort('scheduled_at', 'desc')
             ->headerActions([
                 $this->scheduleInterviewAction(),
             ])

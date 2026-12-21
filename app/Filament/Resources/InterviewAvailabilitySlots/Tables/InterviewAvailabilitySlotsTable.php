@@ -23,7 +23,6 @@ class InterviewAvailabilitySlotsTable
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['interviewer', 'requisition']))
-            ->defaultSort('starts_at')
             ->columns([
                 TextColumn::make('starts_at')
                     ->label('When')

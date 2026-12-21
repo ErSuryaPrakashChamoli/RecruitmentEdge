@@ -102,7 +102,6 @@ class CandidateJoiningsTable
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['candidateApplication.candidate.onboardingDetail', 'humiqHandover']))
-            ->defaultSort('expected_doj')
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(JoiningStatus::cases())->mapWithKeys(fn (JoiningStatus $s) => [$s->value => $s->label()])),

@@ -97,7 +97,6 @@ class OffersTable
                     ->formatStateUsing(fn (OfferStatus $state) => $state->label())
                     ->color(fn (OfferStatus $state) => $state->color()),
             ])
-            ->defaultSort('offer_date', 'desc')
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(OfferStatus::cases())->mapWithKeys(fn (OfferStatus $s) => [$s->value => $s->label()])),

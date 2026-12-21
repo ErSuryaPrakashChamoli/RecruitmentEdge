@@ -42,7 +42,6 @@ class OfferLetterTemplatesTable
                     ->since()
                     ->sortable(),
             ])
-            ->defaultSort('name')
             ->recordActions([
                 OfferLetterTemplateActions::downloadWordFile(),
                 OfferLetterTemplateActions::uploadWordFile(),

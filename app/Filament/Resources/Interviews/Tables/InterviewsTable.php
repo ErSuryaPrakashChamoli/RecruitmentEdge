@@ -113,7 +113,6 @@ class InterviewsTable
                     ->formatStateUsing(fn (?InterviewResult $state) => $state?->label() ?? '—')
                     ->color(fn (?InterviewResult $state) => $state?->color() ?? 'gray'),
             ])
-            ->defaultSort('scheduled_at', 'desc')
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(InterviewStatus::cases())->mapWithKeys(fn (InterviewStatus $s) => [$s->value => $s->label()])),

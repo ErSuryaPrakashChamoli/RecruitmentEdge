@@ -23,7 +23,6 @@ class AutomationRulesTable
 
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->withCount('executions')->withMax('executions', 'created_at'))
-            ->defaultSort('priority')
             ->columns([
                 TextColumn::make('name')->searchable()->description(fn (AutomationRule $record) => $record->template_key !== null ? 'From template: '.str_replace('_', ' ', $record->template_key) : null)->wrap(),
                 TextColumn::make('status')->badge()->formatStateUsing(fn (AutomationRuleStatus $state) => $state->label())->color(fn (AutomationRuleStatus $state) => $state->color()),

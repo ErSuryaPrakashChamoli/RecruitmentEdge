@@ -326,11 +326,10 @@ class Pipeline extends Page
             ->when($this->departmentId, fn (Builder $q) => $q->whereHas('requisition', fn (Builder $r) => $r->where('department_id', $this->departmentId)))
             ->when($this->requisitionId, fn (Builder $q) => $q->where('requisition_id', $this->requisitionId))
             ->when($this->recruiterId, fn (Builder $q) => $q->where('recruiter_id', $this->recruiterId))
-            ->when($this->priorityFilter, fn (Builder $q) => $q->where('priority', $this->priorityFilter))
-            ->with(['candidate:id,full_name', 'requisition:id,code', 'recruiter:id,first_name,last_name']);
+            ->when($this->priorityFilter, fn (Builder $q) => $q->where('priority', $this->priorityFilter));
 
         $total = $query->count();
-        $applications = $query->orderByDesc('last_activity_at')->limit(self::CARDS_PER_COLUMN)->get();
+        $applications = $this->newestCards($query);
 
         $this->attachStageAgeAndFollowup($applications);
 
@@ -343,6 +342,27 @@ class Pipeline extends Page
             'total' => $total,
             'conversion' => $sourcedCount > 0 ? round($total / $sourcedCount * 100, 1) : null,
         ];
+    }
+
+    /**
+     * The newest at the top: by the latest activity, where an application nobody has worked on yet counts from
+     * the moment it was added. The two kinds are read apart, so each stays a short read of the
+     * (status, current_stage, last_activity_at) index instead of a sort of the whole column.
+     *
+     * @param  Builder<CandidateApplication>  $query
+     * @return Collection<int, CandidateApplication>
+     */
+    private function newestCards(Builder $query): Collection
+    {
+        $notWorkedOnYet = $query->clone()->whereNull('last_activity_at')->latest('id')->limit(self::CARDS_PER_COLUMN)->get();
+        $workedOn = $query->clone()->whereNotNull('last_activity_at')->latest('last_activity_at')->latest('id')->limit(self::CARDS_PER_COLUMN)->get();
+
+        return $notWorkedOnYet
+            ->concat($workedOn)
+            ->sortByDesc(fn (CandidateApplication $application): array => [($application->last_activity_at ?? $application->created_at)?->getTimestamp(), $application->id])
+            ->take(self::CARDS_PER_COLUMN)
+            ->values()
+            ->load(['candidate:id,full_name', 'requisition:id,code', 'recruiter:id,first_name,last_name']);
     }
 
     /**

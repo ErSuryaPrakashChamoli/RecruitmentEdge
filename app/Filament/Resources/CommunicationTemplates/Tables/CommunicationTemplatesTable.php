@@ -15,7 +15,6 @@ class CommunicationTemplatesTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->defaultSort('key')
             ->columns([
                 TextColumn::make('name')->searchable()->sortable()->description(fn (CommunicationTemplate $record) => $record->key),
                 TextColumn::make('channel')->badge()->color('gray')->formatStateUsing(fn (CommunicationChannel $state) => $state->label()),

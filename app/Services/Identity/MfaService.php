@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use DomainException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -43,67 +44,99 @@ class MfaService
      */
     public function isRequiredFor(User $user): bool
     {
-        // SaaS-2: a tenant may require MFA of every member (its policy, TenantSecurityPolicyService).
-        if ($this->requiredByTenantPolicy($user)) {
-            return true;
-        }
+        return $this->requirementsOf(new Collection([$user]))[$user->getKey()];
+    }
 
+    /**
+     * isRequiredFor() for everybody on a list, with the same few queries for one person as for a page of them.
+     *
+     * @param  Collection<int, User>  $users
+     * @return array<int, bool> by user id
+     */
+    public function requirementsOf(Collection $users): array
+    {
         // SaaS-1: MFA belongs to the identity, so it is required when any tenant the person holds
         // a role in requires it. A member of the current tenant only: that tenant's (eager-loadable)
         // roles are the whole answer.
-        if ($user->belongsOnlyToCurrentTenant()) {
-            $roleKeys = $user->roles->pluck('key')->filter()->all();
+        [$here, $elsewhere] = $users->partition(fn (User $user): bool => $user->belongsOnlyToCurrentTenant());
+        $requiredElsewhere = $this->requiredInAnyTenant($elsewhere->map(fn (User $user): mixed => $user->getKey())->values()->all());
 
-            if (array_intersect($roleKeys, (array) config('identity.mfa.required_roles', [])) !== []) {
-                return true;
-            }
+        return $here->mapWithKeys(fn (User $user): array => [$user->getKey() => $this->requiredInCurrentTenant($user)])->all()
+            + $elsewhere->mapWithKeys(fn (User $user): array => [$user->getKey() => in_array($user->getKey(), $requiredElsewhere, true)])->all();
+    }
 
-            return array_intersect($user->getAllPermissions()->pluck('name')->all(), (array) config('identity.mfa.privileged_permissions', [])) !== [];
+    private function requiredInCurrentTenant(User $user): bool
+    {
+        // SaaS-2: a tenant may require MFA of every member (its policy, TenantSecurityPolicyService).
+        if (TenantContext::current()->tenant()?->mfa_required) {
+            return true;
         }
 
-        // Otherwise read across tenants on purpose: tenant-less pages (profile, MFA set-up) have no
-        // team scope, and a team-scoped read there would waive MFA.
-        $assignments = DB::table('model_has_roles')
-            ->where('model_has_roles.model_type', $user->getMorphClass())
-            ->where('model_has_roles.model_id', $user->getKey());
-
-        $roleKeys = (clone $assignments)->join('roles', 'roles.id', '=', 'model_has_roles.role_id')->pluck('roles.key')->filter()->all();
+        $roleKeys = $user->roles->pluck('key')->filter()->all();
 
         if (array_intersect($roleKeys, (array) config('identity.mfa.required_roles', [])) !== []) {
             return true;
         }
 
-        $permissions = (clone $assignments)
-            ->join('role_has_permissions', 'role_has_permissions.role_id', '=', 'model_has_roles.role_id')
-            ->join('permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
-            ->pluck('permissions.name')
-            ->merge(DB::table('model_has_permissions')
-                ->join('permissions', 'permissions.id', '=', 'model_has_permissions.permission_id')
-                ->where('model_has_permissions.model_type', $user->getMorphClass())
-                ->where('model_has_permissions.model_id', $user->getKey())
-                ->pluck('permissions.name'))
-            ->all();
-
-        return array_intersect($permissions, (array) config('identity.mfa.privileged_permissions', [])) !== [];
+        return array_intersect($user->getAllPermissions()->pluck('name')->all(), (array) config('identity.mfa.privileged_permissions', [])) !== [];
     }
 
     /**
-     * SaaS-2: whether any tenant the person is an Active member of requires MFA of all its members.
-     * Identity-wide on purpose, like the role rule: the stricter requirement always wins, so
-     * entering or switching to a tenant without the policy can never waive it.
+     * Which of these people any of their tenants requires MFA of: by its policy for all its Active members
+     * (SaaS-2), or by a role or permission they hold there. Read across tenants on purpose: the stricter
+     * requirement always wins, so entering or switching to a tenant without the policy can never waive it,
+     * and tenant-less pages (profile, MFA set-up) have no team scope, where a team-scoped read would waive it.
+     *
+     * @param  list<int>  $userIds
+     * @return list<int>
      */
-    public function requiredByTenantPolicy(User $user): bool
+    private function requiredInAnyTenant(array $userIds): array
     {
-        if ($user->belongsOnlyToCurrentTenant()) {
-            return (bool) TenantContext::current()->tenant()?->mfa_required;
+        $morphClass = (new User)->getMorphClass();
+        $privileged = (array) config('identity.mfa.privileged_permissions', []);
+
+        $rules = [
+            fn (array $ids) => DB::table('tenant_memberships')
+                ->join('tenants', 'tenants.id', '=', 'tenant_memberships.tenant_id')
+                ->whereIn('tenant_memberships.user_id', $ids)
+                ->where('tenant_memberships.status', AccessState::Active->value)
+                ->where('tenants.mfa_required', true)
+                ->pluck('tenant_memberships.user_id'),
+            fn (array $ids) => DB::table('model_has_roles')
+                ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+                ->where('model_has_roles.model_type', $morphClass)
+                ->whereIn('model_has_roles.model_id', $ids)
+                ->whereIn('roles.key', (array) config('identity.mfa.required_roles', []))
+                ->pluck('model_has_roles.model_id'),
+            fn (array $ids) => DB::table('model_has_roles')
+                ->join('role_has_permissions', 'role_has_permissions.role_id', '=', 'model_has_roles.role_id')
+                ->join('permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
+                ->where('model_has_roles.model_type', $morphClass)
+                ->whereIn('model_has_roles.model_id', $ids)
+                ->whereIn('permissions.name', $privileged)
+                ->distinct()
+                ->pluck('model_has_roles.model_id'),
+            fn (array $ids) => DB::table('model_has_permissions')
+                ->join('permissions', 'permissions.id', '=', 'model_has_permissions.permission_id')
+                ->where('model_has_permissions.model_type', $morphClass)
+                ->whereIn('model_has_permissions.model_id', $ids)
+                ->whereIn('permissions.name', $privileged)
+                ->pluck('model_has_permissions.model_id'),
+        ];
+
+        $required = [];
+
+        foreach ($rules as $rule) {
+            $undecided = array_values(array_diff($userIds, $required));
+
+            if ($undecided === []) {
+                break;
+            }
+
+            $required = [...$required, ...$rule($undecided)->map(fn (mixed $id): int => (int) $id)->unique()->all()];
         }
 
-        return DB::table('tenant_memberships')
-            ->join('tenants', 'tenants.id', '=', 'tenant_memberships.tenant_id')
-            ->where('tenant_memberships.user_id', $user->getKey())
-            ->where('tenant_memberships.status', AccessState::Active->value)
-            ->where('tenants.mfa_required', true)
-            ->exists();
+        return array_values($required);
     }
 
     public function isEnabledFor(User $user): bool

@@ -21,7 +21,6 @@ class RecruitmentPipelineTemplatesTable
     {
         return $table
             ->modifyQueryUsing(fn ($query) => $query->withCount(['templateStages', 'requisitions']))
-            ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')
                     ->searchable()

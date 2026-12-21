@@ -17,6 +17,7 @@ use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Phase 8.3: every set of terms released or proposed for the offer. Revisions are requested from
@@ -42,6 +43,8 @@ class RevisionsRelationManager extends RelationManager
 
         return $table
             ->recordTitleAttribute('revision')
+            // The relationship itself runs from the first revision to the last.
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->reorder())
             ->columns([
                 TextColumn::make('revision')->prefix('#'),
                 TextColumn::make('status')->badge()->formatStateUsing(fn (OfferRevisionStatus $state) => $state->label())->color(fn (OfferRevisionStatus $state) => $state->color()),

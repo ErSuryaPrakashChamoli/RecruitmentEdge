@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Pages\AccessReview;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\Employee;
 use App\Models\Tenant;
@@ -85,3 +86,24 @@ test('the Users list costs the same number of queries for 3 or 15 members, share
 
     expect($large - $small)->toBeLessThanOrEqual(4);
 });
+
+test('a page of people who also belong to another tenant costs as many queries as a page of people who do not', function (string $list): void {
+    $this->actingAs($this->world->adminA);
+    $render = fn (): int => identityPerformanceQueries(fn () => Livewire::test($list)->assertOk());
+    // A page shows ten people, the newest first, so each group fills it alone.
+    $add = fn (): array => array_map(fn (): User => User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('recruiter'), range(1, 10));
+    $render();
+
+    $add();
+    StaffAccessService::invalidateDecisions();
+    $withoutAnotherTenant = $render();
+
+    foreach ($add() as $member) {
+        IdentityWorld::join($member, $this->world->beta, 'recruiter');
+    }
+
+    StaffAccessService::invalidateDecisions();
+
+    // The four of the MFA rule across tenants, once for the page.
+    expect($render() - $withoutAnotherTenant)->toBeLessThanOrEqual(4);
+})->with([ListUsers::class, AccessReview::class]);

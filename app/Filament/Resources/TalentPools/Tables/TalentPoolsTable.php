@@ -20,7 +20,6 @@ class TalentPoolsTable
     {
         return $table
             ->modifyQueryUsing(fn ($query) => $query->with('owner')->withCount('activeMemberships'))
-            ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')
                     ->searchable()
