@@ -48,6 +48,13 @@ paths:
 ## Statutory rates live in config/statutory_rules.php plus statutory_rule_changes, never in code
 The shipped figures come from HumIQ's compliance pack and stay equal to it, also where another source says otherwise (Manipur: marked `open`, the note names the other figures); a client changes theirs in both systems. Meghalaya has no rates in either. Each rule carries `checked` (StatutoryRuleCheck: official text, other sources, not confirmed), optionally `check_note` and `outside` (who it is not due from); set them with every figure you change and move `checked_on`. Never call one legally verified. A change of law is a new row with its own date (`StatutoryRuleChanges`), never an edit of an old one. Professional tax and the labour welfare fund are by state, taken from the work location. A state that levies it without rates on record gives a warning, not zero. All of it is for India only (`ClientRegion::isIndia()`).
 
+## The state is the one the job's city is in
+2026-12-21 (owner: "statutory must be taken as per job location applied"; a job in Noida got Karnataka's rules): `IndianStates::ofLocation()` is the only way to the state of a location. A listed city decides, however it is written (`ProfileOptionLists::cityMeant()`), because the state beside it can be left over from an earlier address; an unlisted city, and one that shares its name with a town elsewhere (`SHARED_NAMES`), goes by the state written. Never read `$location->state` for a statutory item.
+
+- What does not fit together (city and state, or a location called Noida with an address in Bengaluru) is said first in the warnings (`IndianStates::doubtAbout()`), never blocked. A name alone never decides the state: a "Delhi office" is often in Gurugram.
+- The location form refuses a state the city is not in, and a new city does not keep the state of the old one.
+- The breakup keeps the name of its location, so whoever makes the offer sees which place it goes by.
+
 ## Offer letters and salary structures are matched to a position with ForPositions
 `applies_to` (employment type, department, designation, location): chosen by hand, else the active one whose every criterion fits (most criteria win, then the older one), else the default. Use `templateFor()` / `OfferSalary::structure()`; do not read `defaultTemplate()` for an offer.
 

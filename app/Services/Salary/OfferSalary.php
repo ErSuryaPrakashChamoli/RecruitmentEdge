@@ -214,6 +214,10 @@ final class OfferSalary
             aboveExemptAge: $options['above_exempt_age'] ?? false,
         ));
 
+        if ($location?->exists) {
+            $breakup = $breakup->atLocation($location->name, IndianStates::doubtAbout($location));
+        }
+
         return $structure->exists ? $breakup->withStructure($structure->id, $structure->name) : $breakup;
     }
 

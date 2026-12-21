@@ -230,6 +230,26 @@ test('a CTC the structure cannot split is refused in plain words', function (): 
     expect(fn () => offerWithSalary(['offered_ctc' => 5]))->toThrow(DomainException::class, 'too low for the structure');
 });
 
+test('professional tax and the welfare fund are those of the state the job is in', function (array $address, string $state, ?string $doubt): void {
+    $location = Location::factory()->create(['country' => 'India', ...$address]);
+
+    $breakup = offerWithSalary(['location_id' => $location->id])->refresh()->breakup();
+    $said = implode(' ', $breakup->warnings);
+
+    expect($breakup->location)->toBe($location->name)
+        ->and($breakup->state)->toBe($state)
+        // Karnataka asks for both at this pay, Uttar Pradesh for neither.
+        ->and($breakup->row('pt') !== null)->toBe($state === 'KA')
+        ->and($breakup->row('lwf_employer') !== null)->toBe($state === 'KA')
+        ->and($doubt === null ? $said === '' : str_contains($said, $doubt))->toBeTrue($said);
+})->with([
+    'city and state agree' => [['name' => 'Noida', 'city' => 'Noida', 'state' => 'Uttar Pradesh'], 'UP', null],
+    'a state left from another address' => [['name' => 'Noida', 'city' => 'Noida', 'state' => 'Karnataka'], 'UP', 'saved with the city Noida but the state Karnataka. Uttar Pradesh is used.'],
+    'a city written another way' => [['name' => 'Tower B', 'city' => 'NOIDA Sector 62', 'state' => null], 'UP', null],
+    'an address left under a new name' => [['name' => 'Noida', 'city' => 'Bengaluru', 'state' => 'Karnataka'], 'KA', 'If the job is in Noida, Uttar Pradesh, correct the address'],
+    'a city that is not listed' => [['name' => 'Plant 2', 'city' => 'Dadri', 'state' => 'Uttar Pradesh'], 'UP', null],
+]);
+
 /**
  * HumIQ's grades and levels as RMS holds them, and a structure whose allowance goes by the grade.
  */

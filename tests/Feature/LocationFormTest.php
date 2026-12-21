@@ -51,6 +51,38 @@ test('a city that is not on the list changes nothing, so the state and country s
         ->assertSchemaStateSet(['state' => 'Uttar Pradesh', 'country' => 'India']);
 });
 
+test('the state of an earlier city does not stay with a new one', function (string $city, ?string $state): void {
+    $location = Location::factory()->create(['name' => 'Noida', 'city' => 'Bengaluru', 'state' => 'Karnataka', 'country' => 'India']);
+
+    Livewire::test(EditLocation::class, ['record' => $location->getRouteKey()])
+        ->fillForm(['city' => $city])
+        ->assertSchemaStateSet(['state' => $state]);
+})->with([
+    'chosen from the list' => ['Noida', 'Uttar Pradesh'],
+    'typed with its sector' => ['Noida Sector 62', 'Uttar Pradesh'],
+    'not on the list' => ['Dadri', null],
+]);
+
+test('a state the city is not in is refused', function (): void {
+    Livewire::test(CreateLocation::class)
+        ->fillForm(['name' => 'Noida', 'code' => 'NOI', 'city' => 'Noida', 'country' => 'India'])
+        ->fillForm(['state' => 'Karnataka'])
+        ->call('create')
+        ->assertHasFormErrors(['state' => ['Noida is in Uttar Pradesh. Choose that state, or correct the city.']]);
+
+    expect(Location::query()->where('code', 'NOI')->exists())->toBeFalse();
+});
+
+test('a town that shares its name with a listed city keeps its own state', function (): void {
+    Livewire::test(CreateLocation::class)
+        ->fillForm(['name' => 'Hill office', 'code' => 'BIL', 'city' => 'Bilaspur', 'country' => 'India'])
+        ->fillForm(['state' => 'Himachal Pradesh'])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Location::query()->where('code', 'BIL')->sole()->state)->toBe('Himachal Pradesh');
+});
+
 test('state and country keep to each other when they are chosen by hand', function (): void {
     Livewire::test(CreateLocation::class)
         ->fillForm(['state' => 'Goa'])

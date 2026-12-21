@@ -106,6 +106,21 @@ test('whoever makes the offer is told who does not owe the welfare fund of the s
         ->assertSee('Not due from managers, nor from supervisors paid more than');
 });
 
+test('a job in Noida gets the statutory items of Uttar Pradesh, all given until somebody leaves one out', function (): void {
+    $noida = Location::factory()->create(['name' => 'Noida', 'city' => 'Noida', 'state' => 'Uttar Pradesh', 'country' => 'India']);
+    $this->application->requisition->update(['location_id' => $noida->id]);
+
+    Livewire::withQueryParams(['application' => $this->application->id])
+        ->test(CreateOffer::class)
+        ->fillForm(['offered_ctc' => 250000])
+        ->assertSee('Standard · Noida, Uttar Pradesh')
+        ->assertDontSee(['Karnataka', 'is left out', 'Professional tax', 'Labour welfare fund'])
+        ->assertSee(['PF, own share', 'ESI, own share'])
+        ->assertFormSet(['salary_options.given.pf' => true, 'salary_options.given.esi' => true, 'salary_options.given.gratuity' => true])
+        ->fillForm(['location_id' => $this->bengaluru->id])
+        ->assertSee(['Karnataka', 'Labour welfare fund']);
+});
+
 test('without a salary structure only an administrator is pointed to setting one up', function (): void {
     $this->structure->update(['is_default' => false, 'is_active' => false]);
 

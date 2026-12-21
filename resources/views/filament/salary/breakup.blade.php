@@ -6,7 +6,7 @@
         <p class="text-gray-500 dark:text-gray-400">{{ $message ?? 'Enter the CTC to see the salary breakup.' }}</p>
     @else
         <p class="mb-3 text-gray-500 dark:text-gray-400">
-            {{ collect([$breakup->structure, $stateName ?? null, 'rules on '.\Illuminate\Support\Carbon::parse($breakup->on)->format('d M Y')])->filter()->implode(' · ') }}
+            {{ collect([$breakup->structure, collect([$breakup->location, $stateName ?? null])->filter()->unique()->implode(', '), 'rules on '.\Illuminate\Support\Carbon::parse($breakup->on)->format('d M Y')])->filter()->implode(' · ') }}
         </p>
 
         @if ($breakup->warnings !== [])

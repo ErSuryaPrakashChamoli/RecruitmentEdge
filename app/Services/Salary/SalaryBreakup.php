@@ -40,6 +40,7 @@ final readonly class SalaryBreakup
      * @param  array<int, string>  $leftOut  statutory items left out for this person
      * @param  array<int, string>  $notGiven  statutory items the pay is agreed without: those left out, and those the structure does not give
      * @param  bool  $taxInLetter  whether the candidate's letter shows the income tax too
+     * @param  string|null  $location  name of the work location the state comes from
      * @param  float|null  $taxedWages  of a month, what professional tax goes by; null in a breakup from before 2026-12-21
      */
     public function __construct(
@@ -57,6 +58,7 @@ final readonly class SalaryBreakup
         public ?string $structure = null,
         public array $notGiven = [],
         public bool $taxInLetter = false,
+        public ?string $location = null,
         public ?float $taxedWages = null,
     ) {}
 
@@ -93,6 +95,7 @@ final readonly class SalaryBreakup
             structure: $stored['structure'] ?? null,
             notGiven: $stored['not_given'] ?? $stored['left_out'] ?? [],
             taxInLetter: (bool) ($stored['tax_in_letter'] ?? false),
+            location: $stored['location'] ?? null,
             taxedWages: isset($stored['taxed_wages']) ? (float) $stored['taxed_wages'] : null,
         );
     }
@@ -108,6 +111,7 @@ final readonly class SalaryBreakup
             'ctc' => $this->ctc,
             'variable' => $this->variable,
             'variable_in_ctc' => $this->variableInCtc,
+            'location' => $this->location,
             'state' => $this->state,
             'on' => $this->on,
             'wages' => $this->wages,
@@ -124,6 +128,14 @@ final readonly class SalaryBreakup
     public function withStructure(int $id, string $name): self
     {
         return self::fromArray([...$this->toArray(), 'structure_id' => $id, 'structure' => $name]);
+    }
+
+    /**
+     * @param  string|null  $doubt  why the state may not be the one of the job (IndianStates::doubtAbout)
+     */
+    public function atLocation(string $name, ?string $doubt): self
+    {
+        return self::fromArray([...$this->toArray(), 'location' => $name, 'warnings' => array_values(array_filter([$doubt, ...$this->warnings]))]);
     }
 
     /**

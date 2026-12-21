@@ -2,8 +2,10 @@
 
 namespace App\Filament\Support;
 
+use App\Models\Location;
 use App\Services\ClientRegion;
 use App\Services\NameCase;
+use App\Services\Salary\IndianStates;
 use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Utilities\Get;
@@ -37,8 +39,8 @@ class ProfileOptionSelect
 
     /**
      * City, State and Country that keep to each other: a listed city fills its state and country, a listed state fills
-     * its country, and changing the country empties a state that is not in it. A typed city changes nothing, and
-     * everything stays editable.
+     * its country, and changing the country empties a state that is not in it. A city that is not on the list changes nothing
+     * but the state an earlier one brought. A state the city is not in is refused, because taxes and funds follow the state.
      *
      * @return array{0: Select, 1: Select, 2: Select}
      */
@@ -48,12 +50,14 @@ class ProfileOptionSelect
             self::city('city')
                 ->live()
                 ->helperText('Choosing a city fills in the state and the country.')
-                ->afterStateUpdated(function (?string $state, Set $set): void {
-                    $country = ProfileOptionLists::countryOf($state);
+                ->afterStateUpdated(function (?string $state, ?string $old, Get $get, Set $set): void {
+                    $city = ProfileOptionLists::cityMeant($state);
 
-                    if ($country !== null) {
-                        $set('state', ProfileOptionLists::stateOf($state));
-                        $set('country', $country);
+                    if ($city !== null) {
+                        $set('state', ProfileOptionLists::stateOf($city));
+                        $set('country', ProfileOptionLists::countryOf($city));
+                    } elseif (filled($get('state')) && ProfileOptionLists::stateOf($old) === $get('state')) {
+                        $set('state', null);
                     }
                 }),
             self::select('state', [])
@@ -61,6 +65,13 @@ class ProfileOptionSelect
                 ->getSearchResultsUsing(fn (string $search, Get $get): array => self::search($search, self::stateGroups($get('country')), ProfileOptionLists::STATE_ALIASES))
                 ->placeholder('Select a state')
                 ->searchPrompt(fn (): string => ClientRegion::isIndia() ? 'Type to search, e.g. Uttar Pradesh' : 'Type to search')
+                ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                    $right = IndianStates::insteadOfWritten((new Location)->forceFill(['city' => $get('city'), 'state' => $value, 'country' => $get('country')]));
+
+                    if ($right !== null) {
+                        $fail("{$get('city')} is in ".IndianStates::name($right).'. Choose that state, or correct the city.');
+                    }
+                })
                 ->live()
                 ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
                     if (blank($get('country')) && in_array($state, ProfileOptionLists::statesIn(ProfileOptionLists::homeCountry()), true)) {
