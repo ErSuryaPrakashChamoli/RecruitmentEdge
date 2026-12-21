@@ -13,6 +13,8 @@ use App\Services\Salary\OfferSalary;
 use App\Services\Salary\SalaryBreakupLines;
 use App\Services\Salary\SalaryStructureDefinition;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -152,11 +154,53 @@ test('an administrator chooses whether gratuity and variable pay are part of the
         ->variable->in_ctc->toBeFalse();
 });
 
-test('gratuity is asked for only where it is given, variable pay always', function (): void {
+test('an administrator puts the company\'s PF over the CTC and the statutory bonus into it', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    // As saved before there was a choice.
+    DB::table('salary_structures')->where('id', $structure->id)->update(['statutory' => json_encode(Arr::except($structure->statutory, ['pf.in_ctc', 'bonus.in_ctc']))]);
+    $gross = fn (array $statutory): string => SalaryBreakupLines::money(app(OfferSalary::class)->withStructure($structure->replicate()->fill(['statutory' => array_replace_recursive($structure->statutory, $statutory)]), 360000, 0, null, null, null)->gross()['monthly']);
+    $page = Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])
+        ->assertSchemaStateSet(['statutory.pf.in_ctc' => 1])
+        ->assertFormFieldHidden('statutory.bonus.in_ctc')
+        ->set('data.statutory.bonus.on', true)
+        ->assertFormFieldVisible('statutory.bonus.in_ctc')
+        ->assertSchemaStateSet(['statutory.bonus.in_ctc' => 0])
+        ->set('data.try_state', null)
+        ->set('data.try_ctc', '3,60,000')
+        ->assertSee($gross([]));
+
+    // As a browser sends them.
+    $page->set('data.statutory.pf.in_ctc', '0')
+        ->set('data.statutory.bonus.in_ctc', '1')
+        ->assertSee($gross(['pf' => ['in_ctc' => false], 'bonus' => ['on' => true, 'in_ctc' => true]]))
+        ->assertDontSee('its pay slips will be')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($structure->refresh()->statutory)
+        ->pf->toMatchArray(['on' => true, 'in_ctc' => false])
+        ->bonus->toMatchArray(['on' => true, 'in_ctc' => true]);
+
+    Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])
+        ->assertSchemaStateSet(['statutory.pf.in_ctc' => 0, 'statutory.bonus.in_ctc' => 1]);
+});
+
+test('saving an older structure without touching the choice keeps the company\'s PF in the CTC', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    DB::table('salary_structures')->where('id', $structure->id)->update(['statutory' => json_encode(Arr::except($structure->statutory, ['pf.in_ctc', 'bonus.in_ctc']))]);
+
+    Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])->call('save')->assertHasNoFormErrors();
+
+    expect($structure->refresh()->statutory)->pf->in_ctc->toBeTrue()->bonus->in_ctc->toBeFalse();
+});
+
+test('an item is asked for only where it is given, variable pay always', function (): void {
     Livewire::test(CreateSalaryStructure::class)
         ->assertFormFieldVisible('statutory.gratuity.in_ctc')
         ->set('data.statutory.gratuity.on', false)
         ->assertFormFieldHidden('statutory.gratuity.in_ctc')
+        ->set('data.statutory.pf.on', false)
+        ->assertFormFieldHidden('statutory.pf.in_ctc')
         ->assertFormFieldVisible('statutory.variable.in_ctc');
 
     $this->tenant->update(['country' => 'AE', 'currency' => 'AED']);

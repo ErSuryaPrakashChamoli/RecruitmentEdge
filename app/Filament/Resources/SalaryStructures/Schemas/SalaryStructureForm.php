@@ -93,7 +93,7 @@ class SalaryStructureForm
                 Section::make('What the salary is made of')
                     ->description(fn (Get $get): string => 'Add the components you pay, say what each one counts as, and set its percentage or amount. Amounts are per month, variable pay is per year. '
                         .(self::addsUp($get('ctc_mode')) ? 'Amounts that differ for each person are typed on the offer, and the CTC is the sum of all its parts.' : 'One component takes the rest of the CTC, so that the parts add up.')
-                        .(ClientRegion::isIndia() ? ' Basic and dearness allowance count in full for PF, ESI and gratuity.' : ''))
+                        .(ClientRegion::isIndia() ? ' Basic and dearness allowance count in full for PF, ESI and gratuity. PF, ESI, gratuity and the statutory bonus are not components: switch them on under Statutory items below.' : ''))
                     ->schema([
                         Radio::make('ctc_mode')
                             ->label('How an offer is made')
@@ -108,7 +108,6 @@ class SalaryStructureForm
                             ->afterStateUpdated(fn (?string $state, Get $get, Set $set) => $set('components', self::switched((array) $get('components'), self::addsUp($state)))),
                         self::components(),
                     ]),
-                self::partOfTheCtc(),
                 Section::make('Statutory items')
                     ->description('Rates, limits and state amounts come from the Statutory Rules page. The state is the one of the work location. A state without professional tax or a welfare fund is left out by itself.')
                     ->visible(fn (): bool => ClientRegion::isIndia())
@@ -126,9 +125,10 @@ class SalaryStructureForm
                                     ->live(),
                             ]),
                     ]),
+                self::partOfTheCtc(),
                 Section::make('Same structure in HumIQ')
-                    ->description('HumIQ receives the yearly CTC and works out the payroll with its own structure. Set up the same components, percentages and choices here as there, and both come to the same salary: there ESI and variable pay are set in the salary structure, and gratuity for each company. Link the HumIQ structure, so offers made with this one go there with it.')
-                    ->visible(fn (): bool => (app(HumiqCatalogues::class)->lists()?->entries(HumiqLists::STRUCTURE) ?? []) !== [])
+                    ->description('HumIQ receives the yearly CTC and works out the payroll with its own structure. Set up the same components, percentages and choices here as there, and both come to the same salary: there the company\'s PF, the statutory bonus and variable pay are set in the salary structure, and gratuity for each company. Link the HumIQ structure, so offers made with this one go there with it.')
+                    ->visible(self::isWithHumiq(...))
                     ->schema([
                         Select::make('humiq_structure_code')
                             ->label('HumIQ salary structure')
@@ -473,25 +473,40 @@ class SalaryStructureForm
     }
 
     /**
-     * The two parts the administrator puts in the CTC or over it (owner, 2026-12-20); the rest is said, not asked.
+     * Whether HumIQ has told us its salary structures, so that one can be the same as this.
+     */
+    private static function isWithHumiq(): bool
+    {
+        return (app(HumiqCatalogues::class)->lists()?->entries(HumiqLists::STRUCTURE) ?? []) !== [];
+    }
+
+    /**
+     * The parts the administrator puts in the CTC or over it (owner, 2026-12-21); the rest is said, not asked.
      */
     private static function partOfTheCtc(): Section
     {
         $isIndia = fn (): bool => ClientRegion::isIndia();
-        $choice = fn (string $item, string $outside): Radio => Radio::make("statutory.{$item}.in_ctc")
+        $choice = fn (string $item, string $outside, bool $isInside = false): Radio => Radio::make("statutory.{$item}.in_ctc")
             ->boolean('Part of the CTC', $outside)
-            ->formatStateUsing(fn (mixed $state): int => (int) $state)
+            // A structure saved before there was a choice has none.
+            ->formatStateUsing(fn (mixed $state): int => (int) ($state ?? $isInside))
             ->required()
             ->live();
+        $statutory = fn (StatutoryItem $item): Radio => $choice($item->value, 'Over the CTC', $item->isInsideCtc([]))
+            ->label($item->label())
+            ->visible(fn (Get $get): bool => $isIndia() && (bool) $get("statutory.{$item->value}.on"));
 
         return Section::make('Part of the CTC, or not')
-            ->description(fn (): ?string => $isIndia() ? 'PF with its administration and insurance charges, ESI, professional tax and the labour welfare fund are always part of the CTC: the company\'s share and the employee\'s.' : null)
+            ->description(fn (): ?string => $isIndia() ? 'ESI, professional tax and the labour welfare fund are always part of the CTC: the company\'s share and the employee\'s. PF, gratuity and the statutory bonus are asked for here once they are switched on above.' : null)
             ->columns(['default' => 1, 'md' => 2])
             ->schema([
-                $choice(StatutoryItem::Gratuity->value, 'Over the CTC')
-                    ->label('Gratuity')
-                    ->descriptions([1 => 'It comes out of the CTC, so the monthly pay is less by it.', 0 => 'The company pays it on top of the CTC.'])
-                    ->visible(fn (Get $get): bool => $isIndia() && (bool) $get('statutory.'.StatutoryItem::Gratuity->value.'.on')),
+                $statutory(StatutoryItem::ProvidentFund)
+                    ->label('Company\'s PF')
+                    ->descriptions([1 => 'Its share and the administration and insurance charges come out of the CTC.', 0 => 'The company pays both on top of the CTC, so the monthly pay is higher. The employee\'s own share is taken off the pay either way.']),
+                $statutory(StatutoryItem::Gratuity)
+                    ->descriptions([1 => 'It comes out of the CTC, so the monthly pay is less by it.', 0 => 'The company pays it on top of the CTC.']),
+                $statutory(StatutoryItem::StatutoryBonus)
+                    ->descriptions([1 => 'It is set aside out of the CTC, so the monthly pay is less by it, and paid once a year.', 0 => 'The company pays it once a year, on top of the CTC.']),
                 $choice(SalaryStructureDefinition::VARIABLE_PAY, 'Outside the CTC')
                     ->label('Variable pay')
                     ->descriptions([1 => 'The monthly pay is the CTC less the variable pay.', 0 => 'The whole CTC is paid every month, and the variable pay comes on top of it.']),
@@ -536,7 +551,7 @@ class SalaryStructureForm
             StatutoryItem::ProvidentFund => 'All over India. The company and the employee each pay a share, and the company pays the administration and insurance charges.',
             StatutoryItem::StateInsurance => 'All over India, up to a limit of wages. Above it nothing is taken.',
             StatutoryItem::Gratuity => 'All over India. Set aside monthly, paid on leaving.',
-            StatutoryItem::StatutoryBonus => 'All over India, up to a limit of wages. Paid once a year, over the CTC.',
+            StatutoryItem::StatutoryBonus => 'All over India, up to a limit of wages. Paid once a year.',
             StatutoryItem::ProfessionalTax => 'By state. Taken off the pay.',
             StatutoryItem::LabourWelfareFund => 'By state. The company and the employee each pay a share.',
         };

@@ -17,9 +17,8 @@ use DomainException;
  * split is decided here. The amounts of a month are HumIQ's (SalaryMonth), so the offer and the payroll agree; a year is
  * twelve such months. Because every amount is a whole rupee, the year can differ from the CTC by a few rupees, as there.
  *
- * What is part of the CTC (owner, 2026-12-20): the pay, the benefits and all the company pays each month by law, which is PF
- * with its administration and insurance charges, ESI and the welfare fund, always; gratuity and the variable pay where the
- * structure says so; the statutory bonus never.
+ * What is part of the CTC (owner, 2026-12-21): the pay, the benefits, the company's ESI and its welfare fund always; its PF
+ * with the administration and insurance charges, gratuity, the statutory bonus and the variable pay as the structure says.
  *
  * A structure in which no component takes the rest goes the other way (SalaryStructureDefinition::addsUp): the earnings are
  * what the administrator and the person who makes the offer say, and the CTC is the sum of all its parts.
@@ -177,12 +176,13 @@ final class SalaryCalculator
     private function companyShares(SalaryTerms $terms, SalaryMonth $month, array $fund, float $setAside): array
     {
         $rows = [];
+        $group = fn (StatutoryItem $item): string => $terms->isInsideCtc($item) ? SalaryBreakup::COMPANY : SalaryBreakup::OVER_CTC;
 
         if ($terms->gives(StatutoryItem::ProvidentFund)) {
             $rule = $this->rules->countryRule(StatutoryItem::ProvidentFund, $terms->on);
             $share = StatutoryMath::providentFund($month->pfWages, $rule, $terms->pfStopsAtCeiling());
-            $rows[] = $this->row(SalaryBreakup::COMPANY, 'pf_employer', 'PF, company\'s share', $month->pf, self::percent($rule->number('employer_rate')).' of '.self::money($share['base']));
-            $rows[] = $this->row(SalaryBreakup::COMPANY, 'pf_charges', 'PF administration and insurance', $month->pfCharges);
+            $rows[] = $this->row($group(StatutoryItem::ProvidentFund), 'pf_employer', 'PF, company\'s share', $month->pf, self::percent($rule->number('employer_rate')).' of '.self::money($share['base']));
+            $rows[] = $this->row($group(StatutoryItem::ProvidentFund), 'pf_charges', 'PF administration and insurance', $month->pfCharges);
         }
 
         // Just above the limit HumIQ can have taken it out of the CTC already, without anything due from the person.
@@ -193,7 +193,7 @@ final class SalaryCalculator
 
         if ($terms->gives(StatutoryItem::Gratuity)) {
             $rate = $this->rules->countryRule(StatutoryItem::Gratuity, $terms->on)->number('rate');
-            $rows[] = $this->row($month->gratuityInside ? SalaryBreakup::COMPANY : SalaryBreakup::OVER_CTC, 'gratuity', 'Gratuity', $month->gratuity, self::percent($rate).' of '.self::money($month->wages).', paid on leaving as the law says');
+            $rows[] = $this->row($group(StatutoryItem::Gratuity), 'gratuity', 'Gratuity', $month->gratuity, self::percent($rate).' of '.self::money($month->wages).', paid on leaving as the law says');
         }
 
         if ($fund !== []) {
@@ -201,8 +201,8 @@ final class SalaryCalculator
             $rows[] = [...$share, 'monthly' => $setAside > 0 ? $setAside : null, 'yearly' => $setAside * 12, 'note' => $share['note'] !== null ? "Set aside monthly: {$share['note']}" : null];
         }
 
-        if ($terms->gives(StatutoryItem::StatutoryBonus) && $month->wages <= ($rule = $this->rules->countryRule(StatutoryItem::StatutoryBonus, $terms->on))->number('eligibility_ceiling')) {
-            $rows[] = $this->row(SalaryBreakup::OVER_CTC, 'bonus', 'Statutory bonus', StatutoryMath::bonus($month->wages, $rule), 'Paid once a year, as the law says');
+        if ($month->bonus > 0) {
+            $rows[] = $this->row($group(StatutoryItem::StatutoryBonus), 'bonus', 'Statutory bonus', $month->bonus, $terms->isInsideCtc(StatutoryItem::StatutoryBonus) ? 'Set aside monthly, paid once a year as the law says' : 'Paid once a year, as the law says');
         }
 
         return $rows;
@@ -336,7 +336,7 @@ final class SalaryCalculator
                 StatutoryItem::ProvidentFund => $month->pfWages <= $rule->number('wage_ceiling') ? 'PF is left out. By law it is compulsory on wages up to '.self::money($rule->number('wage_ceiling')).' a month in a company it applies to (20 or more people).' : null,
                 StatutoryItem::StateInsurance => $month->esiWages <= StatutoryMath::insuranceCeiling($rule, $terms->withDisability) ? 'ESI is left out. By law it covers wages up to '.self::money(StatutoryMath::insuranceCeiling($rule, $terms->withDisability)).' a month where the scheme runs (10 or more people).' : null,
                 StatutoryItem::Gratuity => $terms->offers($item) ? 'Gratuity is left out of the breakup. The law still asks for it after '.(int) $rule->number('minimum_years', 5).' years of service ('.(int) $rule->number('fixed_term_minimum_years', 1).' on a fixed term).' : null,
-                StatutoryItem::StatutoryBonus => $terms->offers($item) && $month->wages <= $rule->number('eligibility_ceiling') ? 'The statutory bonus is left out. By law it is due every year on wages up to '.self::money($rule->number('eligibility_ceiling')).' a month.' : null,
+                StatutoryItem::StatutoryBonus => $terms->offers($item) && $month->bonusWages <= $rule->number('eligibility_ceiling') ? 'The statutory bonus is left out. By law it is due every year on wages up to '.self::money($rule->number('eligibility_ceiling')).' a month.' : null,
                 StatutoryItem::ProfessionalTax => $this->rules->levies($item, $terms->state, $terms->on) && ($tax = $this->rules->for($item, $terms->state, $terms->on)) !== null && array_sum(StatutoryMath::professionalTax($month->gross(), $tax, $terms->woman)) > 0 ? "Professional tax is left out. {$state} levies it on this pay." : null,
                 StatutoryItem::LabourWelfareFund => $this->rules->levies($item, $terms->state, $terms->on) ? "The labour welfare fund is left out. {$state} asks for it." : null,
             };

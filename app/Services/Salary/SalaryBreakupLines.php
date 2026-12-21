@@ -27,7 +27,7 @@ final class SalaryBreakupLines
     {
         $company = $breakup->rowsOf(SalaryBreakup::COMPANY);
         $deductions = $breakup->rowsOf(SalaryBreakup::DEDUCTION);
-        // Breakups frozen before 20 December 2026 have the PF charges over the CTC, where only the company sees them.
+        // Over the CTC the PF charges are of interest to the company only.
         $over = array_filter($breakup->rowsOf(SalaryBreakup::OVER_CTC), fn (array $row): bool => ! $forCandidate || $row['key'] !== 'pf_charges');
         $variable = self::amounts($breakup->rowsOf(SalaryBreakup::VARIABLE));
         $lines = [

@@ -20,6 +20,7 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -89,8 +90,8 @@ class HandOverToHumiqAction
 
     /**
      * What HumIQ has to have the same, or the pay slip differs from the offer: it receives the CTC, not the breakup. The
-     * amounts typed for this person, the statutory items left out, and what is part of the CTC where HumIQ's Standard
-     * structure and company setting have it over the CTC.
+     * amounts typed for this person, the statutory items left out, and what is part of the CTC or over it where HumIQ has
+     * it the other way until somebody chooses.
      */
     private static function settledForThisPerson(?Offer $offer): string
     {
@@ -108,10 +109,13 @@ class HandOverToHumiqAction
 
         $inside = array_filter([
             ($breakup->row('gratuity')['group'] ?? null) === SalaryBreakup::COMPANY ? 'gratuity (the company\'s setting)' : null,
+            ($breakup->row('bonus')['group'] ?? null) === SalaryBreakup::COMPANY ? 'the statutory bonus (the salary structure)' : null,
             $breakup->variableInCtc && $breakup->variable > 0 ? 'variable pay (the salary structure)' : null,
         ]);
+        $isPfOver = ($breakup->row('pf_employer')['group'] ?? null) === SalaryBreakup::OVER_CTC;
 
-        return ($inside !== [] ? ' Part of the CTC on this offer, so it has to be in HumIQ too: '.implode(' and ', $inside).'.' : '')
+        return ($inside !== [] ? ' Part of the CTC on this offer, so it has to be in HumIQ too: '.Arr::join($inside, ', ', ' and ').'.' : '')
+            .($isPfOver ? ' Over the CTC on this offer, so it has to be in HumIQ too: the company\'s PF (the salary structure).' : '')
             .($typed->isNotEmpty() ? " Enter in HumIQ for this person too: {$typed->implode(', ')}." : '')
             .($leftOut !== [] ? ' Not given on this offer: '.implode(', ', $leftOut).'. Switch it off for this person in HumIQ too.' : '');
     }

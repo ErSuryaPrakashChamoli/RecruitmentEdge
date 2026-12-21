@@ -78,7 +78,7 @@ final class StatutoryMath
      */
     public static function bonus(float $wages, StatutoryRule $rule): float
     {
-        return round(min($wages, $rule->number('calculation_ceiling', $wages)) * $rule->number('minimum_rate'));
+        return SalaryMonth::whole(min($wages, $rule->number('calculation_ceiling', $wages)) * $rule->number('minimum_rate'));
     }
 
     /**

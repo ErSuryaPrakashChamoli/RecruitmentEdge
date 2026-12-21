@@ -48,25 +48,22 @@ enum StatutoryItem: string
     }
 
     /**
-     * Whether the administrator chooses if the company's share is part of the CTC or over it (owner, 2026-12-20).
+     * Whether the administrator chooses if the company's share is part of the CTC or over it (owner, 2026-12-21).
      */
     public function hasCtcChoice(): bool
     {
-        return $this === self::Gratuity;
+        return in_array($this, [self::ProvidentFund, self::Gratuity, self::StatutoryBonus], true);
     }
 
     /**
-     * Whether the company's share is part of the CTC. That of PF, ESI and the welfare fund always is, the statutory bonus
-     * never (owner, 2026-12-20). What is taken off the pay, as professional tax, is part of the CTC with the pay.
+     * Whether the company's share is part of the CTC. That of ESI and the welfare fund always is; until somebody chooses,
+     * that of PF is too, and gratuity and the statutory bonus are over it. What is taken off the pay, as professional tax,
+     * is part of the CTC with the pay.
      *
      * @param  array<string, mixed>  $setting  the item's entry of SalaryStructure::$statutory
      */
     public function isInsideCtc(array $setting): bool
     {
-        return match ($this) {
-            self::Gratuity => (bool) ($setting['in_ctc'] ?? false),
-            self::StatutoryBonus => false,
-            default => true,
-        };
+        return $this->hasCtcChoice() ? (bool) ($setting['in_ctc'] ?? $this === self::ProvidentFund) : true;
     }
 }

@@ -102,7 +102,21 @@ test('gratuity and typed variable pay are added to the CTC where the structure h
     'both' => [['gratuity', 'variable'], '706304.00', '656304.00', 'company'],
 ]);
 
-test('the company\'s PF with its charges, ESI and welfare fund are always added to the CTC', function (): void {
+test('the company\'s PF and the statutory bonus are added to the CTC only where the structure has them in it', function (array $statutory, string $ctc): void {
+    $this->structure->update(['statutory' => array_replace_recursive($this->structure->statutory, ['bonus' => ['on' => true]], $statutory)]);
+
+    // 17,000 a month of pay, ESI 325 always; PF 1,200 with charges of 100 and a bonus of 583 as chosen.
+    expect(offerOfAmounts(['basic' => 10000, 'special_allowance' => 3000]))
+        ->offered_ctc->toEqual($ctc)
+        ->breakup()->gross()->toEqual(['monthly' => 17000, 'yearly' => 204000]);
+})->with([
+    'PF inside, bonus over' => [[], '223500.00'],
+    'both inside' => [['bonus' => ['in_ctc' => true]], '230496.00'],
+    'PF over, bonus inside' => [['pf' => ['in_ctc' => false], 'bonus' => ['in_ctc' => true]], '214896.00'],
+    'both over' => [['pf' => ['in_ctc' => false]], '207900.00'],
+]);
+
+test('the company\'s PF with its charges, ESI and welfare fund are added to the CTC unless something else is chosen', function (): void {
     $this->location->update(['state' => 'Maharashtra']);
 
     // 10,000 + 4,000 + 3,000 a month; PF 12%, its charges twice 0.5% and ESI 3.25% of Basic, which is more than half of the pay; 13 for the fund.

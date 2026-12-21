@@ -39,7 +39,8 @@ final class ComponentFormulas
 
     /**
      * What is left of the CTC after every other part of it and the company's shares. The gratuity, the PF
-     * charges and the company's welfare fund come off this amount afterwards (SalaryMonth), as in HumIQ.
+     * charges and the company's welfare fund come off this amount afterwards (SalaryMonth), as in HumIQ, and
+     * so does the statutory bonus. Where the company's PF is over the CTC, pf_employer is 0.
      *
      * @param  array<string, mixed>  $component
      * @param  array<string, array<string, mixed>>  $parts

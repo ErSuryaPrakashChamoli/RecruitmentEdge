@@ -24,9 +24,9 @@ final class SalaryFormula
     public const array PAY = [
         'ctc_annual' => ['The CTC of a year', 'ctc_annual / 12'],
         'ctc_monthly' => ['A twelfth of the CTC', 'ctc_monthly * 50 / 100'],
-        'gross_monthly' => ['The gross pay of a month: a twelfth of the CTC less the company\'s PF, ESI and welfare fund, and less the gratuity where it is part of the CTC', 'min(basic * 0.50, gross_monthly - basic)'],
+        'gross_monthly' => ['The gross pay of a month: a twelfth of the CTC less all the company pays out of it: ESI and the welfare fund, and PF, gratuity and the statutory bonus where they are part of the CTC', 'min(basic * 0.50, gross_monthly - basic)'],
         'variable_target_annual' => ['The variable pay of a year, 0 when there is none', 'if(variable_target_annual > 0, 0, 2000)'],
-        'pf_employer' => ['The company\'s PF of a month', 'max(0, ctc_monthly - basic - pf_employer)'],
+        'pf_employer' => ['The company\'s PF of a month where it is part of the CTC, else 0', 'max(0, ctc_monthly - basic - pf_employer)'],
         'esi_employer' => ['The company\'s ESI of a month, 0 above the limit of wages', 'max(0, ctc_monthly - basic - esi_employer)'],
         'gratuity_ctc' => ['The gratuity of a month where it is part of the CTC, else 0', 'max(0, ctc_monthly - basic - gratuity_ctc)'],
     ];

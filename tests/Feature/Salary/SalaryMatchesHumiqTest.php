@@ -32,7 +32,8 @@ function asInRms(array $structure, array $choice = []): array
         'statutory' => SalaryStructureDefinition::statutory(array_replace_recursive(
             array_map(fn (bool $on): array => ['on' => $on], $given),
             array_map(fn (string $part): array => ['in_ctc' => in_array($part, $structure['inside'], true)], ['gratuity' => 'gratuity', 'variable' => 'variable']),
-            ['pf' => ['basis' => ($choice['pf_actual'] ?? false) ? 'actual' : 'ceiling']],
+            ['pf' => ['basis' => ($choice['pf_actual'] ?? false) ? 'actual' : 'ceiling', 'in_ctc' => $choice['pf_in_ctc'] ?? true]],
+            ['bonus' => ['on' => $choice['bonus_in_ctc'] ?? false, 'in_ctc' => $choice['bonus_in_ctc'] ?? false]],
         )),
     ];
 }
@@ -62,7 +63,7 @@ test('every salary comes to what HumIQ works out', function (string $name): void
         $ours = [
             ...array_map(fn (string $key): float => $monthly[$key] ?? 0.0, array_combine(array_keys($humiq['components']), array_keys($humiq['components']))),
             'gross' => $breakup->gross()['monthly'],
-            ...array_map(fn (string $key): float => $monthly[$key] ?? 0.0, array_combine($shares = ['pf_employer', 'pf_charges', 'pf_employee', 'esi_employer', 'esi_employee', 'gratuity', 'lwf_employer'], $shares)),
+            ...array_map(fn (string $key): float => $monthly[$key] ?? 0.0, array_combine($shares = ['pf_employer', 'pf_charges', 'pf_employee', 'esi_employer', 'esi_employee', 'gratuity', 'lwf_employer', ...(isset($humiq['bonus']) ? ['bonus'] : [])], $shares)),
             'too_much' => array_any($breakup->warnings, fn (string $warning): bool => str_contains($warning, 'more than the CTC')),
         ];
 
@@ -92,16 +93,17 @@ test('every component runs the formula HumIQ\'s builder writes for it', function
 })->with('structures of both systems');
 
 /**
- * Owner, 2026-12-20: PF with its charges, ESI and the welfare fund are always part of the CTC; only gratuity and the variable
- * pay are a choice.
+ * Owner, 2026-12-21: the company's PF, gratuity, the statutory bonus and the variable pay are a choice; ESI and the welfare
+ * fund are always part of the CTC. Until somebody chooses, PF is in it and the others are not, as in HumIQ.
  */
-test('only gratuity and the variable pay can be put in the CTC or over it', function (bool $inCtc, array $inside): void {
-    $statutory = SalaryStructureDefinition::statutory(array_fill_keys([...array_column(StatutoryItem::cases(), 'value'), 'variable'], ['on' => true, 'in_ctc' => $inCtc]));
+test('the company\'s PF, gratuity, the bonus and the variable pay can be put in the CTC or over it, nothing else', function (?bool $inCtc, array $inside, bool $variable): void {
+    $statutory = SalaryStructureDefinition::statutory(array_fill_keys([...array_column(StatutoryItem::cases(), 'value'), 'variable'], ['on' => true, ...($inCtc !== null ? ['in_ctc' => $inCtc] : [])]));
 
-    expect(array_keys(array_filter($statutory, fn (array $setting): bool => array_key_exists('in_ctc', $setting))))->toBe(['gratuity', 'variable'])
+    expect(array_keys(array_filter($statutory, fn (array $setting): bool => array_key_exists('in_ctc', $setting))))->toEqualCanonicalizing(['pf', 'gratuity', 'bonus', 'variable'])
         ->and(array_values(array_map(fn (StatutoryItem $item): string => $item->value, array_filter(StatutoryItem::cases(), fn (StatutoryItem $item): bool => $item->isInsideCtc($statutory[$item->value])))))->toEqualCanonicalizing($inside)
-        ->and(SalaryStructureDefinition::variableIsInsideCtc($statutory))->toBe($inCtc);
+        ->and(SalaryStructureDefinition::variableIsInsideCtc($statutory))->toBe($variable);
 })->with([
-    'chosen in' => [true, ['pf', 'esi', 'gratuity', 'pt', 'lwf']],
-    'chosen over' => [false, ['pf', 'esi', 'pt', 'lwf']],
+    'chosen in' => [true, ['pf', 'esi', 'gratuity', 'bonus', 'pt', 'lwf'], true],
+    'chosen over' => [false, ['esi', 'pt', 'lwf'], false],
+    'not chosen' => [null, ['pf', 'esi', 'pt', 'lwf'], false],
 ]);

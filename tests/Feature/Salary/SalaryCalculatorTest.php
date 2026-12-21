@@ -78,7 +78,8 @@ test('a month of what is part of the CTC is a twelfth of it, to the rupee, whate
 ]);
 
 /**
- * Owner, 2026-12-20: the administrator chooses whether gratuity and the variable pay are part of the CTC.
+ * Owner, 2026-12-21: the administrator chooses whether the company's PF, gratuity, the statutory bonus and the variable pay are
+ * part of the CTC.
  */
 test('variable pay is part of the CTC or outside it, as the structure says', function (): void {
     $outside = breakupOf(1200000, variable: 200000);
@@ -111,8 +112,87 @@ test('gratuity is part of the CTC or over it, as the structure says', function (
         ->and($inside->fixed()['monthly'])->toBe(100000.0);
 });
 
-test('all that PF, ESI and the welfare fund cost is always part of the CTC, the company\'s share and the employee\'s', function (): void {
-    $over = array_fill_keys(['pf', 'esi', 'lwf'], ['in_ctc' => false]);
+test('the company\'s PF with its charges is part of the CTC or over it, as the structure says', function (): void {
+    $inside = breakupOf(1200000);
+    $over = breakupOf(1200000, statutory: ['pf' => ['in_ctc' => false]]);
+    $candidateReads = array_column(SalaryBreakupLines::of($over, forCandidate: true), 'label');
+
+    expect($inside->row('pf_employer')['group'])->toBe('company')
+        ->and($inside->gross()['monthly'])->toBe(96750.0)
+        // 12% and twice 0.5% of the 25,000 limit, now on top: the whole CTC is paid every month.
+        ->and($over->row('pf_employer'))->toMatchArray(['group' => 'over_ctc', 'monthly' => 3000.0])
+        ->and($over->row('pf_charges'))->toMatchArray(['group' => 'over_ctc', 'monthly' => 250.0])
+        ->and($over->gross()['monthly'])->toBe(100000.0)
+        ->and($over->fixed()['monthly'])->toBe(100000.0)
+        // The person's own share is taken off the pay either way.
+        ->and($over->row('pf_employee'))->toMatchArray(['group' => 'deduction', 'monthly' => 3000.0])
+        ->and($over->takeHome()['monthly'])->toBe(97000.0)
+        ->and($candidateReads)->toContain('Paid by the company, over the CTC', 'PF, company\'s share')
+        ->and($candidateReads)->not->toContain('PF administration and insurance');
+});
+
+test('formulas and percentages of the gross pay read the company\'s PF as nothing where it is over the CTC', function (array $statutory, float $hra, float $shift): void {
+    $breakup = ownStructure([
+        ['name' => 'Basic', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],
+        ['name' => 'HRA', 'category' => 'hra', 'calculation' => 'percent_of_gross', 'value' => 20],
+        ['name' => 'Shift allowance', 'calculation' => 'formula', 'formula' => 'pf_employer + 1000'],
+    ], statutory: ['pf' => ['on' => true, ...$statutory]]);
+
+    expect(monthlyOf($breakup))->toMatchArray(['hra' => $hra, 'shift_allowance' => $shift])
+        ->and($breakup->fixed()['monthly'])->toBe(100000.0);
+})->with([
+    'part of the CTC' => [['in_ctc' => true], 19350, 4000],
+    'over it' => [['in_ctc' => false], 20000, 1000],
+]);
+
+test('the statutory bonus is part of the CTC or over it, as the structure says', function (): void {
+    $given = fn (bool $isInside): SalaryBreakup => breakupOf(360000, statutory: ['bonus' => ['on' => true, 'in_ctc' => $isInside]]);
+
+    // 30,000 a month less PF, its charges and ESI on half of the pay; a twelfth of 7,000 is 583.
+    expect($given(false)->row('bonus'))->toMatchArray(['group' => 'over_ctc', 'monthly' => 583.0, 'note' => 'Paid once a year, as the law says'])
+        ->and($given(false)->gross()['monthly'])->toBe(27746.0)
+        ->and($given(true)->row('bonus'))->toMatchArray(['group' => 'company', 'monthly' => 583.0, 'note' => 'Set aside monthly, paid once a year as the law says'])
+        ->and(monthlyOf($given(true)))->toMatchArray(['basic' => 12000.0, 'house_rent_allowance' => 6000.0, 'special_allowance' => 9206.0, 'pf_employer' => 1632.0, 'pf_charges' => 136.0, 'esi_employer' => 443.0])
+        ->and($given(true)->fixed()['monthly'])->toBe(30000.0);
+});
+
+/**
+ * Owner, 2026-12-21: as HumIQ's bonus runs pay it, by Basic and DA alone, not by the wages of the Labour Codes, which are at
+ * least half of the pay. Basic is 40% of the CTC here, or 45% of the gross pay, which is less where the bonus comes out of it.
+ */
+test('the statutory bonus goes by Basic and DA, and takes nothing out of the CTC above its limit', function (float $ctc, bool $isInside, ?float $bonus, bool $isOfTheGross = false): void {
+    $components = SalaryStructureDefinition::presets()['standard']['components'];
+    $with = ['components' => SalaryStructureDefinition::components($isOfTheGross
+        ? array_map(fn (array $component): array => $component['name'] === 'Basic' ? [...$component, 'calculation' => 'percent_of_gross', 'value' => 45] : $component, $components)
+        : $components)];
+    $breakup = breakupOf($ctc, with: $with, statutory: ['bonus' => ['on' => true, 'in_ctc' => $isInside]]);
+
+    expect($breakup->row('bonus')['monthly'] ?? null)->toBe($bonus)
+        ->and($breakup->fixed()['monthly'])->toEqualWithDelta($ctc / 12, 1);
+
+    if ($bonus === null) {
+        expect($breakup->gross())->toBe(breakupOf($ctc, with: $with)->gross());
+    }
+})->with([
+    'a twelfth of a Basic of 4,800' => [144000, true, 400.0],
+    'a Basic of 21,000, with wages of 25,000 under the Codes' => [630000, true, 583.0],
+    'the same with the bonus over the CTC' => [630000, false, 583.0],
+    'a Basic of 21,010' => [630300, true, null],
+    'the same over the CTC' => [630300, false, null],
+    'far above it' => [1200000, true, null],
+    'within the limit only with the bonus inside' => [597000, true, 583.0, true],
+    'above it with the bonus over the CTC' => [597000, false, null, true],
+]);
+
+test('a bonus that is left out for the person takes nothing out of the CTC', function (): void {
+    $breakup = breakupOf(360000, with: ['leftOut' => ['bonus']], statutory: ['bonus' => ['on' => true, 'in_ctc' => true]]);
+
+    expect($breakup->row('bonus'))->toBeNull()
+        ->and($breakup->gross())->toBe(breakupOf(360000)->gross());
+});
+
+test('ESI and the welfare fund are always part of the CTC, the company\'s share and the employee\'s', function (): void {
+    $over = array_fill_keys(['esi', 'lwf'], ['in_ctc' => false]);
     $breakup = breakupOf(216000, with: ['state' => 'MH'], statutory: $over);
     $groups = array_column($breakup->rows, 'group', 'key');
 

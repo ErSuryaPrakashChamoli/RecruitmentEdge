@@ -281,6 +281,23 @@ test('the HumIQ structure linked to the offer\'s own salary structure is taken b
         ->not->toHaveKeys(['statutory', 'salary_breakup']);
 });
 
+test('the approver is told to have the company\'s PF over the CTC and the statutory bonus in it in HumIQ too', function (): void {
+    humiqListsStored(['salary_structure' => [HumiqCatalogueFactory::structure('ONE', 'One')]]);
+    $joining = HumiqWorld::readyForHandover();
+    $structure = SalaryStructure::factory()->create(['humiq_structure_code' => 'ONE']);
+    $structure->update(['statutory' => array_replace_recursive($structure->statutory, ['pf' => ['in_ctc' => false], 'bonus' => ['on' => true, 'in_ctc' => true]])]);
+    $breakup = app(OfferSalary::class)->withStructure($structure, 360000, 0, null, null, '2027-01-04');
+    lifecycleFixture(fn () => $joining->offer->forceFill(['salary_breakup' => $breakup->toArray()])->save());
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee([
+            'Part of the CTC on this offer, so it has to be in HumIQ too: the statutory bonus (the salary structure).',
+            'Over the CTC on this offer, so it has to be in HumIQ too: the company\'s PF (the salary structure).',
+        ]);
+});
+
 test('a salary structure the chosen grade rules out is taken back before it can be sent', function (): void {
     humiqListsStored(humiqListsStructuresByGrade());
     $joining = HumiqWorld::readyForHandover();
