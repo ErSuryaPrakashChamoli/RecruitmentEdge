@@ -168,6 +168,7 @@ class PageGuide
                     'Use "Open" on the approved requisition. Recruiters can now add candidates to it.',
                     'Several recruiters can work on it. "Free" shows the openings no candidate takes up yet, and the requisition itself shows who holds the others.',
                     'When the last person has joined, use "Close".',
+                    'The newest requisition is at the top. The tabs above the list show only the open, overdue, pending, closed or cancelled ones.',
                 ],
                 'next' => CandidateResource::class,
             ],

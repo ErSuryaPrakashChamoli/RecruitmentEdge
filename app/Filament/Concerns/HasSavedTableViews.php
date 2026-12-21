@@ -10,6 +10,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 
 /**
  * Reusable saved-view infrastructure (Section 39) for any Filament List page's table — Filament v5
@@ -18,10 +19,11 @@ use Illuminate\Database\Eloquent\Builder;
  * CanSortRecords/CanSearchRecords already declare), so a saved view can never surface data the
  * page's normal (hierarchy-scoped) query wouldn't already return for that user — it replays input,
  * not a raw query. Strictly per-user (scoped by user_id); a `resource` string (the List page's own
- * FQCN) keeps one user's views for different tables from colliding.
+ * FQCN) keeps one user's views for different tables from colliding. On a list with tabs the chosen
+ * tab is kept too, under `activeTab` among the filters.
  *
  * The user's default view (is_default) is applied automatically when the list opens — unless the
- * page was opened with explicit filter/search/sort state (e.g. an Action Center deep link with
+ * page was opened with explicit filter/search/sort/tab state (e.g. an Action Center deep link with
  * ?tableFilters=...), which always wins.
  */
 trait HasSavedTableViews
@@ -32,7 +34,7 @@ trait HasSavedTableViews
      */
     public function mountHasSavedTableViews(): void
     {
-        if (filled($this->tableFilters) || filled($this->tableSearch) || filled($this->tableSort)) {
+        if (filled($this->tableFilters) || filled($this->tableSearch) || filled($this->tableSort) || $this->activeTab !== $this->getDefaultActiveTab()) {
             return;
         }
 
@@ -89,7 +91,9 @@ trait HasSavedTableViews
                     [
                         'user_id' => auth()->id(),
                         'resource' => static::class,
-                        'filters' => $this->tableFilters,
+                        'filters' => $this->activeTab === null
+                            ? $this->tableFilters
+                            : [...($this->tableFilters ?? []), 'activeTab' => $this->activeTab],
                         'sort' => $this->tableSort,
                         'search' => $this->tableSearch,
                         'is_default' => (bool) $data['is_default'],
@@ -159,11 +163,22 @@ trait HasSavedTableViews
 
     private function applySavedTableView(SavedTableView $view, bool $resetPage = true): void
     {
-        $this->tableFilters = $view->filters;
+        $filters = $view->filters ?? [];
+
+        $this->activeTab = Arr::pull($filters, 'activeTab') ?? $this->getDefaultActiveTab();
+        $this->tableFilters = $filters ?: null;
         $this->tableSearch = $view->search ?? '';
         $this->tableSort = $view->sort;
 
         if ($resetPage) {
+            // Through the form, as when the list opens: a filter added after the view was saved gets its
+            // default (a toggle without a state counts as switched on), and the Filters panel shows the view's.
+            $this->getTableFiltersForm()->fill($this->tableFilters);
+
+            if ($this->getTable()->hasDeferredFilters()) {
+                $this->tableFilters = $this->tableDeferredFilters;
+            }
+
             $this->resetPage();
         }
     }
