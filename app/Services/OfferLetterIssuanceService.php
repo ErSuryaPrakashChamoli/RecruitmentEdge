@@ -11,6 +11,7 @@ use App\Models\OfferLetterConversion;
 use App\Models\OfferLetterTemplate;
 use App\Models\OfferLetterTemplateVersion;
 use App\Models\OfferRevision;
+use App\Models\SigningAuthority;
 use App\Services\Tenancy\TenantStorage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -23,7 +24,7 @@ use Throwable;
  * when a revision is released — and serves that stored letter from then on. The PDF, its SHA-256,
  * the source (custom wording, template, built-in) and the exact template version are recorded, so
  * a later template edit, default change or data change never alters a letter the candidate
- * received.
+ * received. The letter is issued with the signatures of who signs it for the company; the audit log says who they were.
  *
  * Offers released before Phase 8.6 have no stored letter: their download is regenerated from the
  * current data and marked as such (never back-filled).
@@ -60,6 +61,14 @@ class OfferLetterIssuanceService
         $source = $this->renderer->sourceFor($offer);
         $template = in_array($source, ['word', 'rich_text'], true) ? $this->renderer->templateFor($offer) : null;
         $version = $template?->ensureCurrentVersion($issuedBy);
+        $signatories = array_filter($this->renderer->signatoriesOf($offer));
+
+        if ($signatories !== []) {
+            AuditLog::record($offer, 'offer_letter_signed', null, [
+                'revision' => $revision?->revision ?? 1,
+                'signed_by' => array_map(fn (SigningAuthority $person): string => $person->label(), $signatories),
+            ]);
+        }
 
         if ($source === 'word' && $template !== null) {
             $this->queueConversion($offer, $revision, $template->id, $version?->id, $issuedBy, $template);
@@ -67,7 +76,7 @@ class OfferLetterIssuanceService
             return null;
         }
 
-        $pdf = $this->renderer->pdf($offer);
+        $pdf = $this->renderer->pdf($offer, signed: true);
         $path = TenantStorage::path(OfferLetter::DIRECTORY)."/{$offer->id}/".($revision?->revision ?? 1).'-'.Str::uuid().'.pdf';
 
         Storage::disk('local')->put($path, $pdf);
@@ -110,7 +119,7 @@ class OfferLetterIssuanceService
      */
     private function queueConversion(Offer $offer, ?OfferRevision $revision, int $templateId, ?int $versionId, ?int $issuedBy, OfferLetterTemplate $template): OfferLetterConversion
     {
-        $filled = $this->renderer->fillWordTemplate($template, $offer);
+        $filled = $this->renderer->fillWordTemplate($template, $offer, signed: true);
         $path = TenantStorage::path(OfferLetter::DIRECTORY)."/{$offer->id}/".($revision?->revision ?? 1).'-'.Str::uuid().'.docx';
 
         try {

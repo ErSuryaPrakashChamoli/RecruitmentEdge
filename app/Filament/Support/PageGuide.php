@@ -42,6 +42,7 @@ use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResourc
 use App\Filament\Resources\RecruitmentStages\RecruitmentStageResource;
 use App\Filament\Resources\SalaryStructures\SalaryStructureResource;
 use App\Filament\Resources\Shifts\ShiftResource;
+use App\Filament\Resources\SigningAuthorities\SigningAuthorityResource;
 use App\Filament\Resources\TalentPools\TalentPoolResource;
 use App\Filament\Resources\Users\UserResource;
 use Filament\Facades\Filament;
@@ -149,7 +150,7 @@ class PageGuide
             'Every day' => [RecruiterActionResource::class, RecruitmentFollowupResource::class, RecruitmentDailyActivityResource::class, CandidateCommunicationResource::class, Pipeline::class, InterviewWorkspace::class],
             'More ways to find people' => [InformationSheetResource::class, JobPostingResource::class, EmployeeReferralResource::class, TalentPoolResource::class],
             'Targets and incentives' => [RecruitmentDailyTargetResource::class, RecruitmentIncentiveRuleResource::class, RecruiterIncentiveCalculationResource::class, RecruiterIncentivePaymentResource::class],
-            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, SalaryStructureResource::class, StatutoryRulesPage::class, UserResource::class],
+            'Set up once' => [TemplateLibrary::class, DepartmentResource::class, DesignationResource::class, LocationResource::class, ShiftResource::class, InterviewerResource::class, InterviewScorecardResource::class, RecruitmentPipelineTemplateResource::class, CommunicationTemplateResource::class, OfferLetterTemplateResource::class, SigningAuthorityResource::class, SalaryStructureResource::class, StatutoryRulesPage::class, UserResource::class],
         ];
     }
 
@@ -369,8 +370,13 @@ class PageGuide
             ],
             OfferLetterTemplateResource::class => [
                 'purpose' => 'The design and wording of your offer letters.',
-                'steps' => ['Start from the standard letter, add a ready one such as the "Full Employment Offer Letter" from the Template Library, or upload your own Word file.', 'Fill in the usual details once: probation, notice, working days and who signs.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
+                'steps' => ['Start from the standard letter, add a ready one such as the "Full Employment Offer Letter" from the Template Library, or upload your own Word file.', 'Fill in the usual details once: probation, notice, working days. Say how many people sign, and who.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
                 'next' => OfferResource::class,
+            ],
+            SigningAuthorityResource::class => [
+                'purpose' => 'The people who sign offer letters for the company, with their designation and signature.',
+                'steps' => ['Add each person who may sign, with a photo or scan of the signature.', 'Open an offer letter template and say how many people sign it, and who they usually are.', 'Their signatures go into the letter when an offer is released. A draft shows only who will sign.'],
+                'next' => OfferLetterTemplateResource::class,
             ],
             SalaryStructureResource::class => [
                 'purpose' => 'How a CTC is split into Basic, HRA, allowances and statutory items. Offers work it out by themselves.',

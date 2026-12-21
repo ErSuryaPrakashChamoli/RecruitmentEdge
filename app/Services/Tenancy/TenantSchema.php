@@ -122,6 +122,7 @@ final class TenantSchema
         'salary_structures',
         'saved_table_views',
         'shifts',
+        'signing_authorities',
         'statutory_rule_changes',
         // SaaS-2: support access a tenant grants a platform operator (time-bound, revocable).
         'support_access_grants',

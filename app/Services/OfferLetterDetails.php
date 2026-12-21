@@ -6,6 +6,7 @@ use App\Models\CandidateApplication;
 use App\Models\Location;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
+use App\Models\SigningAuthority;
 use App\Services\InformationSheets\InformationSheetFields;
 use ZipArchive;
 
@@ -14,6 +15,9 @@ use ZipArchive;
  * the like. Each one is a merge tag of the letter. The value is, in order: what was typed for this offer, the usual value
  * kept with the letter, and what RMS knows itself (the requisition's reporting manager and shift, the location, the
  * address on the candidate's information form).
+ *
+ * Who signs for the company is one of them: people from the list of signing authorities, as many as the letter says
+ * (OfferLetterTemplate::company_signatures).
  *
  * Only what a letter really uses is asked for, and an offer is not released while its letter still has a blank.
  */
@@ -27,10 +31,14 @@ final class OfferLetterDetails
 
     public const array WORK_ARRANGEMENTS = ['Office-based', 'Hybrid', 'Remote'];
 
+    /** Merge tags that say who signs. */
+    private const array SIGNATURE_TAGS = [OfferLetterRenderer::SIGNATURES, 'signatory_name', 'signatory_designation'];
+
     /**
-     * Merge tag => its name, and the unit where it is a number.
+     * Merge tag => its name, and the unit where it is a number. Those with "signs" are no tags but the people who sign, in
+     * their order: what is kept for them is the id of a SigningAuthority.
      *
-     * @var array<string, array{label: string, unit?: string, max?: int, example?: string}>
+     * @var array<string, array{label: string, unit?: string, max?: int, example?: string, signs?: true}>
      */
     public const array FIELDS = [
         'candidate_address' => ['label' => 'Candidate address'],
@@ -43,8 +51,12 @@ final class OfferLetterDetails
         'notice_period' => ['label' => 'Notice after confirmation', 'unit' => 'day', 'max' => 365],
         'reporting_time' => ['label' => 'Reporting time on the first day', 'example' => 'e.g. 10:00 AM'],
         'reporting_place' => ['label' => 'Where to report, or whom to ask for'],
-        'signatory_name' => ['label' => 'Signed by', 'example' => 'Name of who signs for the company'],
-        'signatory_designation' => ['label' => 'Designation of who signs', 'example' => 'e.g. Head of HR'],
+        'signatory_1' => ['label' => 'Signed by', 'signs' => true],
+        'signatory_2' => ['label' => 'Signed by (2nd)', 'signs' => true],
+        'signatory_3' => ['label' => 'Signed by (3rd)', 'signs' => true],
+        'signatory_4' => ['label' => 'Signed by (4th)', 'signs' => true],
+        'signatory_5' => ['label' => 'Signed by (5th)', 'signs' => true],
+        'signatory_6' => ['label' => 'Signed by (6th)', 'signs' => true],
     ];
 
     /**
@@ -65,10 +77,10 @@ final class OfferLetterDetails
                 continue;
             }
 
-            if (! isset($field['unit'])) {
+            if (! isset($field['unit']) && ! isset($field['signs'])) {
                 $kept[$key] = mb_substr($value, 0, 255);
             } elseif (ctype_digit($value) && (int) $value > 0) {
-                $kept[$key] = min((int) $value, $field['max']);
+                $kept[$key] = min((int) $value, $field['max'] ?? PHP_INT_MAX);
             }
         }
 
@@ -82,16 +94,30 @@ final class OfferLetterDetails
      */
     public function usedBy(?OfferLetterTemplate $template, ?string $ownWording = null): array
     {
-        $tags = match (true) {
-            filled($ownWording) => self::tagsOf((string) $ownWording),
-            $template?->isWord() => $template->hasFile() ? self::placeholdersOf($template->absoluteFilePath()) : [],
-            default => self::tagsOf((string) $template?->body),
-        };
+        $tags = self::tagsIn($template, $ownWording);
 
-        // The place to sign says who signs.
-        $tags = in_array(OfferLetterRenderer::SIGNATURES, $tags, true) ? [...$tags, 'signatory_name', 'signatory_designation'] : $tags;
+        // A letter with a place to sign is signed by somebody; without one, only when it says how many people sign.
+        $signatures = max((int) $template?->company_signatures, array_intersect(self::SIGNATURE_TAGS, $tags) !== [] ? 1 : 0);
 
-        return array_values(array_intersect(array_keys(self::FIELDS), $tags));
+        return array_values(array_intersect(array_keys(self::FIELDS), [...$tags, ...self::signatures($signatures)]));
+    }
+
+    /**
+     * Whether the letter says itself where both sides sign. Without that the signatures stand at its end.
+     */
+    public function hasPlaceToSign(?OfferLetterTemplate $template): bool
+    {
+        return in_array(OfferLetterRenderer::SIGNATURES, self::tagsIn($template), true);
+    }
+
+    /**
+     * The names under which the people who sign are kept: all of them, or the first so many.
+     *
+     * @return array<int, string>
+     */
+    public static function signatures(?int $count = null): array
+    {
+        return array_slice(array_keys(array_filter(self::FIELDS, fn (array $field): bool => isset($field['signs']))), 0, $count);
     }
 
     /**
@@ -102,14 +128,7 @@ final class OfferLetterDetails
      */
     public function automatic(array $used, ?OfferLetterTemplate $template, ?CandidateApplication $application, ?Location $location): array
     {
-        $usual = array_diff_key(self::clean($template?->letter_details) ?? [], array_flip(self::PERSONAL));
-        $values = [];
-
-        foreach ($used as $key) {
-            $values[$key] = isset($usual[$key]) ? self::inWords($key, $usual[$key]) : ($this->known($key, $application, $location) ?: null);
-        }
-
-        return $values;
+        return $this->values($used, $template, $application, $location, null);
     }
 
     /**
@@ -119,13 +138,32 @@ final class OfferLetterDetails
      */
     public function values(array $used, ?OfferLetterTemplate $template, ?CandidateApplication $application, ?Location $location, ?array $typed): array
     {
-        $values = $this->automatic($used, $template, $application, $location);
+        $chosen = self::chosen($used, $template, $typed);
+        $people = $this->people($chosen);
+        $values = [];
 
-        foreach (array_intersect_key(self::clean($typed) ?? [], $values) as $key => $value) {
-            $values[$key] = self::inWords($key, $value);
+        foreach ($used as $key) {
+            $values[$key] = match (true) {
+                isset(self::FIELDS[$key]['signs']) => ($people[$key] ?? null)?->label(),
+                isset($chosen[$key]) => self::inWords($key, $chosen[$key]),
+                default => $this->known($key, $application, $location) ?: null,
+            };
         }
 
         return $values;
+    }
+
+    /**
+     * Who signs the offer's letter for the company, in their order.
+     *
+     * @return array<int, SigningAuthority|null> null for a place nobody can sign yet
+     */
+    public function signatories(Offer $offer, ?OfferLetterTemplate $template): array
+    {
+        $places = array_values(array_intersect($this->usedBy($template, $offer->offer_letter_body), self::signatures()));
+        $people = $this->people(self::chosen($places, $template, $offer->letter_details));
+
+        return array_map(fn (string $place): ?SigningAuthority => $people[$place] ?? null, $places);
     }
 
     /**
@@ -159,6 +197,46 @@ final class OfferLetterDetails
     }
 
     /**
+     * What was typed for the offer, else the usual value of its letter.
+     *
+     * @param  array<int, string>  $used
+     * @param  array<string, mixed>|null  $typed
+     * @return array<string, int|string>
+     */
+    private static function chosen(array $used, ?OfferLetterTemplate $template, ?array $typed): array
+    {
+        $usual = array_diff_key(self::clean($template?->letter_details) ?? [], array_flip(self::PERSONAL));
+
+        return array_intersect_key([...$usual, ...(self::clean($typed) ?? [])], array_flip($used));
+    }
+
+    /**
+     * Those who can really sign: still active, with a signature, and nobody in two places of one letter.
+     *
+     * @param  array<string, int|string>  $chosen  as chosen() gives them
+     * @return array<string, SigningAuthority>
+     */
+    private function people(array $chosen): array
+    {
+        $ids = [];
+
+        // In the order they sign, so that of two places with the same person the later one is the blank.
+        foreach (self::signatures() as $place) {
+            if (isset($chosen[$place]) && ! in_array($chosen[$place], $ids, true)) {
+                $ids[$place] = $chosen[$place];
+            }
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $people = SigningAuthority::query()->whereKey($ids)->get()->filter(fn (SigningAuthority $authority): bool => $authority->canSign())->keyBy('id');
+
+        return array_filter(array_map(fn (int|string $id): ?SigningAuthority => $people->get($id), $ids));
+    }
+
+    /**
      * What RMS has on record. Looked up only for a letter that uses it: the address is on the candidate's own form.
      */
     private function known(string $key, ?CandidateApplication $application, ?Location $location): ?string
@@ -182,6 +260,18 @@ final class OfferLetterDetails
         $unit = self::FIELDS[$key]['unit'] ?? null;
 
         return $unit !== null ? "{$value} {$unit}".((int) $value === 1 ? '' : 's') : (string) $value;
+    }
+
+    /**
+     * @return array<int, string> the merge tags of the letter
+     */
+    private static function tagsIn(?OfferLetterTemplate $template, ?string $ownWording = null): array
+    {
+        return match (true) {
+            filled($ownWording) => self::tagsOf((string) $ownWording),
+            $template?->isWord() => $template->hasFile() ? self::placeholdersOf($template->absoluteFilePath()) : [],
+            default => self::tagsOf((string) $template?->body),
+        };
     }
 
     /**

@@ -44,6 +44,7 @@ class StorageAudit extends Command
         ['table' => 'offer_letter_conversions', 'column' => 'document_path', 'disk' => 'local'],
         ['table' => 'offer_letter_templates', 'column' => 'file_path', 'disk' => 'local'],
         ['table' => 'offer_letter_template_versions', 'column' => 'file_path', 'disk' => 'local'],
+        ['table' => 'signing_authorities', 'column' => 'signature_path', 'disk' => 'local'],
         ['table' => 'imports', 'column' => 'file_path', 'disk' => 'local'],
         ['table' => 'employees', 'column' => 'photo_path', 'disk' => 'local', 'fallback_disk' => 'public'],
     ];

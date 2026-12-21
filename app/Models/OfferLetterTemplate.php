@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -28,8 +29,8 @@ use Illuminate\Support\Str;
  * fallback for every offer, so it can never be deleted or deactivated; its file can still be
  * replaced or restored.
  *
- * A letter that names terms RMS has no field for (probation, notice, who signs) keeps their usual values in letter_details;
- * see OfferLetterDetails.
+ * A letter that names terms RMS has no field for (probation, notice) keeps their usual values in letter_details, and with
+ * them who usually signs it for the company: as many people as company_signatures says. See OfferLetterDetails.
  *
  * Each offer gets the letter chosen for it, else the one made for its position (applies_to, ForPositions), else the
  * default.
@@ -39,7 +40,7 @@ use Illuminate\Support\Str;
  * too), and a superseded Word file is kept, never deleted. A template that offers or issued letters
  * refer to, or that has version history, is deactivated rather than deleted.
  */
-#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'design', 'footer', 'letter_details', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
+#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'design', 'footer', 'letter_details', 'company_signatures', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
 class OfferLetterTemplate extends Model
 {
     /** @use HasFactory<OfferLetterTemplateFactory> */
@@ -69,8 +70,9 @@ class OfferLetterTemplate extends Model
                 throw new DomainException('The standard offer letter is the fallback for every offer and cannot be deactivated.');
             }
 
-            if ($template->isDirty('letter_details')) {
-                $template->letter_details = OfferLetterDetails::clean($template->letter_details);
+            if ($template->isDirty(['letter_details', 'company_signatures'])) {
+                $noLongerAsked = array_slice(OfferLetterDetails::signatures(), max(1, (int) $template->company_signatures));
+                $template->letter_details = OfferLetterDetails::clean(Arr::except($template->letter_details ?? [], $noLongerAsked));
             }
         });
 
@@ -170,11 +172,20 @@ class OfferLetterTemplate extends Model
             'attach_breakup' => 'boolean',
             'design' => OfferLetterDesign::class,
             'letter_details' => StoredJson::class,
+            'company_signatures' => 'integer',
             'is_default' => 'boolean',
             'is_active' => 'boolean',
             'is_system' => 'boolean',
             'version' => 'integer',
         ];
+    }
+
+    /**
+     * @return array<int, int> the ids of the SigningAuthority records that usually sign this letter
+     */
+    public function usualSigners(): array
+    {
+        return array_values(Arr::only($this->letter_details ?? [], OfferLetterDetails::signatures()));
     }
 
     /**

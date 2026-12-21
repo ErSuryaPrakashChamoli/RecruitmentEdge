@@ -16,7 +16,7 @@ class OfferLetterContent
 {
     private const string OPENING = '<p>Date: {offer_date}<br>Reference: {offer_code}</p><p>Dear {candidate_name},</p>';
 
-    private const string CLOSING = '<h3>Accepting this offer</h3><p>This offer is valid until <strong>{offer_valid_until}</strong>. To accept, please sign and return a copy of this letter before that date. If you have any question, please contact {recruiter_name}.</p><p>We look forward to welcoming you.</p><p>For <strong>{company_name}</strong></p><p>Authorised Signatory</p><hr><p>I have read this letter and accept the offer on these terms.</p><p>Name: {candidate_name}</p><p>Signature: ______________________ &nbsp; Date: ______________</p>';
+    private const string CLOSING = '<h3>Accepting this offer</h3><p>This offer is valid until <strong>{offer_valid_until}</strong>. To accept, please sign and return a copy of this letter before that date. If you have any question, please contact {recruiter_name}.</p><p>We look forward to welcoming you.</p><p>With the signature below, the candidate has read this letter and accepts the offer on these terms.</p><p>{signatures}</p>';
 
     /**
      * @return array<int, array{key: string, name: string, use_when: string, body: string, design?: OfferLetterDesign, footer?: string}>

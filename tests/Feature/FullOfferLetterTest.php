@@ -19,6 +19,7 @@ use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\SalaryStructure;
 use App\Models\Shift;
+use App\Models\SigningAuthority;
 use App\Models\User;
 use App\Services\ClientCurrency;
 use App\Services\OfferLetterDetails;
@@ -60,6 +61,8 @@ beforeEach(function (): void {
         'shift_id' => Shift::factory()->create(['start_time' => '09:30', 'end_time' => '18:30'])->id,
     ])->saveQuietly();
 
+    $this->meera = SigningAuthority::factory()->signed()->create(['name' => 'Meera Joshi', 'designation' => 'Head of HR']);
+
     $this->offers = app(OfferService::class);
     $this->letters = app(OfferLetterRenderer::class);
     $this->details = app(OfferLetterDetails::class);
@@ -73,20 +76,27 @@ const USUAL_LETTER_DETAILS = [
     'probation_notice_period' => 15,
     'notice_period' => 30,
     'reporting_time' => '10:00 AM',
-    'signatory_name' => 'Meera Joshi',
-    'signatory_designation' => 'Head of HR',
 ];
 
 /**
- * The ready-made letter as the Template Library adds it.
- *
- * @param  array<string, int|string>|null  $usual
+ * @param  array<string, int|string|null>  $with
+ * @return array<string, int|string|null> the usual details, signed by Meera
  */
-function fullLetter(?array $usual = USUAL_LETTER_DETAILS): OfferLetterTemplate
+function usualDetails(array $with = []): array
+{
+    return [...USUAL_LETTER_DETAILS, 'signatory_1' => test()->meera->id, ...$with];
+}
+
+/**
+ * The ready-made letter as the Template Library adds it, with the usual details unless others are given.
+ *
+ * @param  array<string, int|string|null>|null  $usual
+ */
+function fullLetter(?array $usual = []): OfferLetterTemplate
 {
     app(TemplateLibraryService::class)->add(test()->user, TemplateLibraryCategory::OfferLetters, 'full_employment');
 
-    return tap(OfferLetterTemplate::query()->where('name', 'Full Employment Offer Letter')->sole(), fn (OfferLetterTemplate $letter) => $letter->update(['letter_details' => $usual]));
+    return tap(OfferLetterTemplate::query()->where('name', 'Full Employment Offer Letter')->sole(), fn (OfferLetterTemplate $letter) => $letter->update(['letter_details' => $usual === null ? null : usualDetails($usual)]));
 }
 
 /**
@@ -267,14 +277,14 @@ describe('Annexure A', function (): void {
 
 describe('what the letter names', function (): void {
     test('an offer is not released while its letter has blanks', function (): void {
-        $letter = fullLetter([...USUAL_LETTER_DETAILS, 'notice_period' => '', 'signatory_name' => ' ']);
+        $letter = fullLetter(['notice_period' => '', 'signatory_1' => '']);
         $offer = offerWithFullLetter(['offer_letter_template_id' => $letter->id, 'letter_details' => null]);
         $release = fn (): Offer => $this->offers->moveTo($offer->fresh(), OfferStatus::Released, $this->user->employee);
 
         expect($release)->toThrow(DomainException::class, 'still has blanks: Candidate address, Notice after confirmation and Signed by.')
             ->and($offer->fresh()->status)->toBe(OfferStatus::Initiated);
 
-        $letter->update(['letter_details' => USUAL_LETTER_DETAILS]);
+        $letter->update(['letter_details' => usualDetails()]);
         $this->offers->updateTerms($offer->fresh(), ['letter_details' => ['candidate_address' => '12 Park Road, Pune']], $this->user);
 
         expect($release()->status)->toBe(OfferStatus::Released);
@@ -321,9 +331,9 @@ describe('what the letter names', function (): void {
         $offer = offerWithFullLetter(['offer_letter_template_id' => $letter->id]);
 
         expect($this->letters->unknownPlaceholdersIn($letter->absoluteFilePath()))->toBe([])
-            ->and($this->details->missing($offer))->toBe(['Probation period', 'Signed by', 'Designation of who signs']);
+            ->and($this->details->missing($offer))->toBe(['Probation period', 'Signed by']);
 
-        $letter->update(['letter_details' => USUAL_LETTER_DETAILS]);
+        $letter->update(['letter_details' => usualDetails()]);
         $path = $this->letters->fillWordTemplate($letter->fresh(), $offer->fresh());
         $file = new ZipArchive;
         $file->open($path);
@@ -357,10 +367,10 @@ describe('what the letter names', function (): void {
         expect($offer->fresh()->letter_details)->not->toHaveKey('notice_period');
 
         // The letter's usual values can change while the revision waits.
-        $letter->update(['letter_details' => [...USUAL_LETTER_DETAILS, 'working_days' => null]]);
+        $letter->update(['letter_details' => usualDetails(['working_days' => null])]);
         expect(fn () => $this->offers->releaseRevision($revision, $this->user))->toThrow(DomainException::class, 'still has blanks: Working days.');
 
-        $letter->update(['letter_details' => USUAL_LETTER_DETAILS]);
+        $letter->update(['letter_details' => usualDetails()]);
         $this->offers->releaseRevision($revision, $this->user);
 
         expect($offer->fresh()->letter_details)->toMatchArray(['notice_period' => 45])
@@ -382,7 +392,7 @@ describe('the forms', function (): void {
     test('an offer asks only for what its letter names, and insists on what nobody has filled in', function (): void {
         SalaryStructure::factory()->default()->create();
         $application = CandidateApplication::factory()->create(['current_stage' => 'selected']);
-        $letter = fullLetter([...USUAL_LETTER_DETAILS, 'signatory_name' => null]);
+        $letter = fullLetter(['signatory_1' => null]);
         $plain = OfferLetterTemplate::factory()->create();
 
         $form = Livewire::test(CreateOffer::class)
@@ -396,19 +406,19 @@ describe('the forms', function (): void {
                 'expected_joining_date' => now()->addDays(20)->toDateString(),
                 'offer_letter_template_id' => $plain->id,
             ])
-            ->assertFormFieldHidden('letter_details.signatory_name')
+            ->assertFormFieldHidden('letter_details.signatory_1')
             ->set('data.offer_letter_template_id', $letter->id)
-            ->assertFormFieldVisible('letter_details.signatory_name')
+            ->assertFormFieldVisible('letter_details.signatory_1')
             ->assertFormFieldVisible('letter_details.notice_period')
             ->call('create')
-            ->assertHasFormErrors(['letter_details.candidate_address' => 'required', 'letter_details.reporting_manager' => 'required', 'letter_details.signatory_name' => 'required'])
+            ->assertHasFormErrors(['letter_details.candidate_address' => 'required', 'letter_details.reporting_manager' => 'required', 'letter_details.signatory_1' => 'required'])
             ->assertHasNoFormErrors(['letter_details.notice_period', 'letter_details.working_days', 'letter_details.reporting_place']);
 
-        $form->fillForm(['letter_details' => ['candidate_address' => '4 Lake View, Pune', 'reporting_manager' => 'Vikram Shah', 'signatory_name' => 'Asha Nair', 'notice_period' => 90]])
+        $form->fillForm(['letter_details' => ['candidate_address' => '4 Lake View, Pune', 'reporting_manager' => 'Vikram Shah', 'signatory_1' => $this->meera->id, 'notice_period' => 90]])
             ->call('create')
             ->assertHasNoFormErrors();
 
-        expect($application->offers()->sole()->letter_details)->toEqual(['candidate_address' => '4 Lake View, Pune', 'reporting_manager' => 'Vikram Shah', 'notice_period' => 90, 'signatory_name' => 'Asha Nair']);
+        expect($application->offers()->sole()->letter_details)->toEqual(['candidate_address' => '4 Lake View, Pune', 'reporting_manager' => 'Vikram Shah', 'notice_period' => 90, 'signatory_1' => $this->meera->id]);
     });
 
     test('a released offer still saves its remarks when its letter names more by now', function (): void {
@@ -450,7 +460,7 @@ describe('the forms', function (): void {
 
         Livewire::test(EditOfferLetterTemplate::class, ['record' => $letter->id])
             ->assertFormFieldDoesNotExist('letter_details.candidate_address')
-            ->fillForm(['footer' => 'Clear and fair | Confidential', 'letter_details' => [...USUAL_LETTER_DETAILS, 'probation_period' => 0]])
+            ->fillForm(['footer' => 'Clear and fair | Confidential', 'letter_details' => usualDetails(['probation_period' => 0])])
             ->call('save')
             ->assertHasFormErrors(['letter_details.probation_period'])
             ->fillForm(['letter_details' => ['probation_period' => 3]])
@@ -459,10 +469,10 @@ describe('the forms', function (): void {
 
         expect($letter->fresh())->footer->toBe('Clear and fair | Confidential')
             ->design->toBe(OfferLetterDesign::Letterhead)
-            ->letter_details->toMatchArray(['probation_period' => 3, 'notice_period' => 30, 'signatory_name' => 'Meera Joshi'])
+            ->letter_details->toMatchArray(['probation_period' => 3, 'notice_period' => 30, 'signatory_1' => $this->meera->id])
             // The words are the library's still, after a visit to the editor.
-            ->and($this->details->usedBy($letter->fresh()))->toBe(array_keys(OfferLetterDetails::FIELDS))
-            ->and(array_diff_key(OfferLetterDetails::FIELDS, OfferLetterRenderer::MERGE_TAGS))->toBe([]);
+            ->and($this->details->usedBy($letter->fresh()))->toBe(array_values(array_diff(array_keys(OfferLetterDetails::FIELDS), array_slice(OfferLetterDetails::signatures(), 1))))
+            ->and(array_diff_key(OfferLetterDetails::FIELDS, OfferLetterRenderer::MERGE_TAGS, array_flip(OfferLetterDetails::signatures())))->toBe([]);
     });
 });
 

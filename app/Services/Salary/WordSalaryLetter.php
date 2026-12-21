@@ -2,6 +2,7 @@
 
 namespace App\Services\Salary;
 
+use App\Services\SignaturePicture;
 use PhpOffice\PhpWord\Element\AbstractElement;
 use PhpOffice\PhpWord\Element\Table;
 use PhpOffice\PhpWord\Element\Text;
@@ -17,6 +18,8 @@ class WordSalaryLetter extends TemplateProcessor
     public const string TITLE = 'Annexure A: Salary breakup';
 
     private const string PAGE_BREAK = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+
+    private const array NO_BORDERS = ['borderSize' => 0, 'borderTopStyle' => 'none', 'borderLeftStyle' => 'none', 'borderRightStyle' => 'none', 'borderBottomStyle' => 'none'];
 
     private const array TABLE_STYLE = ['borderSize' => 4, 'borderColor' => 'D1D5DB', 'cellMarginLeft' => 80, 'cellMarginRight' => 80, 'cellMarginTop' => 40, 'cellMarginBottom' => 40];
 
@@ -44,26 +47,73 @@ class WordSalaryLetter extends TemplateProcessor
     /**
      * Puts the place for both sides to sign where the placeholder is.
      *
-     * @param  array<int, array{title: string, line: string, fields: array<string, string>}>  $sides
+     * @param  array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>  $rows
      */
-    public function putSignatures(string $placeholder, array $sides): void
+    public function putSignatures(string $placeholder, array $rows): void
     {
-        $table = new Table(['cellMarginRight' => 120]);
-        $table->addRow(null, ['cantSplit' => true]);
+        $this->putXml($placeholder, $this->signatures($rows));
+        $this->putPictures($rows);
+    }
 
-        foreach ($sides as $side) {
-            $cell = $table->addCell(4600);
-            $cell->addText($side['title'], ['bold' => true]);
-            $cell->addText('', [], ['spaceBefore' => 480]);
-            $cell->addText('______________________________');
-            $cell->addText($side['line'], ['bold' => true]);
+    /**
+     * Adds the signatures after everything in the letter, for a letter without a place for them.
+     *
+     * @param  array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>  $rows
+     */
+    public function addSignatures(array $rows): void
+    {
+        $this->addAtEnd('<w:p/>'.$this->signatures($rows));
+        $this->putPictures($rows);
+    }
 
-            foreach ($side['fields'] as $label => $value) {
-                $cell->addText("{$label}: {$value}");
+    /**
+     * @param  array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>  $rows
+     */
+    private function signatures(array $rows): string
+    {
+        $xml = '';
+        $columns = max(2, count($rows[0]));
+
+        foreach ($rows as $row => $people) {
+            $table = new Table(['cellMarginRight' => 120, ...self::NO_BORDERS]);
+            $table->addRow(null, ['cantSplit' => true]);
+
+            foreach ($people as $column => $side) {
+                $cell = $table->addCell(intdiv(9200, $columns), ['valign' => 'top', ...self::NO_BORDERS]);
+                $cell->addText($side['title'], ['bold' => true]);
+                $cell->addText($side['picture'] !== null ? '${'.self::pictureTag($row, $column).'}' : '', [], ['spaceBefore' => $side['picture'] !== null ? 120 : 480, 'spaceAfter' => 0]);
+                $cell->addText(str_repeat('_', $columns > 2 ? 22 : 30));
+                $cell->addText($side['line'], ['bold' => true]);
+
+                foreach ($side['fields'] as $label => $value) {
+                    $cell->addText("{$label}: {$value}");
+                }
             }
+
+            $xml .= $this->xml($table).'<w:p/>';
         }
 
-        $this->putXml($placeholder, $this->xml($table).'<w:p/>');
+        return $xml;
+    }
+
+    /**
+     * @param  array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>  $rows
+     */
+    private function putPictures(array $rows): void
+    {
+        foreach ($rows as $row => $people) {
+            foreach ($people as $column => $side) {
+                if ($side['picture'] !== null) {
+                    [$width, $height] = SignaturePicture::sizeInLetter($side['picture']);
+                    $this->setImageValue(self::pictureTag($row, $column), ['path' => $side['picture'], 'width' => $width, 'height' => $height, 'ratio' => false]);
+                }
+            }
+        }
+    }
+
+    private static function pictureTag(int $row, int $column): string
+    {
+        return "signature_picture_{$row}_{$column}";
     }
 
     private function putXml(string $placeholder, string $xml): void
@@ -81,18 +131,21 @@ class WordSalaryLetter extends TemplateProcessor
      */
     public function addBreakupPage(SalaryBreakup $breakup): void
     {
-        $page = self::PAGE_BREAK
+        $this->addAtEnd(self::PAGE_BREAK
             .$this->xml(new Text(self::TITLE, ['bold' => true, 'size' => 13]))
             .'<w:p/>'
             .$this->xml($this->table($breakup))
             .'<w:p/>'
-            .$this->notes(SalaryBreakupLines::notes($breakup));
+            .$this->notes(SalaryBreakupLines::notes($breakup)));
+    }
 
+    private function addAtEnd(string $xml): void
+    {
         // The page set-up of the last section closes the body; everything goes before it.
         $end = strrpos($this->tempDocumentMainPart, '<w:sectPr');
         $end = $end !== false && ! str_contains(substr($this->tempDocumentMainPart, $end), '</w:p>') ? $end : strrpos($this->tempDocumentMainPart, '</w:body>');
 
-        $this->tempDocumentMainPart = substr($this->tempDocumentMainPart, 0, (int) $end).$page.substr($this->tempDocumentMainPart, (int) $end);
+        $this->tempDocumentMainPart = substr($this->tempDocumentMainPart, 0, (int) $end).$xml.substr($this->tempDocumentMainPart, (int) $end);
     }
 
     /**

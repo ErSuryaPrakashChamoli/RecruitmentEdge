@@ -15,6 +15,7 @@ use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
@@ -66,6 +67,16 @@ class OfferLetterTemplateForm
                     ->collapsible()
                     ->collapsed(fn (?OfferLetterTemplate $record): bool => app(OfferLetterDetails::class)->usedBy($record) === [])
                     ->schema(LetterDetailFields::forTemplate()),
+                Section::make('Who signs for the company')
+                    ->description('Their name, designation and signature go into the letter when the offer is released. For one person somebody else can be chosen on the offer.')
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
+                    ->columnSpanFull()
+                    ->schema([
+                        ...LetterDetailFields::signaturesForTemplate(),
+                        Text::make('This letter has no place to sign, so the signatures stand at its end. To choose the place, put the "Signatures of both sides" tag into the letter.')
+                            ->visible(fn (Get $get, ?OfferLetterTemplate $record): bool => (int) $get('company_signatures') > 0 && ! app(OfferLetterDetails::class)->hasPlaceToSign($record))
+                            ->columnSpanFull(),
+                    ]),
                 Section::make('How it looks')
                     ->columns(['default' => 1, 'md' => 2])
                     ->columnSpanFull()

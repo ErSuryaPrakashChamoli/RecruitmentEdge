@@ -18,6 +18,7 @@ use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
+use App\Models\SigningAuthority;
 use App\Services\InformationSheets\InformationSheetLinks;
 use App\Services\OfferLetterDetails;
 use App\Services\OfferLetterIssuanceService;
@@ -210,6 +211,8 @@ class OffersTable
     {
         $breakup = fn (Offer $record): ?SalaryBreakup => SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null);
 
+        $signedBy = fn (Offer $record): array => array_values(array_map(fn (SigningAuthority $person): string => $person->label(), array_filter(app(OfferLetterRenderer::class)->signatoriesOf($record))));
+
         return [
             TextEntry::make('letter')
                 ->label('Offer letter')
@@ -220,6 +223,12 @@ class OffersTable
                 ->helperText('Open the offer and fill these in first. A letter with blanks is not sent.')
                 ->color('danger')
                 ->visible(fn (Offer $record): bool => app(OfferLetterDetails::class)->missing($record) !== []),
+            TextEntry::make('letter_signed_by')
+                ->label('Signed by')
+                ->state($signedBy)
+                ->listWithLineBreaks()
+                ->helperText('The letter goes out with their signature.')
+                ->visible(fn (Offer $record): bool => $signedBy($record) !== []),
             SalaryBreakupPanel::make($breakup, 'This offer has no salary breakup.')
                 ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view')),
         ];

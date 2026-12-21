@@ -251,6 +251,7 @@ class TemplateLibraryService
                     'body' => $template['body'],
                     'design' => $template['design'] ?? OfferLetterDesign::Plain,
                     'footer' => $template['footer'] ?? null,
+                    'company_signatures' => 1,
                     'is_active' => true,
                     'is_default' => false,
                     'created_by' => $actor?->id,

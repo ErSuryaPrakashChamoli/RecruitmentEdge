@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\OfferLetterDesign;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
+use App\Models\SigningAuthority;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Salary\SalaryAnnexure;
 use App\Services\Salary\SalaryBreakup;
@@ -32,8 +33,11 @@ use Throwable;
  * The salary breakup stands where the letter has the salary_breakup tag. A letter without the tag
  * gets it as an annexure on a page of its own, unless its template says not to (attach_breakup).
  * A full letter has the salary_annexure tag instead (Annexure A with every part of the salary and a
- * remark, SalaryAnnexure) and the signatures tag (who signs for the company, beside the candidate);
+ * remark, SalaryAnnexure) and the signatures tag (who signs for the company, and the candidate);
  * what else it names, such as probation and notice, is OfferLetterDetails.
+ *
+ * A letter that says how many people sign it, but has no place for them, gets their signatures at its end. The picture of
+ * a signature is put in only when the letter is issued ($signed): a draft shows who will sign, over an empty line.
  */
 class OfferLetterRenderer
 {
@@ -180,6 +184,7 @@ class OfferLetterRenderer
         $date = fn (mixed $value): string => $value?->format('d M Y') ?? '—';
         $money = fn (mixed $amount): string => $amount !== null ? ClientCurrency::format((float) $amount) : '—';
         $location = $offer->location ?? $requisition?->location;
+        $signatory = array_first($this->signatoriesOf($offer));
 
         return [
             'candidate_name' => $application?->candidate?->full_name ?? '—',
@@ -202,6 +207,8 @@ class OfferLetterRenderer
             'offered_ctc_in_words' => $offer->offered_ctc !== null ? ClientCurrency::inWords((float) $offer->offered_ctc) : '—',
             'work_location' => implode(', ', array_unique(array_filter([$location?->name, $location?->city]))) ?: '—',
             'employment_type' => $requisition?->employment_type?->label() ?? '—',
+            'signatory_name' => $signatory->name ?? OfferLetterDetails::BLANK,
+            'signatory_designation' => $signatory->designation ?? OfferLetterDetails::BLANK,
             ...array_fill_keys(array_keys(OfferLetterDetails::FIELDS), OfferLetterDetails::BLANK),
             ...array_filter($this->details->of($offer, $this->templateFor($offer)), fn (?string $value): bool => $value !== null),
             ...array_fill_keys(self::TABLES, ''),
@@ -212,9 +219,19 @@ class OfferLetterRenderer
     }
 
     /**
+     * Who signs the offer's letter for the company.
+     *
+     * @return array<int, SigningAuthority|null> null for a place nobody can sign yet
+     */
+    public function signatoriesOf(Offer $offer): array
+    {
+        return $this->details->signatories($offer, $this->templateFor($offer));
+    }
+
+    /**
      * The sanitized rich-text letter with merge tags filled in, or null when the letter is not rich text.
      */
-    public function renderBody(Offer $offer): ?string
+    public function renderBody(Offer $offer, bool $signed = false): ?string
     {
         $body = $this->bodyFor($offer);
 
@@ -228,11 +245,16 @@ class OfferLetterRenderer
             ->toHtml();
         $html = $design === OfferLetterDesign::Letterhead ? self::dressTables($html) : $html;
         $hasSalaryTable = str_contains($html, self::markOf(self::SALARY_BREAKUP)) || str_contains($html, self::markOf(self::ANNEXURE));
+        $hasPlaceToSign = str_contains($html, self::markOf(self::SIGNATURES));
 
         foreach (self::TABLES as $tag) {
             if (str_contains($html, self::markOf($tag))) {
-                $html = self::putTable($html, self::markOf($tag), $this->tableFor($tag, $offer));
+                $html = self::putTable($html, self::markOf($tag), $this->tableFor($tag, $offer, $signed));
             }
+        }
+
+        if (! $hasPlaceToSign && ($rows = $this->signaturesAtEnd($offer, $signed)) !== []) {
+            $html .= self::signaturesHtml($rows);
         }
 
         return $hasSalaryTable ? $html : $html.$this->annexure($this->attachedBreakup($offer));
@@ -244,7 +266,7 @@ class OfferLetterRenderer
     public static function example(string $body): string
     {
         $named = array_map(fn (string $label): string => "[{$label}]", self::MERGE_TAGS);
-        $tables = [self::ANNEXURE => self::annexureHtml(SalaryAnnexure::example()), self::SIGNATURES => self::signaturesHtml($named)];
+        $tables = [self::ANNEXURE => self::annexureHtml(SalaryAnnexure::example()), self::SIGNATURES => self::signaturesHtml(self::signatureRows($named, [self::signatureOf($named, $named['signatory_name'], $named['signatory_designation'])]))];
         $html = RichContentRenderer::make($body)->mergeTags([...$named, ...array_combine(array_keys($tables), array_map(self::markOf(...), array_keys($tables)))])->toHtml();
 
         foreach ($tables as $tag => $table) {
@@ -262,12 +284,12 @@ class OfferLetterRenderer
         return "[[{$tag}]]";
     }
 
-    private function tableFor(string $tag, Offer $offer): string
+    private function tableFor(string $tag, Offer $offer, bool $signed): string
     {
         return match ($tag) {
             self::SALARY_BREAKUP => ($breakup = $offer->breakup()) !== null ? view('pdf.partials.salary-breakup', ['breakup' => $breakup])->render() : '',
             self::ANNEXURE => self::annexureHtml(SalaryAnnexure::of($offer)),
-            self::SIGNATURES => self::signaturesHtml($this->mergeTagValues($offer)),
+            self::SIGNATURES => self::signaturesHtml($this->signatures($offer, $signed)),
         };
     }
 
@@ -277,11 +299,11 @@ class OfferLetterRenderer
     }
 
     /**
-     * @param  array<string, string>  $values  merge tag => value
+     * @param  array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>  $rows
      */
-    private static function signaturesHtml(array $values): string
+    private static function signaturesHtml(array $rows): string
     {
-        return view('pdf.partials.letter-signatures', ['signatures' => self::signatures($values)])->render();
+        return view('pdf.partials.letter-signatures', ['rows' => $rows])->render();
     }
 
     /**
@@ -303,17 +325,75 @@ class OfferLetterRenderer
     }
 
     /**
-     * Who signs: the company on the left, the candidate on the right. What is written by hand is left as a line.
+     * Where both sides sign. What is written by hand is left as a line.
+     *
+     * @return array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>> rows of people who sign
+     */
+    private function signatures(Offer $offer, bool $signed): array
+    {
+        return self::signatureRows($this->mergeTagValues($offer), $this->companySignatures($offer, $signed));
+    }
+
+    /**
+     * For a letter without a place to sign: the company's side alone, because such a letter asks for the candidate's
+     * signature in its own words.
+     *
+     * @return array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>
+     */
+    private function signaturesAtEnd(Offer $offer, bool $signed): array
+    {
+        $isAsked = (int) $this->templateFor($offer)?->company_signatures > 0;
+
+        return $isAsked ? self::inRows($this->companySignatures($offer, $signed)) : [];
+    }
+
+    /**
+     * @return array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>
+     */
+    private function companySignatures(Offer $offer, bool $signed): array
+    {
+        $values = $this->mergeTagValues($offer);
+
+        return array_map(fn (?SigningAuthority $person): array => self::signatureOf(
+            $values,
+            $person->name ?? OfferLetterDetails::BLANK,
+            $person->designation ?? OfferLetterDetails::BLANK,
+            $signed ? $person?->absoluteSignaturePath() : null,
+        ), $this->signatoriesOf($offer));
+    }
+
+    /**
+     * @param  array<string, string>  $values  merge tag => value
+     * @return array{title: string, line: string, picture: string|null, fields: array<string, string>}
+     */
+    private static function signatureOf(array $values, string $name, string $designation, ?string $picture = null): array
+    {
+        return ['title' => "For {$values['company_name']}", 'line' => 'Authorised signatory', 'picture' => $picture, 'fields' => ['Name' => $name, 'Designation' => $designation, 'Date' => $values['offer_date']]];
+    }
+
+    /**
+     * The candidate signs last, after everybody who signs for the company.
      *
      * @param  array<string, string>  $values  merge tag => value
-     * @return array<int, array{title: string, line: string, fields: array<string, string>}>
+     * @param  array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>  $company
+     * @return array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>
      */
-    private static function signatures(array $values): array
+    private static function signatureRows(array $values, array $company): array
     {
-        return [
-            ['title' => "For {$values['company_name']}", 'line' => 'Authorised signatory', 'fields' => ['Name' => $values['signatory_name'], 'Designation' => $values['signatory_designation'], 'Date' => $values['offer_date']]],
-            ['title' => 'Acceptance by the candidate', 'line' => 'Candidate signature', 'fields' => ['Name' => $values['candidate_name'], 'Date' => OfferLetterDetails::BLANK, 'Place' => OfferLetterDetails::BLANK]],
-        ];
+        $candidate = ['title' => 'Acceptance by the candidate', 'line' => 'Candidate signature', 'picture' => null, 'fields' => ['Name' => $values['candidate_name'], 'Date' => OfferLetterDetails::BLANK, 'Place' => OfferLetterDetails::BLANK]];
+
+        return self::inRows([...$company, $candidate]);
+    }
+
+    /**
+     * @template TSide of array
+     *
+     * @param  array<int, TSide>  $sides
+     * @return array<int, array<int, TSide>> three beside each other at most, and four as two and two
+     */
+    private static function inRows(array $sides): array
+    {
+        return array_chunk($sides, count($sides) === 4 ? 2 : 3);
     }
 
     private function designOf(Offer $offer): OfferLetterDesign
@@ -355,14 +435,16 @@ class OfferLetterRenderer
 
     /**
      * The candidate-facing offer letter as PDF binary.
+     *
+     * @param  bool  $signed  with the signatures of who signs for the company, for the letter that is issued
      */
-    public function pdf(Offer $offer): string
+    public function pdf(Offer $offer, bool $signed = false): string
     {
         return match ($this->sourceFor($offer)) {
-            'word' => $this->wordPdf($this->templateFor($offer), $offer),
+            'word' => $this->wordPdf($this->templateFor($offer), $offer, $signed),
             'custom', 'rich_text' => Pdf::loadView('pdf.offer-letter-template', [
                 'offer' => $offer,
-                'bodyHtml' => $this->renderBody($offer),
+                'bodyHtml' => $this->renderBody($offer, $signed),
                 'letterhead' => $this->designOf($offer) === OfferLetterDesign::Letterhead,
                 'footer' => $this->templateFor($offer)?->footer,
             ])->output(),
@@ -374,7 +456,7 @@ class OfferLetterRenderer
      * Fills a Word template's ${placeholders} from the offer and returns the path of a temporary
      * .docx, which the caller must delete.
      */
-    public function fillWordTemplate(OfferLetterTemplate $template, Offer $offer): string
+    public function fillWordTemplate(OfferLetterTemplate $template, Offer $offer, bool $signed = false): string
     {
         Settings::setOutputEscapingEnabled(true);
 
@@ -387,7 +469,9 @@ class OfferLetterRenderer
         }
 
         if (in_array(self::SIGNATURES, $tags, true)) {
-            $processor->putSignatures(self::SIGNATURES, self::signatures($this->mergeTagValues($offer)));
+            $processor->putSignatures(self::SIGNATURES, $this->signatures($offer, $signed));
+        } elseif (($rows = $this->signaturesAtEnd($offer, $signed)) !== []) {
+            $processor->addSignatures($rows);
         }
 
         if ($breakup !== null && in_array(self::SALARY_BREAKUP, $tags, true)) {
@@ -424,9 +508,9 @@ class OfferLetterRenderer
         return array_values(array_diff(array_unique($variables), array_keys(self::MERGE_TAGS)));
     }
 
-    private function wordPdf(OfferLetterTemplate $template, Offer $offer): string
+    private function wordPdf(OfferLetterTemplate $template, Offer $offer, bool $signed): string
     {
-        $docxPath = $this->fillWordTemplate($template, $offer);
+        $docxPath = $this->fillWordTemplate($template, $offer, $signed);
 
         try {
             return $this->wordToPdf->convert($docxPath);
