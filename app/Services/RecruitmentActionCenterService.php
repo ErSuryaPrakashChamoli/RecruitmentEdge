@@ -259,7 +259,7 @@ class RecruitmentActionCenterService
             'label' => 'Action Center items overdue',
             'priority' => 'critical',
             'count' => $count,
-            'url' => RecruiterActionResource::getUrl('index', ['activeTab' => 'overdue']),
+            'url' => RecruiterActionResource::getUrl('index', ['tab' => 'overdue']),
         ];
     }
 
