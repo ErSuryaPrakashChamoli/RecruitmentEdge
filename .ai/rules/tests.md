@@ -34,3 +34,6 @@ Multi-tenant identity fixtures: Tests\Feature\IdentityAccess\IdentityWorld::buil
 
 ## Tests must never read a cached app config
 phpunit.xml sets APP_CONFIG_CACHE=bootstrap/cache/config.testing.php. Without it, a `php artisan config:cache` made for local use replaces every phpunit <env> value and RefreshDatabase runs migrate:fresh on the database in .env (this wiped the local hrms DB on 2026-10-10). Never remove that line; a run that logs `local.` instead of `testing.` is hitting a real database — stop it.
+
+## Checking a signature's timestamp in a test: pass now()->getTimestamp()
+HumiqSignature::verify and WebhookSignature::verify fall back to PHP's time() when no "now" is given, but the app stamps requests with now(). Under TEST_NOW (the pinned clock) the two are hours apart and a correct signature looks expired (HumiqTenancyTest failed that way on 2026-12-23). Every test helper that verifies a signed request passes now()->getTimestamp(), as OutboundWebhookTest does.
