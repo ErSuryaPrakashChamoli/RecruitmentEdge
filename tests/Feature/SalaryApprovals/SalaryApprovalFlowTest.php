@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\CandidateStage;
+use App\Enums\InterviewStatus;
 use App\Enums\OfferStatus;
 use App\Enums\SalaryApprovalStatus;
 use App\Enums\SalaryApprovalStepStatus;
@@ -8,6 +9,7 @@ use App\Enums\SalaryApprover;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
+use App\Models\Interview;
 use App\Models\Location;
 use App\Models\Offer;
 use App\Models\SalaryApproval;
@@ -16,6 +18,7 @@ use App\Models\SalaryStructure;
 use App\Models\User;
 use App\Services\OfferService;
 use App\Services\SalaryApprovals\SalaryApprovalLevels;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use App\Services\SalaryApprovals\SalaryApprovalService;
 use Database\Seeders\RolePermissionSeeder;
 
@@ -308,6 +311,59 @@ test('levels: a role, the manager above, and changes while a salary is on its wa
         ->and($levels->all()->pluck('name')->all())->toBe(['Finance', 'Second manager'])
         ->and(fn () => $levels->save([], $this->recruiter))->toThrow(DomainException::class)
         ->and(fn () => $levels->save([['name' => 'X', 'approver' => 'people', 'user_ids' => []]], $this->head))->toThrow(DomainException::class);
+});
+
+/**
+ * Somebody with a login and no permission for offers: an interviewer.
+ */
+function finalRoundPerson(string $name): User
+{
+    return User::factory()->create(['name' => $name, 'employee_id' => Employee::factory()->create()->id])->assignRole('employee');
+}
+
+function interviewedBy(User $interviewer, int $round, InterviewStatus $status = InterviewStatus::Completed): Interview
+{
+    return Interview::factory()->for(test()->application)->create(['round_number' => $round, 'status' => $status, 'interviewer_id' => $interviewer->employee_id]);
+}
+
+test('the interviewer of the final round approves the salary, and nobody of an earlier round', function (): void {
+    SalaryApprovalLevel::factory()->create(['name' => 'Final interviewer', 'approver' => SalaryApprover::FinalRoundInterviewer]);
+    [$first, $second, $final, $missed] = array_map(finalRoundPerson(...), ['First', 'Second', 'Final', 'Missed']);
+    interviewedBy($first, 1);
+    interviewedBy($second, 2);
+    interviewedBy($final, 5);
+    interviewedBy($missed, 5, InterviewStatus::NoShow);
+
+    $approval = sentSalary();
+
+    expect(app(SalaryApprovals::class)->approversNow($approval)->pluck('name')->all())->toBe(['Final'])
+        ->and(app(SalaryApprovals::class)->waitingFor($final))->toBe([$approval->id])
+        ->and($final->can('decide', $approval))->toBeTrue()
+        ->and($second->can('decide', $approval))->toBeFalse()
+        ->and($missed->can('decide', $approval))->toBeFalse()
+        ->and(fn () => approveAs($second, $approval))->toThrow(DomainException::class);
+
+    expect(approveAs($final, $approval)->status)->toBe(SalaryApprovalStatus::Approved);
+});
+
+test('without a Final round the interviewer of the last round held decides, and a salary nobody else can decide on is not sent', function (): void {
+    SalaryApprovalLevel::factory()->create(['name' => 'Final interviewer', 'approver' => SalaryApprover::FinalRoundInterviewer]);
+
+    // Nobody has interviewed the candidate yet.
+    expect(fn () => sentSalary())->toThrow(DomainException::class, 'Nobody else can approve this salary at "Final interviewer"');
+
+    interviewedBy(finalRoundPerson('First'), 1);
+    interviewedBy(finalRoundPerson('Second'), 2);
+    interviewedBy(finalRoundPerson('Final'), 5, InterviewStatus::Cancelled);
+
+    expect(app(SalaryApprovals::class)->approversNow(sentSalary())->pluck('name')->all())->toBe(['Second']);
+
+    // The recruiter held the last round: they would approve their own proposal.
+    $this->application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected, 'recruiter_id' => $this->recruiter->employee_id]);
+    interviewedBy($this->recruiter, 1);
+
+    expect(fn () => sentSalary())->toThrow(DomainException::class, 'Nobody else can approve this salary')
+        ->and(Offer::query()->where('candidate_application_id', $this->application->id)->exists())->toBeFalse();
 });
 
 test('the audit trail says who decided what, without an amount', function (): void {

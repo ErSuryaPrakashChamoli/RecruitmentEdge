@@ -35,7 +35,7 @@ function asInRms(array $structure, array $choice = []): array
         'statutory' => SalaryStructureDefinition::statutory(array_replace_recursive(
             array_map(fn (bool $on): array => ['on' => $on], $given),
             array_map(fn (string $part): array => ['in_ctc' => in_array($part, $structure['inside'], true)], ['gratuity' => 'gratuity', 'variable' => 'variable']),
-            ['pf' => ['basis' => ($choice['pf_actual'] ?? false) ? 'actual' : 'ceiling', 'in_ctc' => $choice['pf_in_ctc'] ?? true]],
+            ['pf' => ['basis' => ($choice['pf_actual'] ?? false) ? 'actual' : 'ceiling', 'in_ctc' => $choice['pf_in_ctc'] ?? true, 'charges_in_ctc' => $choice['pf_charges_in_ctc'] ?? true]],
             ['bonus' => ['on' => $choice['bonus_in_ctc'] ?? false, 'in_ctc' => $choice['bonus_in_ctc'] ?? false, 'percent' => $choice['bonus_percent'] ?? null], 'pt' => ['on' => true]],
         )),
     ];

@@ -40,7 +40,7 @@
     @endif
 
     <div class="mt-2 flex flex-wrap gap-1">
-        <a href="{{ $this->interviewEditUrl($interview) }}" class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200 dark:bg-white/10 dark:text-gray-300 dark:hover:bg-white/20">
+        <a href="{{ $this->interviewViewUrl($interview) }}" class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200 dark:bg-white/10 dark:text-gray-300 dark:hover:bg-white/20">
             View
         </a>
         @if ($meetingUrl)

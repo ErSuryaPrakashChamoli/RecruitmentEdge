@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Roles\Pages;
 
 use App\Filament\Resources\Roles\RoleResource;
+use App\Filament\Resources\Roles\Schemas\RoleForm;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Identity\RoleAssignmentService;
@@ -33,7 +34,7 @@ class EditRole extends EditRecord
         /** @var Role $role */
         $role = $this->getRecord();
 
-        return [...$data, 'permissions' => $role->permissions()->pluck('id')->map(fn ($id) => (string) $id)->all()];
+        return [...$data, RoleForm::PERMISSIONS => RoleForm::permissionState($role)];
     }
 
     /**
@@ -47,7 +48,7 @@ class EditRole extends EditRecord
         $actor = auth()->user();
         abort_unless($actor instanceof User && $record instanceof Role, 403);
 
-        $permissions = array_key_exists('permissions', $data) ? $data['permissions'] : $record->permissions()->pluck('id')->all();
+        $permissions = RoleForm::permissionIdsFrom($data) ?? $record->permissions()->pluck('id')->all();
 
         try {
             return app(RoleAssignmentService::class)->updateRole($record, (string) $data['name'], $permissions, $actor);

@@ -20,7 +20,7 @@ use DomainException;
  *
  * What is part of the CTC (owner, 2026-12-21): the company's ESI and its welfare fund always; its PF with the administration
  * and insurance charges, gratuity, the statutory bonus and the variable pay as the structure says; a component unless the
- * administrator has it paid on top.
+ * administrator has it paid on top. Owner, 2026-12-22: the charges can be over the CTC on their own, the PF still in it.
  *
  * A structure in which nothing is worked out from the CTC goes the other way (SalaryStructureDefinition::addsUp): the earnings are
  * what the administrator and the person who makes the offer say, and the CTC is the sum of all its parts.
@@ -219,7 +219,7 @@ final class SalaryCalculator
             $rule = $this->rules->countryRule(StatutoryItem::ProvidentFund, $terms->on);
             $share = StatutoryMath::providentFund($month->pfWages, $rule, $terms->pfStopsAtCeiling());
             $rows[] = $this->row($group(StatutoryItem::ProvidentFund), 'pf_employer', 'PF, company\'s share', $month->pf, self::percent($rule->number('employer_rate')).' of '.self::money($share['base']));
-            $rows[] = $this->row($group(StatutoryItem::ProvidentFund), 'pf_charges', 'PF administration and insurance', $month->pfCharges);
+            $rows[] = $this->row($terms->chargesInsideCtc() ? SalaryBreakup::COMPANY : SalaryBreakup::OVER_CTC, 'pf_charges', 'PF administration and insurance', $month->pfCharges);
         }
 
         // Just above the limit HumIQ can have taken it out of the CTC already, without anything due from the person.

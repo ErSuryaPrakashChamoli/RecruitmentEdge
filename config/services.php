@@ -33,6 +33,15 @@ return [
         'timeout' => (int) env('LIBREOFFICE_TIMEOUT', 120),
     ],
 
+    // The interviewer's copy of a resume, phone numbers and emails blacked out (App\Services\ResumeMasker). Without
+    // Ghostscript and Tesseract there is no copy; pdftotext is optional.
+    'resume_masking' => [
+        'ghostscript' => env('GHOSTSCRIPT_BINARY', 'gs'),
+        'tesseract' => env('TESSERACT_BINARY', 'tesseract'),
+        'pdftotext' => env('PDFTOTEXT_BINARY', 'pdftotext'),
+        'timeout' => (int) env('RESUME_MASKING_TIMEOUT', 60),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

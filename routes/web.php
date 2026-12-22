@@ -3,6 +3,7 @@
 use App\Http\Controllers\Careers\CareerSiteController;
 use App\Http\Controllers\Identity\TenantInvitationController;
 use App\Http\Controllers\Integrations\CalendarOAuthController;
+use App\Http\Controllers\InterviewResumeController;
 use App\Http\Controllers\Platform\SignupController;
 use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\QueueHealthController;
@@ -50,6 +51,11 @@ Route::middleware(['auth', 'throttle:calendar-oauth'])->prefix('integrations/cal
 Route::get('files/private', PrivateFileController::class)
     ->middleware(['signed:relative', EnforceStaffAccess::class, 'auth:web', EnsureStaffMfa::class, 'throttle:private-files'])
     ->name('files.private');
+// The resume of an interview's candidate with its phone numbers and email blacked out, for the interviewer (owner,
+// 2026-12-22): the same signed, user- and tenant-bound link as files.private.
+Route::get('files/interview-resume', InterviewResumeController::class)
+    ->middleware(['signed:relative', EnforceStaffAccess::class, 'auth:web', EnsureStaffMfa::class, 'throttle:private-files'])
+    ->name('files.interview-resume');
 
 // SaaS-2: tenant invitations (staff session). The tenant is the invitation's own, found from the
 // token's hash — never from the URL; the token leaves the URL at the first request.

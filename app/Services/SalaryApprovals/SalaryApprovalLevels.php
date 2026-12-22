@@ -3,9 +3,11 @@
 namespace App\Services\SalaryApprovals;
 
 use App\Enums\AccessState;
+use App\Enums\InterviewStatus;
 use App\Enums\SalaryApprover;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
+use App\Models\Interview;
 use App\Models\Role;
 use App\Models\SalaryApprovalLevel;
 use App\Models\User;
@@ -78,6 +80,7 @@ class SalaryApprovalLevels
                 ->filter(fn (User $user): bool => $user->roles->contains('key', $level->role_key) && $this->audience->isHere($user)),
             SalaryApprover::Manager => $this->managersAbove($application, $requesterId)->take(1),
             SalaryApprover::SecondManager => $this->managersAbove($application, $requesterId)->slice(1, 1),
+            SalaryApprover::FinalRoundInterviewer => $this->finalRoundInterviewers($application),
         };
 
         return $approvers->reject(fn (User $user): bool => $user->id === $requesterId)->values();
@@ -104,6 +107,7 @@ class SalaryApprovalLevels
             SalaryApprover::People => in_array($user->id, array_map(intval(...), $level->user_ids ?? []), true),
             SalaryApprover::Role => $user->roles->contains('key', $level->role_key),
             SalaryApprover::Manager, SalaryApprover::SecondManager => $user->employee_id !== null && $this->hierarchy->teamSizeOf($user->employee_id) > 0,
+            SalaryApprover::FinalRoundInterviewer => $user->employee_id !== null && Interview::query()->where('interviewer_id', $user->employee_id)->exists(),
         });
     }
 
@@ -115,7 +119,7 @@ class SalaryApprovalLevels
         return match ($level->approver) {
             SalaryApprover::People => User::query()->whereKey($level->user_ids ?? [])->orderBy('name')->pluck('name')->implode(' or ') ?: 'Nobody',
             SalaryApprover::Role => (Role::byKey((string) $level->role_key)?->name ?? 'A role that no longer exists').' (role)',
-            SalaryApprover::Manager, SalaryApprover::SecondManager => $level->approver->label(),
+            SalaryApprover::Manager, SalaryApprover::SecondManager, SalaryApprover::FinalRoundInterviewer => $level->approver->label(),
         };
     }
 
@@ -217,6 +221,35 @@ class SalaryApprovalLevels
             ->toBase()
             ->filter(fn (Employee $manager): bool => $this->reachable->isReachable($manager) && $manager->user->id !== $requesterId)
             ->map(fn (Employee $manager): User => $manager->user)
+            ->values();
+    }
+
+    /**
+     * Whoever interviewed the candidate in the last round they had (owner, 2026-12-22): the Final round where there was one,
+     * otherwise the highest round held, as nobody knows beforehand how many rounds there will be. A round was held once it
+     * was completed or its feedback is in; cancelled and missed ones never count. Two interviews of that round give two
+     * approvers, either of whom decides. Somebody without a login is passed over.
+     *
+     * @return Collection<int, User>
+     */
+    private function finalRoundInterviewers(CandidateApplication $application): Collection
+    {
+        $held = fn (): Builder => Interview::query()
+            ->where('candidate_application_id', $application->id)
+            ->whereNotIn('status', [InterviewStatus::Cancelled, InterviewStatus::NoShow])
+            ->where(fn (Builder $done) => $done->where('status', InterviewStatus::Completed)->orWhereHas('feedback'));
+
+        $lastRound = $held()->max('round_number');
+
+        if ($lastRound === null) {
+            return collect();
+        }
+
+        return $held()->where('round_number', $lastRound)->with('interviewer')->get()->toBase()
+            ->map(fn (Interview $interview): ?Employee => $interview->interviewer)
+            ->filter(fn (?Employee $interviewer): bool => $this->reachable->isReachable($interviewer))
+            ->map(fn (Employee $interviewer): User => $interviewer->user)
+            ->unique('id')
             ->values();
     }
 

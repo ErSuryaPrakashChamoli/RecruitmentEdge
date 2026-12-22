@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Offers\Schemas;
 
+use App\Enums\InterviewRoundNumber;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\Candidates\Schemas\CandidateInfolist;
 use App\Filament\Support\AmountInput;
@@ -45,7 +46,7 @@ class OfferCompensationFields
 
         return [
             TextEntry::make('proposed_net_pay')
-                ->label('Proposed by the final interviewer')
+                ->label('Proposed by the interviewers')
                 ->state(fn (Get $get, ?Model $record): array => self::proposedPay(self::application($get, $record)))
                 ->visible(fn (Get $get, ?Model $record): bool => self::proposedPay(self::application($get, $record)) !== [])
                 ->listWithLineBreaks()
@@ -155,8 +156,9 @@ class OfferCompensationFields
     }
 
     /**
-     * The net pay proposed with the feedback of the final round, for a reader who may see it. It is only shown to whoever
-     * enters the CTC: no field takes it over and the offer never stores it, so nothing the candidate gets can carry it.
+     * The net pay proposed with the feedback of any round, the latest first, each with its interviewer and round, for a reader
+     * who may see it. It is only shown to whoever enters the CTC: no field takes it over and the offer never stores it, so
+     * nothing the candidate gets can carry it.
      *
      * @return array<int, string>
      */
@@ -164,10 +166,15 @@ class OfferCompensationFields
     {
         return $application?->loadMissing('interviews.feedback.interviewer')->interviews
             ->filter(fn (Interview $interview): bool => (bool) auth()->user()?->can('viewProposedPay', $interview))
-            ->flatMap(fn (Interview $interview): Collection => $interview->feedback)
-            ->whereNotNull('proposed_net_salary')
+            ->flatMap(fn (Interview $interview): Collection => $interview->feedback
+                ->whereNotNull('proposed_net_salary')
+                ->map(fn (InterviewFeedback $feedback): array => [
+                    'id' => $feedback->id,
+                    'line' => $feedback->proposedPay().' in hand'.($feedback->interviewer !== null ? ', by '.$feedback->interviewer->fullName() : '')
+                        .', '.(InterviewRoundNumber::tryFrom((int) $interview->round_number)?->label() ?? $interview->round_number).' round',
+                ]))
             ->sortByDesc('id')
-            ->map(fn (InterviewFeedback $feedback): string => $feedback->proposedPay().' in hand'.($feedback->interviewer !== null ? ', by '.$feedback->interviewer->fullName() : ''))
+            ->pluck('line')
             ->values()
             ->all() ?? [];
     }

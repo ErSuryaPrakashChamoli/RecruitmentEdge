@@ -7,6 +7,7 @@ use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
 use App\Enums\StageHistoryEvent;
 use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTable;
+use App\Filament\Resources\Interviews\Pages\CreateInterview;
 use App\Filament\Resources\Interviews\Pages\ListInterviews;
 use App\Livewire\ApplicationWorkspace;
 use App\Models\CandidateApplication;
@@ -23,6 +24,7 @@ use App\Services\PipelineTemplateService;
 use App\Services\StageTransitionService;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Select;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -370,3 +372,86 @@ test('the journey shows a round that was left out as not held', function (bool $
         'Offer Released' => 'upcoming',
     ]);
 })->with(['standard stages' => false, 'configured pipeline' => true]);
+
+describe('the rounds are booked in turn, and the final may follow any of them (owner, 2026-12-22)', function (): void {
+    /**
+     * @return array<string, mixed>
+     */
+    function roundOrderBooking(int $round): array
+    {
+        return ['round_number' => $round, 'interviewer_id' => Interviewer::factory()->create()->employee_id, 'scheduled_at' => now()->addDay(), 'mode' => 'phone'];
+    }
+
+    test('the next round in turn and the final are offered, and any earlier round again', function (array $held, array $offered): void {
+        $application = roundChoiceApplication(CandidateStage::Interview1, $held);
+
+        expect($this->service->roundsOnOffer($application))->toBe($offered);
+    })->with([
+        'no round yet' => [[], [InterviewRoundNumber::First]],
+        'after the first' => [[1], [InterviewRoundNumber::First, InterviewRoundNumber::Second, InterviewRoundNumber::Final]],
+        'after the second' => [[1, 2], [InterviewRoundNumber::First, InterviewRoundNumber::Second, InterviewRoundNumber::Third, InterviewRoundNumber::Final]],
+        'after the fourth' => [[1, 2, 3, 4], InterviewRoundNumber::cases()],
+        'after the final' => [[1, 5], [InterviewRoundNumber::First, InterviewRoundNumber::Second, InterviewRoundNumber::Final]],
+    ]);
+
+    test('a round that was cancelled or missed does not count as held', function (InterviewStatus $status): void {
+        $application = roundChoiceApplication(CandidateStage::Interview1);
+        Interview::factory()->for($application)->create(['round_number' => 2, 'status' => $status]);
+
+        expect($this->service->roundsOnOffer($application))->toBe([InterviewRoundNumber::First, InterviewRoundNumber::Second, InterviewRoundNumber::Final]);
+    })->with([InterviewStatus::Cancelled, InterviewStatus::NoShow]);
+
+    test('the final round is booked after the first, the second or the third round', function (array $held): void {
+        $application = roundChoiceApplication(CandidateStage::Interview1, $held);
+
+        $interview = app(InterviewService::class)->schedule($application, roundOrderBooking(5));
+
+        expect($interview->round_number)->toBe(5);
+    })->with([
+        'after the first' => [[1]],
+        'after the second' => [[1, 2]],
+        'after the third' => [[1, 2, 3]],
+    ]);
+
+    test('a round is not jumped over, and nothing comes before the first', function (array $held, int $round, string $reason): void {
+        informationFormsReceived();
+        $application = roundChoiceApplication(CandidateStage::Interview1, $held);
+
+        expect(fn () => app(InterviewService::class)->schedule($application, roundOrderBooking($round)))
+            ->toThrow(DomainException::class, $reason)
+            ->and($application->interviews()->count())->toBe(count($held));
+    })->with([
+        'the fourth after the first' => [[1], 4, 'The Fourth round cannot be booked yet: the rounds are held in turn, and the Final round can follow any of them. Choose the First, Second or Final round.'],
+        'the third after the first' => [[1], 3, 'The Third round cannot be booked yet'],
+        'the final as the first interview' => [[], 5, 'A candidate\'s first interview is the First round. The Final round can follow it.'],
+        'a round that does not exist' => [[1], 6, 'There is no interview round 6.'],
+    ]);
+
+    test('without a round given, the next one in turn is booked, past a cancelled interview', function (): void {
+        $application = roundChoiceApplication(CandidateStage::Interview1, [1, 2]);
+        Interview::factory()->for($application)->create(['round_number' => 3, 'status' => InterviewStatus::Cancelled]);
+
+        $interview = app(InterviewService::class)->schedule($application, [...roundOrderBooking(3), 'round_number' => null]);
+
+        expect($interview->round_number)->toBe(3);
+    });
+
+    test('"Schedule Next Round" offers only the rounds that may come next', function (): void {
+        roundChoiceSignIn();
+        $application = roundChoiceApplication(CandidateStage::Interview1, []);
+        $first = Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed]);
+
+        Livewire::test(ListInterviews::class)
+            ->mountAction(TestAction::make('scheduleNextRound')->table($first))
+            ->assertFormFieldExists('round_number', fn (Select $field): bool => $field->getOptions() === [1 => 'First', 2 => 'Second', 5 => 'Final']);
+    });
+
+    test('the new interview page offers the rounds of the application picked', function (): void {
+        roundChoiceSignIn();
+        $application = roundChoiceApplication(CandidateStage::Interview1, [1, 2], ['status' => ApplicationStatus::Active]);
+
+        Livewire::test(CreateInterview::class)
+            ->fillForm(['candidate_application_id' => $application->id])
+            ->assertFormFieldExists('round_number', fn (Select $field): bool => array_keys($field->getOptions()) === [1, 2, 3, 5]);
+    });
+});

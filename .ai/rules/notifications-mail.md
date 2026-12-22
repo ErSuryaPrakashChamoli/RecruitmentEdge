@@ -22,4 +22,4 @@ A new queue must be added in four places, or nothing processes it and nobody not
 3. QueueHealthService::QUEUES;
 4. the queue runbook.
 
-Heavy work (LibreOffice, spreadsheets, bulk) never runs in an HTTP request. Payloads carry ids only. The job re-checks the requester (StaffAccessService::permits plus the ability) when it runs.
+Heavy work (LibreOffice, spreadsheets, bulk) never runs in an HTTP request. The interviewer's copy of a resume (Ghostscript + Tesseract) is PrepareMaskedResumeJob on `documents`; where no worker serving that queue has beaten lately, MaskedResumes runs it with defer() after the response instead (as LateReminders), so that no page waits for it either way. Payloads carry ids only. The job re-checks the requester (StaffAccessService::permits plus the ability) when it runs.

@@ -1,12 +1,17 @@
 {{--
-    The information form as the candidate filled it in, laid out like the paper sheet it replaces: on the form's own page
-    and on the candidate's.
+    The information form as the candidate filled it in, laid out like the paper sheet it replaces: on the form's own page,
+    on the candidate's and on an interview's.
     $sheet: App\Models\CandidateInformationSheet, filled in.
+    $masked: optional, true for an interviewer (owner, 2026-12-22): the phone numbers (the candidate's and their references'),
+    email and Aadhaar number are shown masked, everything else as it is.
+    $resumeUrl: with $masked, where the resume opens: the copy with its phone numbers and email blacked out, never the
+    original (InterviewResumeController::url()); no resume link without it.
 --}}
 @php
     use App\Filament\Actions\OpenFileAction;
     use App\Filament\Resources\Candidates\Schemas\CandidateForm;
     use App\Services\ClientCurrency;
+    use App\Services\CandidateIdentityNormalizer;
     use App\Services\ClientRegion;
     use App\Services\InformationSheets\InformationSheetFields as Fields;
     use App\Services\Metrics\MetricPeriod;
@@ -15,18 +20,20 @@
     $details = $sheet->details();
     $personal = $details['personal'];
     $address = Fields::addressLine(...);
+    $masked ??= false;
+    $mobile = fn (?string $number): ?string => $masked && filled($number) ? CandidateIdentityNormalizer::maskMobile($number) : $number;
 
     $facts = [
         (ClientRegion::isIndia() ? 'Name (as per Aadhaar)' : 'Name (as per ID)') => $personal['full_name'],
-        ...(ClientRegion::isIndia() ? ['Aadhaar number' => filled($personal['aadhaar'] ?? null) ? Fields::aadhaarLabel($personal['aadhaar']) : 'Not given'] : []),
+        ...(ClientRegion::isIndia() ? ['Aadhaar number' => filled($personal['aadhaar'] ?? null) ? ($masked ? 'XXXX XXXX XXXX' : Fields::aadhaarLabel($personal['aadhaar'])) : 'Not given'] : []),
         'Position applied for' => $details['job']['position'],
         'Expected salary' => ClientCurrency::format($details['job']['expected_salary'], 0).' a month',
         'Date of birth' => Carbon::parse($personal['date_of_birth'])->format('j M Y').' ('.(int) Carbon::parse($personal['date_of_birth'])->diffInYears($sheet->submitted_at).' years)',
-        'Mobile number' => $personal['mobile'].(filled($personal['mobile_verified_at'] ?? null)
+        'Mobile number' => $mobile($personal['mobile']).(filled($personal['mobile_verified_at'] ?? null)
             ? ' (verified by code on '.Carbon::parse($personal['mobile_verified_at'])->setTimezone(MetricPeriod::timezone())->format('j M Y').')'
             : ' (not verified by code)'),
-        'Alternate number' => $personal['alternate_mobile'],
-        'Email' => $personal['email'],
+        'Alternate number' => $mobile($personal['alternate_mobile']),
+        'Email' => $masked && filled($personal['email']) ? CandidateIdentityNormalizer::maskEmail($personal['email']) : $personal['email'],
         'Marital status' => $personal['marital_status'],
         'Lives with' => $personal['living_with'],
         'Experience' => $details['is_fresher'] ? 'Fresher' : Fields::monthsLabel(Fields::totalMonths($details['employment'])),
@@ -42,7 +49,7 @@
         ],
         'Professional references' => $details['references'] === [] ? null : [
             ['Name', 'Relationship', 'Company', 'Contact number'],
-            array_map(fn (array $reference): array => [$reference['name'], $reference['relationship'], $reference['company'], $reference['mobile']], $details['references']),
+            array_map(fn (array $reference): array => [$reference['name'], $reference['relationship'], $reference['company'], $mobile($reference['mobile'])], $details['references']),
         ],
         'Education' => $details['education'] === [] ? null : [
             ['Qualification', 'Course', 'School or college', 'Marks', 'Year'],
@@ -86,7 +93,9 @@
             <img src="{{ OpenFileAction::url($sheet->signature_path) }}" alt="Signature of {{ $personal['full_name'] }}" class="re-sheet-signature">
             <figcaption>Signed on {{ $sheet->submitted_at->setTimezone(MetricPeriod::timezone())->format('j M Y, g:i a') }}</figcaption>
         </figure>
-        @if ($sheet->resume_path !== null)
+        @if ($masked && filled($resumeUrl ?? null))
+            <a href="{{ $resumeUrl }}" target="_blank" rel="noopener" class="re-chip-link"><x-filament::icon icon="heroicon-m-document-text" class="size-4" />Resume (phone numbers and email hidden)</a>
+        @elseif (! $masked && $sheet->resume_path !== null)
             <a href="{{ OpenFileAction::url($sheet->resume_path) }}" target="_blank" rel="noopener" class="re-chip-link"><x-filament::icon icon="heroicon-m-document-text" class="size-4" />Resume</a>
         @endif
     </div>

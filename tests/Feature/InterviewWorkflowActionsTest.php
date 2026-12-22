@@ -65,6 +65,8 @@ test('the create interview page offers fixed round numbers and the active round 
 
 test('the create interview page saves the selected round number and round type', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Screened]);
+    // The rounds go in turn (owner, 2026-12-22): the Final may follow a first round.
+    Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed]);
 
     Livewire::test(CreateInterview::class)
         ->fillForm([
@@ -79,7 +81,7 @@ test('the create interview page saves the selected round number and round type',
         ->call('create')
         ->assertHasNoFormErrors();
 
-    expect($application->interviews()->sole())
+    expect($application->interviews()->where('round_number', '!=', 1)->sole())
         ->round_number->toBe(5)
         ->round_name->toBe('HR Round');
 });
@@ -378,6 +380,8 @@ test('the schedule pop-up fills in the Office as the venue of an in-person inter
 
 test('the candidate 360 schedule action captures round, location and meeting link and advances the stage', function (): void {
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Sourced]);
+    // The rounds go in turn (owner, 2026-12-22): the second follows a first round.
+    Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed]);
 
     Livewire::test(ViewCandidateApplication::class, ['record' => $application->getRouteKey()])
         ->callAction(TestAction::make('scheduleInterview'), data: [
@@ -390,7 +394,7 @@ test('the candidate 360 schedule action captures round, location and meeting lin
         ])
         ->assertHasNoFormErrors();
 
-    $interview = $application->interviews()->sole();
+    $interview = $application->interviews()->where('round_number', '!=', 1)->sole();
 
     expect($interview->round_number)->toBe(2)
         ->and($interview->meeting_link)->toBe('https://meet.example.com/xyz')

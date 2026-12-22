@@ -19,6 +19,7 @@ use App\Services\HierarchyService;
 use App\Services\InformationSheets\InformationFormGate;
 use App\Services\InterviewService;
 use App\Services\Openings\RequisitionOpenings;
+use App\Services\StageTransitionService;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -52,20 +53,23 @@ class InterviewForm
      * application's Interviews tab, the Interview Calendar) — all of which hand the resulting data
      * to InterviewService::schedule().
      *
-     * @param  CandidateApplication|null  $application  When known, the round number defaults to the round chosen for the candidate, else the next one.
+     * @param  CandidateApplication|null  $application  When known, the round number defaults to the round chosen for the candidate, else the next one,
+     *                                                  and only the rounds that may come next are offered (else those of the application picked above).
+     * @param  bool  $roundNotice  Whether to say above the fields that the rating stands in the way of the next round; a form that
+     *                             says it itself leaves it out.
      * @return array<int, Component>
      */
-    public static function schedulingFields(?CandidateApplication $application = null): array
+    public static function schedulingFields(?CandidateApplication $application = null, bool $roundNotice = true): array
     {
         return [
-            ...($application !== null ? [InterviewRatings::nextRoundNotice($application, app(InterviewService::class)->nextRoundNumber($application))] : []),
+            ...($application !== null && $roundNotice ? [InterviewRatings::nextRoundNotice($application, app(InterviewService::class)->nextRoundNumber($application))] : []),
             Select::make('round_number')
-                ->options(collect(InterviewRoundNumber::cases())->mapWithKeys(fn (InterviewRoundNumber $round) => [$round->value => $round->label()]))
+                ->options(fn (Get $get, ?string $operation): array => self::roundOptions(in_array($operation, ['edit', 'view'], true) ? null : $application ?? self::pickedApplication($get)))
                 ->default(fn (): ?int => $application !== null
                     ? InterviewRoundNumber::tryFrom(app(InterviewService::class)->nextRoundNumber($application))?->value
                     : null)
                 ->placeholder('Next round')
-                ->helperText('Leave blank to use the next round number.')
+                ->helperText('Leave blank for the next round. The rounds go in turn, and the Final can follow any of them.')
                 ->required(fn (?string $operation): bool => $operation === 'edit')
                 ->disabled(fn (?string $operation): bool => $operation === 'edit'),
             Select::make('scorecard_id')
@@ -113,6 +117,27 @@ class InterviewForm
             Textarea::make('remarks')
                 ->columnSpanFull(),
         ];
+    }
+
+    /**
+     * The rounds that may be booked for this application next (StageTransitionService::roundsOnOffer()); every round while
+     * none is known, as on an interview's own pages.
+     *
+     * @return array<int, string>
+     */
+    private static function roundOptions(?CandidateApplication $application): array
+    {
+        $rounds = $application !== null ? app(StageTransitionService::class)->roundsOnOffer($application) : InterviewRoundNumber::cases();
+
+        return collect($rounds)->mapWithKeys(fn (InterviewRoundNumber $round): array => [$round->value => $round->label()])->all();
+    }
+
+    /**
+     * The application picked in this form, within the person's reach, or null while none is.
+     */
+    private static function pickedApplication(Get $get): ?CandidateApplication
+    {
+        return blank($get('candidate_application_id')) ? null : ApplicationPicker::selectableApplications()->find($get('candidate_application_id'));
     }
 
     /**
@@ -168,9 +193,7 @@ class InterviewForm
     public static function informationFormNotice(): Group
     {
         return Group::make(function (Get $get, ?string $operation): array {
-            $application = in_array($operation, ['edit', 'view'], true) || blank($get('candidate_application_id'))
-                ? null
-                : ApplicationPicker::selectableApplications()->find($get('candidate_application_id'));
+            $application = in_array($operation, ['edit', 'view'], true) ? null : self::pickedApplication($get);
 
             if ($application === null) {
                 return [];

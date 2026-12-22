@@ -17,4 +17,4 @@ Phase 8.9 (P89-OPS-009, ED-08). The schedule prunes only what has no legal meani
 
 Nothing with business or audit meaning may be pruned until the retention phase (SEC-88-02 is deferred). That covers audit_logs, exports, intelligence snapshots and documents.
 
-storage:audit only reports: size per area, unreferenced files and records with a missing file. It never deletes. Add a new file-path column to StorageAudit::REFERENCES, or its files will be reported as orphans.
+storage:audit only reports: size per area, unreferenced files and records with a missing file. It never deletes. Add a new file-path column to StorageAudit::REFERENCES, or its files will be reported as orphans. masked-resumes is a TRANSIENT_AREAS entry: the interviewer's copies of resumes are named after their resume and replaced by MaskedResumes, not referenced by a column.

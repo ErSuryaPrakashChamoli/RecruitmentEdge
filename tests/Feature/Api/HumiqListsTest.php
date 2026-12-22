@@ -317,6 +317,23 @@ test('the approver is told to have the company\'s PF over the CTC and the statut
         ]);
 });
 
+test('the approver is told what of the company\'s PF is over the CTC, its charges alone or all of it', function (array $pf, string $over): void {
+    humiqListsStored(['salary_structure' => [HumiqCatalogueFactory::structure('ONE', 'One')]]);
+    $joining = HumiqWorld::readyForHandover();
+    $structure = SalaryStructure::factory()->create(['humiq_structure_code' => 'ONE']);
+    $structure->update(['statutory' => array_replace_recursive($structure->statutory, ['pf' => $pf])]);
+    $breakup = app(OfferSalary::class)->withStructure($structure, 360000, 0, null, null, '2027-01-04');
+    lifecycleFixture(fn () => $joining->offer->forceFill(['salary_breakup' => $breakup->toArray()])->save());
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee("Over the CTC on this offer, so it has to be in HumIQ too: {$over}.");
+})->with([
+    'the charges alone' => [['charges_in_ctc' => false], 'the PF administration and insurance charges (the salary structure: PF admin & EDLI charges)'],
+    'the PF with them' => [['in_ctc' => false, 'charges_in_ctc' => false], 'the company\'s PF (the salary structure)'],
+]);
+
 test('a salary structure the chosen grade rules out is taken back before it can be sent', function (): void {
     humiqListsStored(humiqListsStructuresByGrade());
     $joining = HumiqWorld::readyForHandover();

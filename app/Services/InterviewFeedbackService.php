@@ -24,8 +24,9 @@ use Illuminate\Support\Facades\DB;
  *   as history, and the correction inherits the lock.
  * - Every factor of the interview's round type must be rated; the round's rating is worked out from them and their
  *   weightage, never typed. The factors are copied onto the feedback, and a correction is rated on the same ones.
- * - The interviewer of the final round may propose the candidate's net pay for a month: a reference for HR, which no offer
- *   is worked out from (owner, 2026-12-21).
+ * - The interviewer of any round may propose the candidate's net pay for a month: a reference for HR, which no offer is
+ *   worked out from (owner, 2026-12-21; every round, not only the final, since 2026-12-22, as nobody knows beforehand how
+ *   many rounds there will be).
  *
  * Audit rows carry ids, the recommendation and the rating — never the feedback text or the proposed pay.
  */
@@ -52,7 +53,7 @@ class InterviewFeedbackService
             $scorecard = $interview->ratingScorecard();
 
             $feedback = InterviewFeedback::query()->create([
-                ...$this->content($data, $scorecard->snapshot(), $interview),
+                ...$this->content($data, $scorecard->snapshot()),
                 'scorecard_id' => $scorecard->id,
                 'interview_id' => $interview->id,
                 'interviewer_id' => $interview->interviewer_id,
@@ -94,7 +95,7 @@ class InterviewFeedbackService
             $current->update(['is_current' => false]);
 
             $correction = InterviewFeedback::query()->create([
-                ...$this->content($data, $current->scorecardSnapshot(), $current->interview),
+                ...$this->content($data, $current->scorecardSnapshot()),
                 'scorecard_id' => $current->scorecard_id,
                 'interview_id' => $current->interview_id,
                 'interviewer_id' => $current->interviewer_id,
@@ -143,7 +144,7 @@ class InterviewFeedbackService
      * @param  array{factors: list<array{key: string, name: string, weight: int}>}  $snapshot
      * @return array<string, mixed>
      */
-    private function content(array $data, array $snapshot, Interview $interview): array
+    private function content(array $data, array $snapshot): array
     {
         $recommendation = $data['recommendation'] instanceof FeedbackRecommendation ? $data['recommendation'] : FeedbackRecommendation::tryFrom((string) ($data['recommendation'] ?? ''));
 
@@ -161,20 +162,16 @@ class InterviewFeedbackService
         return [
             'recommendation' => $recommendation,
             'feedback' => trim((string) $data['feedback']),
-            'proposed_net_salary' => $this->proposedPay($data['proposed_net_salary'] ?? null, $interview),
+            'proposed_net_salary' => $this->proposedPay($data['proposed_net_salary'] ?? null),
             'ratings' => $ratings,
             'scorecard_snapshot' => $snapshot,
         ];
     }
 
-    private function proposedPay(mixed $amount, Interview $interview): ?float
+    private function proposedPay(mixed $amount): ?float
     {
         if (blank($amount)) {
             return null;
-        }
-
-        if (! $interview->isFinalRound()) {
-            throw new DomainException('The net pay can only be proposed with the feedback of the final round.');
         }
 
         [$least, $most] = ClientCurrency::monthlyPayRange();

@@ -69,58 +69,7 @@
 
         @foreach ($summary->rounds as $round)
             @foreach ($round->interview->feedback as $feedback)
-                <section>
-                    <h4>{{ $round->label() }}</h4>
-                    <p class="re-work-soft">
-                        {{ collect([
-                            $feedback->interviewer?->fullName(),
-                            $round->interview->scheduled_at?->format('d M Y'),
-                            $feedback->recommendation?->label(),
-                        ])->filter()->implode(' · ') }}
-                    </p>
-
-                    @if ($feedback->proposedPay() !== null && auth()->user()?->can('viewProposedPay', $round->interview))
-                        <p class="mt-2">
-                            <strong>Proposed net pay: {{ $feedback->proposedPay() }}</strong>
-                            <span class="re-work-soft">(in hand, the interviewer's suggestion for reference only)</span>
-                        </p>
-                    @endif
-
-                    @if ($feedback->factorRatings()->isNotEmpty())
-                        <div class="re-sheet-scroll mt-2">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th scope="col">Factor</th>
-                                        <th scope="col">Weightage</th>
-                                        <th scope="col">Rating</th>
-                                        <th scope="col">Adds</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="tabular-nums">
-                                    @foreach ($feedback->factorRatings() as $factor)
-                                        <tr>
-                                            <td>{{ $factor['name'] }}</td>
-                                            <td>{{ $factor['weight'] }}%</td>
-                                            <td>{{ $factor['label'] }}</td>
-                                            <td>{{ $format($factor['points']) }}</td>
-                                        </tr>
-                                    @endforeach
-                                    <tr class="font-semibold">
-                                        <td colspan="3">Round rating</td>
-                                        <td>{{ $format((float) $feedback->score_percent) }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    @elseif ($feedback->score_percent !== null)
-                        <p>Rated {{ $format((float) $feedback->score_percent) }} overall, before ratings were given factor by factor.</p>
-                    @endif
-
-                    @if (filled($feedback->feedback))
-                        <p class="mt-2 whitespace-pre-line">{{ $feedback->feedback }}</p>
-                    @endif
-                </section>
+                @include('filament.components.interview-feedback-entry', ['feedback' => $feedback, 'interview' => $round->interview, 'heading' => $round->label()])
             @endforeach
         @endforeach
     @endif

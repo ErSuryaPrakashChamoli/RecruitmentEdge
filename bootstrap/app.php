@@ -13,6 +13,7 @@ use App\Http\Middleware\ResolveTenantFromRoute;
 use App\Http\Middleware\UseCandidateSessionContext;
 use App\Services\Api\ApiErrorRenderer;
 use App\Services\Api\ApiException;
+use App\Services\Communication\MailCheckService;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -20,6 +21,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -77,6 +79,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // SaaS-6: every /api error has the API's error contract; refusals are not errors to report.
         $exceptions->render(fn (Throwable $e, Request $request) => $request->is('api/*') ? ApiErrorRenderer::render($e) : null);
         $exceptions->dontReport([ApiException::class]);
+        // A mail server's refusal is also shown to the client's administrator, on the email (SMTP) check; it is still logged.
+        $exceptions->report(function (TransportExceptionInterface $e): void {
+            app(MailCheckService::class)->recordDeliveryError($e);
+        });
         // What was typed into a refused form is kept in the session, which is not encrypted: never an Aadhaar number.
         $exceptions->dontFlash(['aadhaar', 'statutory.aadhaar_reference']);
     })->create();

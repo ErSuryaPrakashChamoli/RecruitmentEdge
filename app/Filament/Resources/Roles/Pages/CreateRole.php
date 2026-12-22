@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Roles\Pages;
 
 use App\Filament\Resources\Roles\RoleResource;
+use App\Filament\Resources\Roles\Schemas\RoleForm;
 use App\Models\User;
 use App\Services\Identity\RoleAssignmentService;
 use DomainException;
@@ -26,7 +27,7 @@ class CreateRole extends CreateRecord
         abort_unless($actor instanceof User, 403);
 
         try {
-            return app(RoleAssignmentService::class)->createRole((string) $data['name'], $data['permissions'] ?? [], $actor);
+            return app(RoleAssignmentService::class)->createRole((string) $data['name'], RoleForm::permissionIdsFrom($data) ?? [], $actor);
         } catch (DomainException $e) {
             Notification::make()->title('Role could not be created')->body($e->getMessage())->danger()->persistent()->send();
 

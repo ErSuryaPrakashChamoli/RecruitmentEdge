@@ -81,6 +81,15 @@ final readonly class SalaryTerms
     }
 
     /**
+     * Whether the PF administration and insurance charges are part of the CTC: only where the company's PF is, and then as
+     * the structure chooses (owner, 2026-12-22).
+     */
+    public function chargesInsideCtc(): bool
+    {
+        return $this->isInsideCtc(StatutoryItem::ProvidentFund) && SalaryStructureDefinition::chargesAreInsideCtc($this->statutory[StatutoryItem::ProvidentFund->value] ?? []);
+    }
+
+    /**
      * The statutory bonus the company pays, in percent of the wages; null for the least the law asks for.
      */
     public function bonusPercent(): ?float

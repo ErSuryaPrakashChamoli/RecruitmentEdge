@@ -57,8 +57,9 @@ class InterviewService
      * e.g. scheduling round 2 after Interview 1 — keeps its stage), then notifies the interviewer
      * and the application's recruiter. The first interview is refused until the candidate's
      * information form is received. The round type is given as scorecard_id, or by its
-     * name in round_name. A further round is refused while the rounds before it are rated below the pass mark, and every
-     * interview once all openings of the requisition are filled.
+     * name in round_name. The rounds go in turn, the Final after any of them (StageTransitionService::roundsOnOffer()). A
+     * further round is refused while the rounds before it are rated below the pass mark, and every interview once all
+     * openings of the requisition are filled.
      *
      * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, scorecard_id?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
      */
@@ -93,7 +94,7 @@ class InterviewService
                 ? (int) $data['round_number']
                 : $this->nextRoundNumber($application);
 
-            if (($blocker = $this->ratings->nextRoundBlocker($application, $roundNumber)) !== null) {
+            if (($blocker = $this->stageTransitions->roundBlocker($application, $roundNumber) ?? $this->ratings->nextRoundBlocker($application, $roundNumber)) !== null) {
                 throw new DomainException($blocker);
             }
 
@@ -454,11 +455,12 @@ class InterviewService
     }
 
     /**
-     * The round a new interview is when nobody says which: the one chosen for the candidate, else the next number.
+     * The round a new interview is when nobody says which: the one chosen for the candidate, else the next one in turn
+     * (StageTransitionService::nextRound()).
      */
     public function nextRoundNumber(CandidateApplication $application): int
     {
-        return $this->stageTransitions->roundToBook($application)->value ?? $application->interviews()->count() + 1;
+        return $this->stageTransitions->nextRound($application)->value;
     }
 
     public function canSelectCandidateFrom(Interview $interview): bool

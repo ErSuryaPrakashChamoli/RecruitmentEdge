@@ -215,9 +215,13 @@ class InterviewWorkspace extends Page
             });
     }
 
-    public function interviewEditUrl(Interview $interview): string
+    /**
+     * The interview's own page, which its interviewer may open too (with the candidate's information form and the earlier
+     * rounds' feedback); whoever manages it edits it from there.
+     */
+    public function interviewViewUrl(Interview $interview): string
     {
-        return InterviewResource::getUrl('edit', ['record' => $interview]);
+        return InterviewResource::getUrl('view', ['record' => $interview]);
     }
 
     // --- Day / week navigation ---
