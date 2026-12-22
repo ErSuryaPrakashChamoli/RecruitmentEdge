@@ -17,6 +17,10 @@ enum HumiqEventType: string
     case CandidateUpdated = 'candidate.updated';
     // Contract 1.1: RMS's formal hand-over of an accepted offer, approved by an authorised RMS user.
     case CandidateHandedOver = 'candidate.handed_over';
+    // Contract 1.4 (owner, 2026-12-22): a person who joined has left; HumIQ's HR approves it, closes the employment and
+    // settles the full and final. RMS takes back its own request while HumIQ has not acted on it.
+    case SeparationRaised = 'separation.raised';
+    case SeparationWithdrawn = 'separation.withdrawn';
 
     public function label(): string
     {
@@ -29,6 +33,8 @@ enum HumiqEventType: string
             self::JoiningDateChanged => 'Joining date changed',
             self::CandidateUpdated => 'Candidate updated',
             self::CandidateHandedOver => 'Candidate handed over',
+            self::SeparationRaised => 'Separation raised',
+            self::SeparationWithdrawn => 'Separation withdrawn',
         };
     }
 

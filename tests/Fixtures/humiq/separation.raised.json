@@ -1,0 +1,60 @@
+{
+    "contract": "rms-handover 1.4",
+    "generated_by": "tests/Feature/Api/HumiqContractFixturesTest.php (RecruitmentEdge); regenerate with HUMIQ_WRITE_FIXTURES=1",
+    "signing_secret": "hq_sign_TestSigningSecret0123456789",
+    "request": {
+        "method": "POST",
+        "url": "https://humiq.example.com/api/v1/integrations/rms/events",
+        "headers": {
+            "Content-Type": "application/json",
+            "Idempotency-Key": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e22",
+            "X-Correlation-Id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e22",
+            "X-HumIQ-Timestamp": "1799398800",
+            "X-HumIQ-Signature": "sha256=f706c8803d432fb0cc7c55df43690fa7c84fa21a97c4870b591d537036822b26"
+        },
+        "body": "{\"event_id\":\"0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e22\",\"event_type\":\"separation.raised\",\"occurred_at\":\"2027-01-08T09:00:00+00:00\",\"data\":{\"candidate\":{\"id\":\"CAND-2026-000101\",\"first_name\":\"Asha\",\"middle_name\":null,\"last_name\":\"Verma\",\"personal_email\":\"asha.verma@example.com\",\"personal_phone\":\"9810000001\"},\"application_id\":\"APP-2026-000101\",\"requisition_id\":\"REQ-2026-000101\",\"offer\":{\"id\":\"OFR-2026-000101\"},\"employee\":{\"employee_id\":\"hq_emp_421\",\"employee_code\":\"ACM00421\"},\"separation\":{\"reference\":\"SEP-2027-000001\",\"status\":\"raised\",\"reason\":\"abandoned\",\"reason_label\":\"Abandoned\",\"exit_type\":\"absconding\",\"last_working_day\":\"2027-01-08\",\"joined_on\":\"2027-01-04\",\"days_served\":4,\"alert\":\"high\",\"remarks\":\"Has not come in since Monday; phone switched off.\",\"raised_by\":{\"name\":\"Ravi Kumar\",\"email\":\"ravi.kumar@acme.example.com\",\"employee_code\":\"EMP00031\"},\"raised_at\":\"2027-01-08T09:00:00+00:00\"},\"documents\":[]}}"
+    },
+    "envelope": {
+        "event_id": "0193c4a2-7e10-7d3a-9b1e-4f2a6c8d0e22",
+        "event_type": "separation.raised",
+        "occurred_at": "2027-01-08T09:00:00+00:00",
+        "data": {
+            "candidate": {
+                "id": "CAND-2026-000101",
+                "first_name": "Asha",
+                "middle_name": null,
+                "last_name": "Verma",
+                "personal_email": "asha.verma@example.com",
+                "personal_phone": "9810000001"
+            },
+            "application_id": "APP-2026-000101",
+            "requisition_id": "REQ-2026-000101",
+            "offer": {
+                "id": "OFR-2026-000101"
+            },
+            "employee": {
+                "employee_id": "hq_emp_421",
+                "employee_code": "ACM00421"
+            },
+            "separation": {
+                "reference": "SEP-2027-000001",
+                "status": "raised",
+                "reason": "abandoned",
+                "reason_label": "Abandoned",
+                "exit_type": "absconding",
+                "last_working_day": "2027-01-08",
+                "joined_on": "2027-01-04",
+                "days_served": 4,
+                "alert": "high",
+                "remarks": "Has not come in since Monday; phone switched off.",
+                "raised_by": {
+                    "name": "Ravi Kumar",
+                    "email": "ravi.kumar@acme.example.com",
+                    "employee_code": "EMP00031"
+                },
+                "raised_at": "2027-01-08T09:00:00+00:00"
+            },
+            "documents": []
+        }
+    }
+}

@@ -57,6 +57,7 @@ final class TenantSchema
         'employees',
         'exports',
         'failed_import_rows',
+        'hire_separations',
         'hiring_health_snapshots',
         'hiring_memory_records',
         'hiring_outcome_snapshots',
@@ -717,6 +718,11 @@ final class TenantSchema
         'failed_import_rows' => [
             'import_id' => 'imports',
         ],
+        'hire_separations' => [
+            'candidate_application_id' => 'candidate_applications',
+            'candidate_id' => 'candidates',
+            'candidate_joining_id' => 'candidate_joinings',
+        ],
         'hiring_health_snapshots' => [
             'requisition_id' => 'recruitment_requisitions',
         ],
@@ -780,6 +786,7 @@ final class TenantSchema
             'candidate_application_id' => 'candidate_applications',
         ],
         'recruiter_incentive_adjustments' => [
+            'hire_separation_id' => 'hire_separations',
             'recruiter_incentive_calculation_id' => 'recruiter_incentive_calculations',
         ],
         'recruiter_incentive_approvals' => [

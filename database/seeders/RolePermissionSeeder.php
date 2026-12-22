@@ -95,6 +95,8 @@ class RolePermissionSeeder extends Seeder
         'access.review',
         'employees.separation.cancel',
         'compensation.view',
+        // 2026-12-22: separations of hires, sent to HumIQ for approval.
+        'separations.raise',
         // SaaS-4: the organisation's billing (CHRO only by default; a tenant admin is not a billing admin).
         'billing.view',
         'billing.manage',
@@ -123,6 +125,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_8_4_ROLE_PERMISSIONS['vp_hr'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['vp_hr'],
             ...self::OFFER_LETTER_ROLE_PERMISSIONS['vp_hr'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['vp_hr'],
         ],
         'manager' => [
             'requisitions.viewAny', 'requisitions.create', 'requisitions.update',
@@ -136,6 +139,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_7_ROLE_PERMISSIONS['manager'],
             ...self::PHASE_8_2_ROLE_PERMISSIONS['manager'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['manager'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['manager'],
         ],
         'assistant_manager' => [
             'requisitions.viewAny',
@@ -149,6 +153,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_7_ROLE_PERMISSIONS['assistant_manager'],
             ...self::PHASE_8_2_ROLE_PERMISSIONS['assistant_manager'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['assistant_manager'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['assistant_manager'],
         ],
         'recruiter' => [
             'requisitions.viewAny',
@@ -161,6 +166,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_6_ROLE_PERMISSIONS['recruiter'],
             ...self::PHASE_7_ROLE_PERMISSIONS['recruiter'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['recruiter'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['recruiter'],
         ],
         'employee' => self::PHASE_4_ROLE_PERMISSIONS['employee'],
     ];
@@ -329,6 +335,20 @@ class RolePermissionSeeder extends Seeder
      */
     public const array OFFER_LETTER_ROLE_PERMISSIONS = [
         'vp_hr' => ['offer-letters.manage'],
+    ];
+
+    /**
+     * 2026-12-22 (owner's request): a person who joined and has left is separated by their recruiter, the managers above
+     * and whoever else is given separations.raise (such as a Hiring Manager role), then sent to HumIQ for approval.
+     * Applied to existing installs by the 2026_12_22_110000 migration. chro holds it through '*'.
+     *
+     * @var array<string, array<int, string>>
+     */
+    public const array SEPARATION_ROLE_PERMISSIONS = [
+        'vp_hr' => ['separations.raise'],
+        'manager' => ['separations.raise'],
+        'assistant_manager' => ['separations.raise'],
+        'recruiter' => ['separations.raise'],
     ];
 
     /**

@@ -32,8 +32,11 @@ class RecruitmentIncentiveRulesTable
                         IncentivePayoutType::SlabByCount => 'Slab by '.$record->trigger_event->countNoun().' · '.$record->slab_upgrade_mode->label(),
                         IncentivePayoutType::SlabByAchievement => 'Slab by '.($record->achievement_metric?->label() ?? 'achievement').' % · '.$record->slab_upgrade_mode->label(),
                     }),
-                TextColumn::make('retention_days')
-                    ->placeholder('None'),
+                TextColumn::make('retention')
+                    ->label('Retention & attrition')
+                    ->state(fn (RecruitmentIncentiveRule $record): ?string => $record->retentionSummary())
+                    ->placeholder('None')
+                    ->wrap(),
                 TextColumn::make('slabs_count')
                     ->label('Slabs')
                     ->counts('slabs'),

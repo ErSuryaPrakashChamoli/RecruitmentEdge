@@ -10,11 +10,13 @@ use App\Enums\OfferStatus;
 use App\Jobs\DeliverHumiqEvent;
 use App\Models\Candidate;
 use App\Models\CandidateJoining;
+use App\Models\HireSeparation;
 use App\Models\HumiqEmployeeLink;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Offer;
+use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Cache\Repository as Cache;
@@ -39,7 +41,10 @@ use Throwable;
  * - the candidate's name, e-mail or mobile edited, or their onboarding details once handed over → candidate.updated;
  * - an authorised user approves RMS's formal hand-over (HumiqHandovers) → candidate.handed_over
  *   (handedOver(): written inside the hand-over's own transaction and not guarded — a hand-over that
- *   cannot be recorded for HumIQ is not approved either).
+ *   cannot be recorded for HumIQ is not approved either);
+ * - a separation of a joined hire raised or withdrawn in RMS (HireSeparationService) → separation.raised /
+ *   separation.withdrawn (contract 1.4; not guarded either: a separation HumIQ cannot be told of is not raised). These
+ *   are about the employee HumIQ owns on purpose: HumIQ's HR decides on them.
  *
  * Recorded whenever the tenant has a HumIQ connection, switched on or off: a switched-off connection
  * holds its events (HumiqDelivery sends nothing while it is off) and sends them, oldest first, with
@@ -117,6 +122,29 @@ class HumiqOutbox
             'handed_over_at' => $handover->handed_over_at->toIso8601String(),
             'preboarding_completed_at' => $handover->preboarding_completed_at?->toIso8601String(),
         ]);
+    }
+
+    /**
+     * A separation raised in RMS, for HumIQ's HR to approve (contract 1.4). Written in the separation's own transaction.
+     */
+    public function separationRaised(IntegrationConnection $connection, HireSeparation $separation, HumiqEmployeeLink $link, User $by): IntegrationOutboxEvent
+    {
+        return $this->separationEvent($connection, HumiqEventType::SeparationRaised, $separation, $link, $by);
+    }
+
+    /**
+     * RMS withdrew its separation before HumIQ acted on it.
+     */
+    public function separationWithdrawn(IntegrationConnection $connection, HireSeparation $separation, HumiqEmployeeLink $link, User $by): IntegrationOutboxEvent
+    {
+        return $this->separationEvent($connection, HumiqEventType::SeparationWithdrawn, $separation, $link, $by);
+    }
+
+    private function separationEvent(IntegrationConnection $connection, HumiqEventType $type, HireSeparation $separation, HumiqEmployeeLink $link, User $by): IntegrationOutboxEvent
+    {
+        $offer = Offer::query()->findOrFail($separation->joining()->value('offer_id'));
+
+        return $this->write($connection, $type, $offer, 'separation', (int) $separation->id, null, payload: HumiqPayload::separation($separation, $offer, $link, $by));
     }
 
     /**
@@ -244,8 +272,9 @@ class HumiqOutbox
 
     /**
      * @param  array{reference: string, handed_over_at: string, preboarding_completed_at: string|null}|null  $handover
+     * @param  array<string, mixed>|null  $payload  an event that is not about the offer brings its own (a separation)
      */
-    private function write(IntegrationConnection $connection, HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining, ?array $handover = null): IntegrationOutboxEvent
+    private function write(IntegrationConnection $connection, HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining, ?array $handover = null, ?array $payload = null): IntegrationOutboxEvent
     {
         $application = $offer->candidateApplication()->with('candidate')->firstOrFail();
         $candidate = $application->candidate()->withTrashed()->firstOrFail();
@@ -264,7 +293,7 @@ class HumiqOutbox
             'offer_id' => $offer->id,
             'candidate_reference' => $candidate->candidate_code,
             'application_reference' => $application->application_code,
-            'payload' => HumiqPayload::data($offer, $joining, $handover),
+            'payload' => $payload ?? HumiqPayload::data($offer, $joining, $handover),
             'occurred_at' => now(),
             'status' => IntegrationOutboxStatus::Pending,
             'next_retry_at' => now(),

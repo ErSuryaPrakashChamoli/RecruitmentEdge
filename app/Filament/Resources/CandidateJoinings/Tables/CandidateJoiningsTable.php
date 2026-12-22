@@ -10,6 +10,7 @@ use App\Enums\JoiningStatus;
 use App\Filament\Exports\CandidateJoiningExporter;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\RecruitmentRejectionReason;
@@ -143,6 +144,7 @@ class CandidateJoiningsTable
                 self::markDocumentsCompletedAction(),
                 self::markOnboardingCompletedAction(),
                 self::convertToEmployeeAction(),
+                RaiseSeparationAction::make(),
                 EditAction::make(),
             ])
             ->toolbarActions([

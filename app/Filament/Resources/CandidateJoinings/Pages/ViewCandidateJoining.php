@@ -8,7 +8,9 @@ use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
+use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
 use App\Models\CandidateJoining;
+use App\Models\HireSeparation;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqCorrection;
 use App\Services\Integrations\Humiq\HumiqCorrections;
@@ -36,23 +38,35 @@ class ViewCandidateJoining extends ViewRecord
             VerifyJoiningDetailsAction::make(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
+            RaiseSeparationAction::make(),
             EditAction::make(),
         ];
     }
 
     public function getSubheading(): ?Htmlable
     {
-        if (HumiqConnectionService::current() === null) {
-            return null;
+        $lines = [$this->separationLine()];
+
+        if (HumiqConnectionService::current() !== null) {
+            $corrections = app(HumiqCorrections::class)->open((int) $this->joining()->candidate_application_id);
+            array_push($lines, $this->handoverLine(), ...$corrections->map(fn (HumiqCorrection $correction): string => "HumIQ asks for a new copy. {$correction->line()}"));
         }
 
-        $corrections = app(HumiqCorrections::class)->open((int) $this->joining()->candidate_application_id);
-        $lines = array_filter([
-            $this->handoverLine(),
-            ...$corrections->map(fn (HumiqCorrection $correction): string => "HumIQ asks for a new copy. {$correction->line()}"),
-        ]);
+        $lines = array_filter($lines);
 
         return $lines !== [] ? new HtmlString(implode('<br>', array_map(e(...), $lines))) : null;
+    }
+
+    /**
+     * The person has left: since when, how early, and where the separation stands.
+     */
+    private function separationLine(): ?string
+    {
+        $separation = HireSeparation::query()->live()->where('candidate_joining_id', $this->joining()->id)->latest('id')->first();
+
+        return $separation !== null
+            ? "Separation {$separation->reference}: left on {$separation->last_working_day->format('d M Y')}, {$separation->days_served} days after joining ({$separation->alert->label()}) — {$separation->status->label()}"
+            : null;
     }
 
     private function handoverLine(): ?string

@@ -2,14 +2,18 @@
 
 namespace App\Services\Integrations\Humiq;
 
+use App\Enums\HireSeparationStatus;
 use App\Enums\OfferStatus;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
+use App\Models\HireSeparation;
+use App\Models\HumiqEmployeeLink;
 use App\Models\HumiqHandover;
 use App\Models\Offer;
 use App\Models\RecruitmentRequisition;
+use App\Models\User;
 use App\Services\OnboardingSections;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Carbon;
@@ -102,6 +106,61 @@ final class HumiqPayload
             'manager' => $manager instanceof Employee ? ['employee_code' => $manager->employee_code, 'email' => $manager->email] : null,
             ...($onboarding !== [] ? ['onboarding' => $onboarding] : []),
             ...($handover !== null ? ['handover' => $handover] : []),
+        ];
+    }
+
+    /**
+     * The `data` of separation.raised and separation.withdrawn (contract 1.4): who the person is (RMS's references and
+     * HumIQ's employee), and the separation. Nothing about the offer but its code, and none of the person's own details
+     * beyond their name and contact: HumIQ has the employee already.
+     *
+     *   candidate {id, first_name, middle_name, last_name, personal_email, personal_phone}, application_id, requisition_id,
+     *   offer {id}, employee {employee_id, employee_code},
+     *   separation {reference, status (raised|withdrawn), reason, reason_label, exit_type, last_working_day, joined_on,
+     *               days_served, alert, remarks, raised_by {name, email, employee_code}, raised_at,
+     *               withdrawn_at, withdrawal_reason}   ← the last two on separation.withdrawn only
+     *
+     * @return array<string, mixed>
+     */
+    public static function separation(HireSeparation $separation, Offer $offer, HumiqEmployeeLink $link, User $by): array
+    {
+        /** @var CandidateApplication $application */
+        $application = $separation->candidateApplication()->with('requisition')->firstOrFail();
+        /** @var Candidate $candidate */
+        $candidate = $application->candidate()->withTrashed()->firstOrFail();
+        $raiser = $separation->raisedBy;
+        $withdrawn = $separation->status === HireSeparationStatus::Withdrawn;
+
+        return [
+            'candidate' => [
+                'id' => $candidate->candidate_code,
+                ...self::nameParts((string) $candidate->full_name),
+                'personal_email' => $candidate->email,
+                'personal_phone' => $candidate->mobile,
+            ],
+            'application_id' => $application->application_code,
+            'requisition_id' => $application->requisition?->code,
+            'offer' => ['id' => $offer->offer_code],
+            'employee' => ['employee_id' => $link->humiq_employee_id, 'employee_code' => $link->humiq_employee_code],
+            'separation' => [
+                'reference' => $separation->reference,
+                'status' => $withdrawn ? 'withdrawn' : 'raised',
+                'reason' => $separation->reason->value,
+                'reason_label' => $separation->reason->label(),
+                'exit_type' => $separation->reason->humiqType(),
+                'last_working_day' => $separation->last_working_day->toDateString(),
+                'joined_on' => $separation->joined_on->toDateString(),
+                'days_served' => (int) $separation->days_served,
+                'alert' => $separation->alert->value,
+                'remarks' => $separation->remarks,
+                'raised_by' => $raiser !== null ? ['name' => $raiser->name, 'email' => $raiser->email, 'employee_code' => $raiser->employee?->employee_code] : null,
+                'raised_at' => $separation->raised_at->toIso8601String(),
+                ...($withdrawn ? [
+                    'withdrawn_at' => $separation->withdrawn_at?->toIso8601String(),
+                    'withdrawal_reason' => $separation->withdrawal_reason,
+                    'withdrawn_by' => ['name' => $by->name, 'email' => $by->email],
+                ] : []),
+            ],
         ];
     }
 

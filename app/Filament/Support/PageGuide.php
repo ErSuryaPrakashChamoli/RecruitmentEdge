@@ -23,6 +23,7 @@ use App\Filament\Resources\CommunicationTemplates\CommunicationTemplateResource;
 use App\Filament\Resources\Departments\DepartmentResource;
 use App\Filament\Resources\Designations\DesignationResource;
 use App\Filament\Resources\EmployeeReferrals\EmployeeReferralResource;
+use App\Filament\Resources\HireSeparations\HireSeparationResource;
 use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Resources\Interviewers\InterviewerResource;
 use App\Filament\Resources\Interviews\InterviewResource;
@@ -74,7 +75,7 @@ class PageGuide
             ['label' => 'Screening', 'page' => CandidateApplicationResource::class, 'also' => [Pipeline::class]],
             ['label' => 'Interview', 'page' => InterviewResource::class, 'also' => [InterviewWorkspace::class]],
             ['label' => 'Offer', 'page' => OfferResource::class, 'also' => [SalaryApprovalResource::class]],
-            ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => []],
+            ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => [HireSeparationResource::class]],
         ];
     }
 
@@ -305,6 +306,16 @@ class PageGuide
                 ],
                 'next' => RecruitmentRequisitionResource::class,
             ],
+            HireSeparationResource::class => [
+                'purpose' => 'People who joined and have left: how early (high alert within 10 days, medium within a month), and where HumIQ is with their exit.',
+                'steps' => [
+                    'Use "Raise separation" here or on the joining once the person has left: their last working day and why.',
+                    'HumIQ\'s HR approves it, closes the employment and settles the full and final. You are told when they do, or why they did not.',
+                    'Recorded by mistake, or the person stays? Use "Withdraw separation" while HumIQ has not acted on it.',
+                    'An exit raised in HumIQ (a resignation, or by HR) appears here by itself, and the recruiter and hiring manager are told.',
+                ],
+                'next' => CandidateJoiningResource::class,
+            ],
 
             // Daily work
             RecruiterActionResource::class => [
@@ -336,12 +347,12 @@ class PageGuide
             ],
             RecruitmentIncentiveRuleResource::class => [
                 'purpose' => 'How much a recruiter earns for a result, and when it becomes due.',
-                'steps' => ['Create a rule: what triggers it, who gets it and the amount or slabs.', 'Activate it. New results are calculated with it automatically.'],
+                'steps' => ['Create a rule: what triggers it, who gets it and the amount or slabs.', 'Under "Retention and attrition", say how long the hire must stay, and what is taken back from a hire who leaves early.', 'Activate it. New results are calculated with it automatically.'],
                 'next' => RecruiterIncentiveCalculationResource::class,
             ],
             RecruiterIncentiveCalculationResource::class => [
                 'purpose' => 'Incentives earned, from calculation to approval to payment.',
-                'steps' => ['Check the calculated amounts and adjust one with a reason if needed.', 'Approve them. Nobody approves their own.', 'Once paid, use "Record payment". It then shows in Payout History.'],
+                'steps' => ['Check the calculated amounts and adjust one with a reason if needed.', 'When a hire leaves, the rule\'s retention or attrition clause takes its share back by itself, with the reason.', 'Approve them. Nobody approves their own.', 'Once paid, use "Record payment". It then shows in Payout History.'],
                 'next' => RecruiterIncentivePaymentResource::class,
             ],
             RecruiterIncentivePaymentResource::class => [

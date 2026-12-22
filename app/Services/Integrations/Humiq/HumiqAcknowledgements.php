@@ -3,6 +3,7 @@
 namespace App\Services\Integrations\Humiq;
 
 use App\Enums\DocumentStatus;
+use App\Enums\HumiqEventType;
 use App\Enums\HumiqHandoverStatus;
 use App\Models\AuditLog;
 use App\Models\Candidate;
@@ -12,6 +13,7 @@ use App\Models\HumiqHandover;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
+use App\Services\HireSeparationService;
 use App\Services\Integrations\Handlers\InvalidPayload;
 use App\Services\Notices\HandoverNotices;
 use DomainException;
@@ -254,6 +256,11 @@ class HumiqAcknowledgements
 
             return true;
         });
+
+        // Contract 1.4: a separation HumIQ refused waits for nothing more; whoever raised it may raise it again.
+        if ($event?->event_type === HumiqEventType::SeparationRaised && $outcome !== 'on_hold') {
+            app(HireSeparationService::class)->notReceivedByHumiq($event, collect($reasons)->pluck('message')->filter()->first());
+        }
 
         return ['outcome' => $outcome, 'event_id' => $event?->event_id ?? $eventId, 'handover' => $handover?->reference, 'action_by' => $actionBy, 'applied_to_handover' => $applied];
     }
