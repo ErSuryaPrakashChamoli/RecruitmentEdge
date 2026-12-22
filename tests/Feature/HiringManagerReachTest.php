@@ -25,7 +25,8 @@ use function Pest\Laravel\actingAs;
 /*
  * Owner's requirement (2026-12-22): the person named Hiring Manager on a requisition reaches its candidates whoever
  * recruits them: sees them, moves them on or rejects them and manages their interviews. Editing them and giving them
- * to another recruiter stay with the recruiter's reporting line. The hiring manager here is outside the recruiting
+ * to another recruiter stay with the recruiter's reporting line. The named hiring manager also sees the pay the interviewers
+ * proposed in every round; the people above them do not. The hiring manager here is outside the recruiting
  * team and holds the permissions suggested for a "Hiring Manager" role.
  */
 beforeEach(function (): void {
@@ -167,4 +168,31 @@ test('a hiring manager reads the feedback another interviewer gave on their requ
 
     Livewire::test(FeedbackRelationManager::class, ['ownerRecord' => $interview, 'pageClass' => ViewInterview::class])
         ->assertCanSeeTableRecords([$feedback]);
+});
+
+test('the named hiring manager may see the pay proposed in every round of their requisition, the people above them may not', function (): void {
+    $aboveHiringManager = Employee::factory()->create();
+    $managerAbove = User::factory()->create(['employee_id' => $aboveHiringManager->id])->assignRole('hiring_manager');
+    $hiringManager = User::factory()->create(['employee_id' => Employee::factory()->reportingTo($aboveHiringManager)->create()->id])->assignRole('hiring_manager');
+    $requisition = RecruitmentRequisition::factory()->create(['hiring_manager_id' => $hiringManager->employee_id]);
+    $round = Interview::factory()->create(['candidate_application_id' => CandidateApplication::factory()->create(['requisition_id' => $requisition->id])->id]);
+
+    expect([
+        'hiring manager, a round someone else took' => $hiringManager->can('viewProposedPay', $round),
+        'hiring manager, another requisition' => $this->user->can('viewProposedPay', $round),
+        'manager above the hiring manager' => $managerAbove->can('viewProposedPay', $round),
+    ])->toBe([
+        'hiring manager, a round someone else took' => true,
+        'hiring manager, another requisition' => false,
+        'manager above the hiring manager' => false,
+    ]);
+});
+
+test('the feedback list shows the hiring manager the pay another interviewer proposed', function (): void {
+    $interview = Interview::factory()->create(['candidate_application_id' => $this->ownApplication->id]);
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id, 'interviewer_id' => $interview->interviewer_id, 'proposed_net_salary' => 45000]);
+    actingAs($this->user);
+
+    Livewire::test(FeedbackRelationManager::class, ['ownerRecord' => $interview, 'pageClass' => ViewInterview::class])
+        ->assertSee('45,000 a month');
 });

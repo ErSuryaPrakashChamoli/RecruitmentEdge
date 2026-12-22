@@ -42,14 +42,24 @@ class InterviewPolicy
 
     /**
      * The net pay proposed with the feedback of an interview: pay, so for whoever may see pay, for the interviewer who
-     * proposed it, and for the interviewers of the candidate's other rounds, earlier and later, who read the feedback of
-     * every round whole (owner, 2026-12-22: it is only a proposal).
+     * proposed it, for the interviewers of the candidate's other rounds, earlier and later, who read the feedback of
+     * every round whole (owner, 2026-12-22: it is only a proposal), and for the person named Hiring Manager on the
+     * candidate's requisition, in every round (owner, 2026-12-22). Only that person: the reach of the people above a
+     * hiring manager (CandidateApplication::visibleTo) does not carry pay.
      */
     public function viewProposedPay(User $user, Interview $interview): bool
     {
         return $interview->isInterviewer($user)
             || $user->can('compensation.view')
-            || $this->interviewsAnotherRound($user, $interview);
+            || $this->interviewsAnotherRound($user, $interview)
+            || $this->isHiringManagerOf($user, $interview);
+    }
+
+    private function isHiringManagerOf(User $user, Interview $interview): bool
+    {
+        $hiringManagerId = $interview->candidateApplication?->requisition?->hiring_manager_id;
+
+        return $user->employee_id !== null && $hiringManagerId !== null && (int) $hiringManagerId === (int) $user->employee_id;
     }
 
     /**
