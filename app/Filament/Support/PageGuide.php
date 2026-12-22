@@ -3,6 +3,7 @@
 namespace App\Filament\Support;
 
 use App\Filament\Pages\AiCopilot;
+use App\Filament\Pages\EmailServerCheck;
 use App\Filament\Pages\HumiqIntegration;
 use App\Filament\Pages\IncentiveDashboard;
 use App\Filament\Pages\InterviewWorkspace;
@@ -444,6 +445,7 @@ class PageGuide
             LocationResource::class => ['purpose' => 'Your offices, used on requisitions and offers.', 'steps' => ['Add each office with its city.', 'Archive one that is no longer used; history keeps its name.']],
             ShiftResource::class => ['purpose' => 'Working hours people are hired for, chosen on a requisition.', 'steps' => ['Add each shift with the same code and timings it has in HumIQ.', 'Archive one that is no longer used; history keeps its name.']],
             UserResource::class => ['purpose' => 'Who can sign in and what they may do.', 'steps' => ['Invite a person by email and give them a role.', 'Change the role when their work changes.', 'Suspend access when someone leaves.']],
+            EmailServerCheck::class => ['purpose' => 'Checks that the mail settings of this install are right and that email goes out.', 'steps' => ['Check the settings in use: they come from the server\'s .env file.', 'Use "Test connection" to connect and sign in to the mail server, then "Send test email" to an address you can open.', 'Read the answer in the list below. A line with an error says what to check; click it for the mail server\'s whole answer.']],
             HumiqIntegration::class => ['purpose' => 'Connects RecruitmentEdge to HumIQ, so people who join are handed over to HR.', 'steps' => ['Enter the connection details from HumIQ and test them.', 'Hand over a selected candidate from their joining record, once their documents and details are verified.'], 'next' => CandidateJoiningResource::class],
         ];
     }

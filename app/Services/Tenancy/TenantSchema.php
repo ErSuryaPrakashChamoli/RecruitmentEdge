@@ -76,6 +76,8 @@ final class TenantSchema
         'job_distributions',
         'job_postings',
         'locations',
+        // The email (SMTP) check: an administrator's connection tests and test emails, and the client's mail errors.
+        'mail_checks',
         'notifications',
         'offer_letter_conversions',
         'offer_letter_template_versions',

@@ -8,6 +8,7 @@ use App\Services\Communication\Contracts\CommunicationProvider;
 use App\Services\Communication\Data\DeliveryResult;
 use App\Services\Communication\Data\IntegrationTestResult;
 use App\Services\Communication\Data\OutboundMessage;
+use App\Services\Communication\MailCheckService;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
@@ -56,6 +57,8 @@ class LaravelMailEmailProvider implements CommunicationProvider
 
             return DeliveryResult::sent($sent?->getMessageId());
         } catch (TransportExceptionInterface $e) {
+            app(MailCheckService::class)->recordDeliveryError($e);
+
             return DeliveryResult::failed('Mail transport error: '.$e->getMessage(), retryable: true);
         } catch (Throwable $e) {
             return DeliveryResult::failed($e->getMessage(), retryable: false);

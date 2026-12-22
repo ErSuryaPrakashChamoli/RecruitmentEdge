@@ -72,6 +72,7 @@ return [
             'transaction_mode' => 'DEFERRED',
         ],
 
+
         'mysql' => $mysql,
 
         // SaaS-7 (S7-03): the same MySQL database through a connection of its own, for the cache
