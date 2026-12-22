@@ -22,6 +22,8 @@ use DomainException;
  * - Two of them are a choice of the structure, there as here (owner, 2026-12-21): the company's PF with its charges can be
  *   paid over the CTC, then nothing comes off and formulas read it as 0; and the statutory bonus can be part of it, then a
  *   twelfth of the year's bonus comes off like the charges. The bonus goes by Basic and DA alone, as HumIQ's bonus runs.
+ *   Owner, 2026-12-22: the charges alone can be over the CTC too, the company's PF still in it; then nothing comes off for
+ *   them (HumIQ's `pf_charges_in_ctc`).
  * - These amounts and the gratuity depend on the pay and the pay on them, so all are worked out in turns until none changes.
  *   Where rounding makes one take turns for ever, the higher amount stays, so the CTC is never exceeded. One that stayed
  *   while the others still moved goes back to what is due when the month holds with it.
@@ -137,7 +139,7 @@ final class SalaryMonth
 
         $this->inside = array_keys(array_filter([
             'pf' => $terms->isInsideCtc(StatutoryItem::ProvidentFund),
-            'charges' => $terms->isInsideCtc(StatutoryItem::ProvidentFund),
+            'charges' => $terms->chargesInsideCtc(),
             'esi' => $terms->isInsideCtc(StatutoryItem::StateInsurance),
             'bonus' => $terms->gives(StatutoryItem::StatutoryBonus) && $terms->isInsideCtc(StatutoryItem::StatutoryBonus),
         ]));

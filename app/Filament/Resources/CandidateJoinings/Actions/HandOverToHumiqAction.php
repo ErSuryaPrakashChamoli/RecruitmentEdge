@@ -112,10 +112,16 @@ class HandOverToHumiqAction
             ($breakup->row('bonus')['group'] ?? null) === SalaryBreakup::COMPANY ? 'the statutory bonus (the salary structure)' : null,
             $breakup->variableInCtc && $breakup->variable > 0 ? 'variable pay (the salary structure)' : null,
         ]);
-        $isPfOver = ($breakup->row('pf_employer')['group'] ?? null) === SalaryBreakup::OVER_CTC;
+        $isOver = fn (string $key): bool => ($breakup->row($key)['group'] ?? null) === SalaryBreakup::OVER_CTC;
+        // Over the CTC with the company's PF they go with it, there as here (owner, 2026-12-22).
+        $over = match (true) {
+            $isOver('pf_employer') => 'the company\'s PF (the salary structure)',
+            $isOver('pf_charges') => 'the PF administration and insurance charges (the salary structure: PF admin & EDLI charges)',
+            default => null,
+        };
 
         return ($inside !== [] ? ' Part of the CTC on this offer, so it has to be in HumIQ too: '.Arr::join($inside, ', ', ' and ').'.' : '')
-            .($isPfOver ? ' Over the CTC on this offer, so it has to be in HumIQ too: the company\'s PF (the salary structure).' : '')
+            .($over !== null ? " Over the CTC on this offer, so it has to be in HumIQ too: {$over}." : '')
             .($typed->isNotEmpty() ? " Enter in HumIQ for this person too: {$typed->implode(', ')}." : '')
             .($leftOut !== [] ? ' Not given on this offer: '.implode(', ', $leftOut).'. Switch it off for this person in HumIQ too.' : '');
     }

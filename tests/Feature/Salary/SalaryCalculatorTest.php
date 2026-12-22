@@ -131,6 +131,41 @@ test('the company\'s PF with its charges is part of the CTC or over it, as the s
         ->and($candidateReads)->not->toContain('PF administration and insurance');
 });
 
+/**
+ * Owner, 2026-12-22, as HumIQ's `pf_charges_in_ctc`: the charges alone can be over the CTC. The figures are HumIQ's own
+ * (hcms CtcChoicesTest): its Standard structure at 6,00,000 with a conveyance of 1,600 pays 47,170 with the charges over the
+ * CTC and 46,949 with them in it, however the rest of the CTC is written.
+ */
+test('the PF charges alone are over the CTC where the structure says so, the company\'s PF still in it', function (string $rest): void {
+    $standard = fn (array $pf): SalaryBreakup => breakupOf(600000, with: ['components' => SalaryStructureDefinition::components([
+        ['key' => 'basic', 'name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 40],
+        ['key' => 'hra', 'name' => 'HRA', 'type' => 'earning', 'category' => 'hra', 'calculation' => 'percent_of_basic', 'value' => 50],
+        ['key' => 'conv', 'name' => 'Conveyance', 'type' => 'earning', 'category' => 'other', 'calculation' => 'per_offer', 'editable' => true],
+        ['key' => 'special', 'name' => 'Special allowance', 'type' => 'earning', 'category' => 'other', 'calculation' => 'formula', 'formula' => $rest],
+    ]), 'amounts' => ['conv' => 1600]], statutory: ['pf' => $pf]);
+    [$inside, $over] = [$standard([]), $standard(['charges_in_ctc' => false])];
+
+    expect($inside->row('pf_charges'))->toMatchArray(['group' => 'company', 'monthly' => 234.0])
+        ->and($inside->gross()['monthly'])->toBe(46949.0)
+        ->and($over->row('pf_employer'))->toMatchArray(['group' => 'company', 'monthly' => 2830.0])
+        ->and($over->row('pf_charges')['group'])->toBe('over_ctc')
+        ->and($over->row('pf_charges')['monthly'])->toBeGreaterThan(0.0)
+        ->and($over->gross()['monthly'])->toBe(47170.0)
+        ->and($over->fixed()['monthly'])->toBe(50000.0)
+        ->and(array_column(SalaryBreakupLines::of($over, forCandidate: true), 'label'))->not->toContain('PF administration and insurance');
+})->with([
+    'PF named' => 'max(0, ctc_monthly - basic - hra - conv - pf_employer)',
+    'PF not named' => 'max(0, ctc_monthly - basic - hra - conv)',
+    'from gross pay' => 'max(0, gross_monthly - basic - hra - conv)',
+]);
+
+test('the PF charges go over the CTC with the company\'s PF, whatever their own choice says', function (): void {
+    $over = breakupOf(1200000, statutory: ['pf' => ['in_ctc' => false, 'charges_in_ctc' => true]]);
+
+    expect($over->row('pf_charges'))->toMatchArray(['group' => 'over_ctc', 'monthly' => 250.0])
+        ->and($over->gross()['monthly'])->toBe(100000.0);
+});
+
 test('formulas and percentages of the gross pay read the company\'s PF as nothing where it is over the CTC', function (array $statutory, float $hra, float $shift): void {
     $breakup = ownStructure([
         ['name' => 'Basic', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],

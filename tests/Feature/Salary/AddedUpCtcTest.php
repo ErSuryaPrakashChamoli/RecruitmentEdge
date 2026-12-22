@@ -102,7 +102,7 @@ test('gratuity and typed variable pay are added to the CTC where the structure h
     'both' => [['gratuity', 'variable'], '706304.00', '656304.00', 'company'],
 ]);
 
-test('the company\'s PF and the statutory bonus are added to the CTC only where the structure has them in it', function (array $statutory, string $ctc): void {
+test('the company\'s PF, its charges and the statutory bonus are added to the CTC only where the structure has them in it', function (array $statutory, string $ctc): void {
     $this->structure->update(['statutory' => array_replace_recursive($this->structure->statutory, ['bonus' => ['on' => true]], $statutory)]);
 
     // 17,000 a month of pay, ESI 325 always; PF 1,200 with charges of 100 and a bonus of 583 as chosen.
@@ -114,6 +114,8 @@ test('the company\'s PF and the statutory bonus are added to the CTC only where 
     'both inside' => [['bonus' => ['in_ctc' => true]], '230496.00'],
     'PF over, bonus inside' => [['pf' => ['in_ctc' => false], 'bonus' => ['in_ctc' => true]], '214896.00'],
     'both over' => [['pf' => ['in_ctc' => false]], '207900.00'],
+    'PF inside, its charges over' => [['pf' => ['charges_in_ctc' => false]], '222300.00'],
+    'PF over, its charges chosen in' => [['pf' => ['in_ctc' => false, 'charges_in_ctc' => true]], '207900.00'],
 ]);
 
 test('the company\'s PF with its charges, ESI and welfare fund are added to the CTC unless something else is chosen', function (): void {

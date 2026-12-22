@@ -357,7 +357,7 @@ class SalaryStructureForm
     private static function statutoryForForm(array $statutory): array
     {
         return array_map(
-            fn (array $item): array => isset($item['in_ctc']) ? [...$item, 'in_ctc' => (int) $item['in_ctc']] : $item,
+            fn (array $item): array => array_replace($item, array_map(intval(...), array_intersect_key($item, ['in_ctc' => true, 'charges_in_ctc' => true]))),
             SalaryStructureDefinition::statutory($statutory),
         );
     }
@@ -553,7 +553,7 @@ class SalaryStructureForm
     private static function partOfTheCtc(): Section
     {
         $isIndia = fn (): bool => ClientRegion::isIndia();
-        $choice = fn (string $item, string $outside, bool $isInside = false): Radio => Radio::make("statutory.{$item}.in_ctc")
+        $choice = fn (string $item, string $outside, bool $isInside = false, string $field = 'in_ctc'): Radio => Radio::make("statutory.{$item}.{$field}")
             ->boolean('Part of the CTC', $outside)
             // A structure saved before there was a choice has none.
             ->formatStateUsing(fn (mixed $state): int => (int) ($state ?? $isInside))
@@ -569,7 +569,12 @@ class SalaryStructureForm
             ->schema([
                 $statutory(StatutoryItem::ProvidentFund)
                     ->label('Company\'s PF')
-                    ->descriptions([1 => 'Its share and the administration and insurance charges come out of the CTC.', 0 => 'The company pays both on top of the CTC, so the monthly pay is higher. The employee\'s own share is taken off the pay either way.']),
+                    ->descriptions([1 => 'Its share comes out of the CTC. The administration and insurance charges are asked for below.', 0 => 'The company pays its share and the administration and insurance charges on top of the CTC, so the monthly pay is higher. The employee\'s own share is taken off the pay either way.']),
+                // Owner, 2026-12-22, as HumIQ's structure builder asks it: only where the company's PF is part of the CTC; over it, they go with it.
+                $choice(StatutoryItem::ProvidentFund->value, 'Over the CTC', SalaryStructureDefinition::chargesAreInsideCtc([]), 'charges_in_ctc')
+                    ->label('PF administration and insurance charges')
+                    ->visible(fn (Get $get): bool => $isIndia() && (bool) $get('statutory.pf.on') && (bool) (int) $get('statutory.pf.in_ctc'))
+                    ->descriptions([1 => 'They come out of the CTC, so the monthly pay is less by them.', 0 => 'The company pays them on top of the CTC.']),
                 $statutory(StatutoryItem::Gratuity)
                     ->descriptions([1 => 'It comes out of the CTC, so the monthly pay is less by it.', 0 => 'The company pays it on top of the CTC.']),
                 $statutory(StatutoryItem::StatutoryBonus)

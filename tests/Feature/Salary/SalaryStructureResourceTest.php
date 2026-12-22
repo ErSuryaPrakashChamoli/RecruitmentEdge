@@ -186,6 +186,37 @@ test('an administrator puts the company\'s PF over the CTC and the statutory bon
         ->assertSchemaStateSet(['statutory.pf.in_ctc' => 0, 'statutory.bonus.in_ctc' => 1]);
 });
 
+/**
+ * Owner, 2026-12-22, as HumIQ's structure builder asks it: the PF administration and insurance charges, only while the
+ * company's PF is part of the CTC.
+ */
+test('an administrator puts the PF charges alone over the CTC', function (): void {
+    $structure = SalaryStructure::factory()->create();
+    // As saved before there was a choice.
+    DB::table('salary_structures')->where('id', $structure->id)->update(['statutory' => json_encode(Arr::except($structure->statutory, ['pf.charges_in_ctc']))]);
+    $gross = fn (array $statutory): string => SalaryBreakupLines::money(app(OfferSalary::class)->withStructure($structure->replicate()->fill(['statutory' => array_replace_recursive($structure->statutory, $statutory)]), 1200000, 0, null, null, null)->gross()['monthly']);
+
+    Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])
+        ->assertSchemaStateSet(['statutory.pf.in_ctc' => 1, 'statutory.pf.charges_in_ctc' => 1])
+        ->assertFormFieldVisible('statutory.pf.charges_in_ctc')
+        ->set('data.try_state', null)
+        ->set('data.try_ctc', '12,00,000')
+        ->assertSee($gross([]))
+        // As a browser sends them.
+        ->set('data.statutory.pf.in_ctc', '0')
+        ->assertFormFieldHidden('statutory.pf.charges_in_ctc')
+        ->set('data.statutory.pf.in_ctc', '1')
+        ->set('data.statutory.pf.charges_in_ctc', '0')
+        ->assertSee($gross(['pf' => ['charges_in_ctc' => false]]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($structure->refresh()->statutory['pf'])->toMatchArray(['on' => true, 'in_ctc' => true, 'charges_in_ctc' => false]);
+
+    Livewire::test(EditSalaryStructure::class, ['record' => $structure->getRouteKey()])
+        ->assertSchemaStateSet(['statutory.pf.charges_in_ctc' => 0]);
+});
+
 test('saving an older structure without touching the choice keeps the company\'s PF in the CTC', function (): void {
     $structure = SalaryStructure::factory()->create();
     DB::table('salary_structures')->where('id', $structure->id)->update(['statutory' => json_encode(Arr::except($structure->statutory, ['pf.in_ctc', 'bonus.in_ctc']))]);

@@ -186,6 +186,18 @@ final class SalaryStructureDefinition
     }
 
     /**
+     * Whether the structure has the PF administration and insurance charges in the CTC where the company's PF is in it (owner,
+     * 2026-12-22, as HumIQ's `pf_charges_in_ctc`). Until somebody chooses they are, as before the choice. Where the company's
+     * PF is over the CTC the charges go with it, whatever this says: ask SalaryTerms::chargesInsideCtc().
+     *
+     * @param  array<string, mixed>  $setting  the entry of the PF in SalaryStructure::$statutory
+     */
+    public static function chargesAreInsideCtc(array $setting): bool
+    {
+        return (bool) ($setting['charges_in_ctc'] ?? true);
+    }
+
+    /**
      * What each component is called in a formula: its key, or the one it gets when it is saved. The variable pay has a name
      * of its own (variable_target_annual).
      *
@@ -236,7 +248,7 @@ final class SalaryStructureDefinition
                 'on' => (bool) ($given['on'] ?? false),
                 'optional' => (bool) ($given['optional'] ?? false),
                 ...($item->hasCtcChoice() ? ['in_ctc' => $item->isInsideCtc($given)] : []),
-                ...($item === StatutoryItem::ProvidentFund ? ['basis' => ($given['basis'] ?? 'ceiling') === 'actual' ? 'actual' : 'ceiling'] : []),
+                ...($item === StatutoryItem::ProvidentFund ? ['charges_in_ctc' => self::chargesAreInsideCtc($given), 'basis' => ($given['basis'] ?? 'ceiling') === 'actual' ? 'actual' : 'ceiling'] : []),
                 // Until somebody enters one the company pays the least the law asks for.
                 ...($item === StatutoryItem::StatutoryBonus && ($percent = self::number($given['percent'] ?? null)) > 0 ? ['percent' => round($percent, 2)] : []),
             ]];
