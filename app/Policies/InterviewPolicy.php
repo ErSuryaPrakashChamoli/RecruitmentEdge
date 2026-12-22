@@ -8,8 +8,10 @@ use App\Policies\Concerns\ForbidsDeletion;
 use App\Services\HierarchyService;
 
 /**
- * Interviews are managed with interviews.manage, within the person's hierarchy. An interviewer without it sees the
- * interviews assigned to them, to give their feedback, and changes nothing else.
+ * Interviews are managed with interviews.manage, within the person's hierarchy: the interviewer is in it, or the person
+ * reaches the candidate's application (CandidateApplication::isVisibleTo(), which takes in the requisition's hiring
+ * manager since 2026-12-22). An interviewer without it sees the interviews assigned to them, to give their feedback,
+ * and changes nothing else.
  */
 class InterviewPolicy
 {
@@ -71,7 +73,7 @@ class InterviewPolicy
             return true;
         }
 
-        return $visible->contains($interview->candidateApplication?->recruiter_id)
-            || $visible->contains($interview->interviewer_id);
+        return $visible->contains($interview->interviewer_id)
+            || ($interview->candidateApplication?->isVisibleTo($user) ?? false);
     }
 }

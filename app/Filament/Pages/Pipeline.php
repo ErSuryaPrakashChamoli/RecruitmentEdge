@@ -190,21 +190,21 @@ class Pipeline extends Page
         return [
             'open_positions' => $positionHealth->filter(fn (array $row) => $row['remaining'] > 0)->count(),
             'total_candidates' => CandidateApplication::query()
-                ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds))
+                ->visibleTo($user)
                 ->count(),
             'in_pipeline' => CandidateApplication::query()
                 ->where('status', ApplicationStatus::Active)
-                ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds))
+                ->visibleTo($user)
                 ->count(),
             // Phase 8.9 (P89-PERF-010): today's range, so the scheduled_at index serves it.
             'interviews_today' => Interview::query()
                 ->where('scheduled_at', '>=', MetricPeriod::now()->toDateString())
                 ->where('scheduled_at', '<', MetricPeriod::now()->addDay()->toDateString())
-                ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
+                ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->visibleTo($user)))
                 ->count(),
             'offers_pending' => Offer::query()
                 ->where('status', OfferStatus::Released)
-                ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
+                ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->visibleTo($user)))
                 ->count(),
             'joining_this_week' => $joiningAnalytics['next_7_days'],
         ];
@@ -283,14 +283,13 @@ class Pipeline extends Page
     {
         /** @var User $user */
         $user = Filament::auth()->user();
-        $visibleIds = app(HierarchyService::class)->visibleEmployeeIdsFor($user);
 
-        // Phase 8.9 (P89-PERF-010): the recruiters owning at least one scoped application, from one
-        // DISTINCT subquery — never every scoped application loaded on each render. Deleted
+        // Phase 8.9 (P89-PERF-010): the recruiters owning at least one application the person reaches
+        // (CandidateApplication::visibleTo), from one DISTINCT subquery — never every scoped application loaded on each render. Deleted
         // employees keep their attribution (as the recruiter relation does).
         return Employee::withTrashed()
             ->whereIn('id', CandidateApplication::query()
-                ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds))
+                ->visibleTo($user)
                 ->select('recruiter_id')
                 ->distinct())
             ->orderBy('first_name')
@@ -312,7 +311,6 @@ class Pipeline extends Page
     {
         /** @var User $user */
         $user = Filament::auth()->user();
-        $visibleIds = app(HierarchyService::class)->visibleEmployeeIdsFor($user);
         $pipelineStageId = $column['pipelineStageId'] ?? null;
 
         $query = CandidateApplication::query()
@@ -322,7 +320,7 @@ class Pipeline extends Page
                 fn (Builder $q) => $q->whereIn('current_stage', array_map(fn (CandidateStage $s) => $s->value, $column['stages'])),
             )
             ->where('status', $this->selectedStatus())
-            ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds))
+            ->visibleTo($user)
             ->when($this->departmentId, fn (Builder $q) => $q->whereHas('requisition', fn (Builder $r) => $r->where('department_id', $this->departmentId)))
             ->when($this->requisitionId, fn (Builder $q) => $q->where('requisition_id', $this->requisitionId))
             ->when($this->recruiterId, fn (Builder $q) => $q->where('recruiter_id', $this->recruiterId))
@@ -334,7 +332,7 @@ class Pipeline extends Page
         $this->attachStageAgeAndFollowup($applications);
 
         $sourcedCount = $this->sourcedCount ??= CandidateApplication::query()
-            ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds))
+            ->visibleTo($user)
             ->count();
 
         return [

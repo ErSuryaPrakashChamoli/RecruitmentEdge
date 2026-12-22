@@ -437,19 +437,22 @@ class InterviewWorkspace extends Page
 
     /**
      * Hierarchy scoping matching InterviewResource::getEloquentQuery() / InterviewPolicy: visible
-     * when either the application's recruiter or the interviewer is in the viewer's hierarchy.
+     * when the interviewer is in the viewer's hierarchy or the viewer reaches the application
+     * (CandidateApplication::visibleTo: its recruiter, or its requisition's hiring manager).
      *
      * @return Builder<Interview>
      */
     private function scopedInterviews(): Builder
     {
+        /** @var User $user */
+        $user = Filament::auth()->user();
         $visibleIds = $this->visibleEmployeeIds();
 
         return Interview::query()
             ->withExistingCandidate()
-            ->when($visibleIds !== null, fn (Builder $query) => $query->where(function (Builder $q) use ($visibleIds): void {
+            ->when($visibleIds !== null, fn (Builder $query) => $query->where(function (Builder $q) use ($visibleIds, $user): void {
                 $q->whereIn('interviewer_id', $visibleIds)
-                    ->orWhereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds));
+                    ->orWhereHas('candidateApplication', fn (Builder $a) => $a->visibleTo($user));
             }));
     }
 

@@ -15,7 +15,6 @@ use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\InterviewScorecard;
 use App\Models\User;
-use App\Services\HierarchyService;
 use App\Services\InformationSheets\InformationFormGate;
 use App\Services\InterviewService;
 use App\Services\Openings\RequisitionOpenings;
@@ -216,8 +215,6 @@ class InterviewForm
         /** @var User|null $user */
         $user = Filament::auth()->user();
 
-        $visibleIds = $user !== null ? app(HierarchyService::class)->visibleEmployeeIdsFor($user) : collect();
-
-        return $query->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds));
+        return $user !== null ? $query->visibleTo($user) : $query->whereRaw('1 = 0');
     }
 }

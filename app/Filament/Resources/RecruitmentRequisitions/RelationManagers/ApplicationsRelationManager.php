@@ -7,7 +7,6 @@ use App\Enums\CandidateStage;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Models\CandidateApplication;
 use App\Models\User;
-use App\Services\HierarchyService;
 use Filament\Facades\Filament;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
@@ -18,8 +17,9 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * Read-only pipeline for this requisition. Applications are created from the Applications /
  * Candidates resources (which enforce the Open-requisition guard) and moved only through
- * StageTransitionService, so no create/edit actions here. Rows are hierarchy-scoped by recruiter,
- * matching CandidateApplicationResource::getEloquentQuery().
+ * StageTransitionService, so no create/edit actions here. Rows are the applications the person reaches
+ * (CandidateApplication::visibleTo, as CandidateApplicationResource::getEloquentQuery()): their recruiters', or all of
+ * them for the requisition's hiring manager.
  */
 class ApplicationsRelationManager extends RelationManager
 {
@@ -40,11 +40,9 @@ class ApplicationsRelationManager extends RelationManager
                 /** @var User $user */
                 $user = Filament::auth()->user();
 
-                $visibleIds = app(HierarchyService::class)->visibleEmployeeIdsFor($user);
-
                 return $query
                     ->with(['candidate', 'recruiter'])
-                    ->when($visibleIds !== null, fn (Builder $q) => $q->whereIn('recruiter_id', $visibleIds));
+                    ->visibleTo($user);
             })
             ->columns([
                 TextColumn::make('candidate.full_name')

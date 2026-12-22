@@ -15,7 +15,6 @@ use App\Filament\Resources\CandidateApplications\Schemas\CandidateApplicationInf
 use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTable;
 use App\Models\CandidateApplication;
 use App\Models\User;
-use App\Services\HierarchyService;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Resources\Resource;
@@ -58,16 +57,16 @@ class CandidateApplicationResource extends Resource
         return CandidateApplicationInfolist::configure($schema);
     }
 
+    /**
+     * The applications the person reaches (CandidateApplication::visibleTo): their recruiters' and, for a hiring
+     * manager, those on their requisitions.
+     */
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery();
-
         /** @var User $user */
         $user = Filament::auth()->user();
 
-        $visibleIds = app(HierarchyService::class)->visibleEmployeeIdsFor($user);
-
-        return $visibleIds === null ? $query : $query->whereIn('recruiter_id', $visibleIds);
+        return parent::getEloquentQuery()->visibleTo($user);
     }
 
     public static function getRelations(): array

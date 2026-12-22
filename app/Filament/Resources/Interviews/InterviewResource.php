@@ -61,9 +61,9 @@ class InterviewResource extends Resource
             return $query;
         }
 
-        return $query->where(function (Builder $q) use ($visibleIds): void {
+        return $query->where(function (Builder $q) use ($visibleIds, $user): void {
             $q->whereIn('interviewer_id', $visibleIds)
-                ->orWhereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds));
+                ->orWhereHas('candidateApplication', fn (Builder $a) => $a->visibleTo($user));
         });
     }
 
