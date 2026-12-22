@@ -106,7 +106,7 @@ class IdentityAuditor
         $unkeyed = Role::query()->forCurrentTenant()->whereNull('key')->count();
 
         if ($unkeyed > 0) {
-            $this->add(self::INFO, 'roles_without_key', '—', "{$unkeyed} custom role(s) have no key (normal for roles created in the UI).");
+            $this->add(self::INFO, 'roles_without_key', '—', "{$unkeyed} role(s) have no key, so they cannot be chosen as salary approvers. A built-in role renamed before keys existed gets its key with identity:restore-role-key.");
         }
     }
 
