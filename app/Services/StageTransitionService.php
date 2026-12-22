@@ -57,6 +57,7 @@ use Illuminate\Support\Facades\DB;
  * After the first interview the recruiter decides which rounds are still needed (owner, 2026-12-19):
  * the second and the final round may each be left out, and a round may be added before the final.
  * A round once chosen (`awaited_round`) must be held, with feedback, before the candidate moves on.
+ * Rounds are booked in turn, and the Final may follow any of them (owner, 2026-12-22): see roundsOnOffer().
  *
  * Nobody enters the interview stages before the candidate's information form is received (owner,
  * 2026-12-19): see informationFormBlocker(). It is asked for once, ahead of the first interview, and not
@@ -459,6 +460,66 @@ class StageTransitionService
         $awaited = $application->awaited_round;
 
         return $awaited === null || $this->hasRound($application, $awaited) ? null : $awaited;
+    }
+
+    /**
+     * The rounds an interview can be booked for now (owner, 2026-12-22): the First round first, then the next round in turn
+     * or the Final. So the Final may follow the First, Second or Third round, but no round is jumped over: no Fourth right
+     * after the First. An earlier round may be held again. Cancelled and missed interviews do not count.
+     *
+     * @return list<InterviewRoundNumber>
+     */
+    public function roundsOnOffer(CandidateApplication $application): array
+    {
+        $held = $this->heldRounds($application);
+        $lastBeforeFinal = (int) $held->reject(fn (int $round): bool => $round === InterviewRoundNumber::Final->value)->max();
+
+        return array_values(array_filter(
+            InterviewRoundNumber::cases(),
+            fn (InterviewRoundNumber $round): bool => $round === InterviewRoundNumber::Final
+                ? $held->isNotEmpty()
+                : $round->value <= $lastBeforeFinal + 1,
+        ));
+    }
+
+    /**
+     * Why an interview cannot be booked for this round now, or null. Names nobody: the Copilot passes it to the AI provider.
+     */
+    public function roundBlocker(CandidateApplication $application, int $roundNumber): ?string
+    {
+        $onOffer = $this->roundsOnOffer($application);
+        $round = InterviewRoundNumber::tryFrom($roundNumber);
+
+        if ($round !== null && in_array($round, $onOffer, true)) {
+            return null;
+        }
+
+        $choices = collect($onOffer)->map(fn (InterviewRoundNumber $choice): string => $choice->label())->join(', ', ' or ');
+
+        return match (true) {
+            $round === null => "There is no interview round {$roundNumber}. Choose the {$choices} round.",
+            $onOffer === [InterviewRoundNumber::First] => 'A candidate\'s first interview is the First round. The Final round can follow it.',
+            default => "The {$round->label()} round cannot be booked yet: the rounds are held in turn, and the Final round can follow any of them. Choose the {$choices} round.",
+        };
+    }
+
+    /**
+     * The round a new interview is when nobody says which: the one chosen for the candidate, else the one after the last
+     * round held or booked (the Final after the Fourth), or the Final again once it was held.
+     */
+    public function nextRound(CandidateApplication $application): InterviewRoundNumber
+    {
+        $chosen = $this->roundToBook($application);
+
+        if ($chosen !== null) {
+            return $chosen;
+        }
+
+        $held = $this->heldRounds($application);
+
+        return $held->contains(InterviewRoundNumber::Final->value)
+            ? InterviewRoundNumber::Final
+            : InterviewRoundNumber::tryFrom((int) $held->max() + 1) ?? InterviewRoundNumber::Final;
     }
 
     /**
@@ -935,6 +996,16 @@ class StageTransitionService
         $next = InterviewRoundNumber::tryFrom($last + 1);
 
         return $next === InterviewRoundNumber::Final ? null : $next;
+    }
+
+    /**
+     * The round numbers of the interviews that count: held or booked, not cancelled or missed.
+     *
+     * @return Collection<int, int>
+     */
+    private function heldRounds(CandidateApplication $application): Collection
+    {
+        return $this->interviewsThatCount($application)->pluck('round_number')->map(fn (mixed $round): int => (int) $round)->toBase();
     }
 
     private function hasRound(CandidateApplication $application, InterviewRoundNumber $round): bool

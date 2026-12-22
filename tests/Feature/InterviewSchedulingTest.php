@@ -56,8 +56,10 @@ test('scheduling a later round never moves an application that is already past I
 
 test('the round number can be overridden', function (): void {
     $application = CandidateApplication::factory()->create();
+    // The next round by default would be the second; the Final may follow the first round too (owner, 2026-12-22).
+    Interview::factory()->for($application)->create(['round_number' => 1, 'status' => InterviewStatus::Completed]);
 
-    expect($this->service->schedule($application, scheduleData(['round_number' => 3]))->round_number)->toBe(3);
+    expect($this->service->schedule($application, scheduleData(['round_number' => 5]))->round_number)->toBe(5);
 });
 
 test('scheduling an interview for an inactive application is rejected', function (): void {

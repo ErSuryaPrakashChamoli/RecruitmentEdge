@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Tenant;
 use App\Services\Identity\SignInBrandingService;
+use App\Services\MaskedResumes;
 use App\Services\Tenancy\TenantStorage;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -51,11 +52,12 @@ class StorageAudit extends Command
 
     /**
      * Working areas whose files are removed by their own process (Livewire's upload cleanup, the
-     * interviewer import job); counted, never called orphans.
+     * interviewer import job, the interviewer's copies of resumes that MaskedResumes replaces when the
+     * resume changes); counted, never called orphans.
      *
      * @var array<int, string>
      */
-    public const array TRANSIENT_AREAS = ['livewire-tmp', 'interviewer-imports'];
+    public const array TRANSIENT_AREAS = ['livewire-tmp', 'interviewer-imports', MaskedResumes::AREA];
 
     private const int BATCH = 1000;
 

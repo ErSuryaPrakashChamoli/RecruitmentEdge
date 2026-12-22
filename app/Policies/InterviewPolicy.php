@@ -39,12 +39,28 @@ class InterviewPolicy
     }
 
     /**
-     * The net pay proposed with the feedback of an interview this person may view: pay, so for whoever may see pay, and for
-     * the interviewer who proposed it.
+     * The net pay proposed with the feedback of an interview: pay, so for whoever may see pay, for the interviewer who
+     * proposed it, and for the interviewers of the candidate's other rounds, earlier and later, who read the feedback of
+     * every round whole (owner, 2026-12-22: it is only a proposal).
      */
     public function viewProposedPay(User $user, Interview $interview): bool
     {
-        return $interview->isInterviewer($user) || $user->can('compensation.view');
+        return $interview->isInterviewer($user)
+            || $user->can('compensation.view')
+            || $this->interviewsAnotherRound($user, $interview);
+    }
+
+    /**
+     * Whether this person is the interviewer of another interview of the same application: the interviews whose page lists
+     * this one under the other rounds (InterviewerBriefing::otherRounds()).
+     */
+    private function interviewsAnotherRound(User $user, Interview $interview): bool
+    {
+        return $user->employee_id !== null && Interview::query()
+            ->where('candidate_application_id', $interview->candidate_application_id)
+            ->whereKeyNot($interview->getKey())
+            ->where('interviewer_id', $user->employee_id)
+            ->exists();
     }
 
     private function isInScope(User $user, Interview $interview): bool

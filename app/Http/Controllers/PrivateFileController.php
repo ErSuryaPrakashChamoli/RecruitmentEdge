@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\LazyCollection;
 use League\Flysystem\PathTraversalDetected;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -38,6 +39,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * download is served only when the signed-in person may still act in that tenant, the file belongs
  * to a record of that tenant (OWNERS — every private-file column), and the person may view that
  * record (its policy, or its parent's). Anything else is a 404.
+ *
+ * A file may belong to more than one record (the resume of an information form is also the candidate's): it is served
+ * when the person may open any of them, and the open is audited on that one.
  */
 class PrivateFileController extends Controller
 {
@@ -47,16 +51,19 @@ class PrivateFileController extends Controller
 
     /**
      * Every column that holds a private-disk file, with the ability that decides who may open it
-     * (on the record itself, or on its parent relation). A referral's resume is stored on the
-     * candidate the referral creates (candidates.resume_path).
+     * (on the record itself, or on its parent relation; `view` unless `ability` names another). A
+     * referral's resume is stored on the candidate the referral creates (candidates.resume_path). The
+     * interviewer of a candidate opens the photo and signature of their information form (owner,
+     * 2026-12-22), which they read on the interview's page; never the resume, of which they get a copy
+     * with the phone numbers and email blacked out (InterviewResumeController).
      *
-     * @var list<array{model: class-string<Model>, column: string, authorize?: string}>
+     * @var list<array{model: class-string<Model>, column: string, authorize?: string, ability?: string}>
      */
     public const array OWNERS = [
         ['model' => CandidateDocument::class, 'column' => 'file_path'],
         ['model' => Candidate::class, 'column' => 'resume_path'],
-        ['model' => CandidateInformationSheet::class, 'column' => 'photo_path'],
-        ['model' => CandidateInformationSheet::class, 'column' => 'signature_path'],
+        ['model' => CandidateInformationSheet::class, 'column' => 'photo_path', 'ability' => 'openFiles'],
+        ['model' => CandidateInformationSheet::class, 'column' => 'signature_path', 'ability' => 'openFiles'],
         ['model' => CandidateInformationSheet::class, 'column' => 'resume_path'],
         ['model' => AiDocument::class, 'column' => 'file_path'],
         ['model' => OfferLetter::class, 'column' => 'file_path', 'authorize' => 'offer'],
@@ -119,10 +126,10 @@ class PrivateFileController extends Controller
             abort(404);
         }
 
-        $owner = $this->owningRecord($path);
-        abort_unless($owner !== null && $this->mayOpen($user, $owner), 404);
+        $opened = $this->owningRecords($path)->first(fn (array $owning): bool => $this->mayOpen($user, $owning['record'], $owning['owner']));
+        abort_unless($opened !== null, 404);
 
-        AuditLog::record($owner, 'private_file_downloaded', null, ['path' => $path]);
+        AuditLog::record($opened['record'], 'private_file_downloaded', null, ['path' => $path]);
 
         return $disk->response($path, basename($path), [
             'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
@@ -132,29 +139,33 @@ class PrivateFileController extends Controller
     }
 
     /**
-     * The record of the current tenant the file belongs to (TenantScope limits every lookup), so
-     * the download can be authorised and the audit row sits on it.
+     * The records of the current tenant the file belongs to (TenantScope limits every lookup), in
+     * the order of OWNERS and looked up only as far as needed, so the download can be authorised and
+     * the audit row sits on one of them.
+     *
+     * @return LazyCollection<int, array{record: Model, owner: array{model: class-string<Model>, column: string, authorize?: string, ability?: string}}>
      */
-    private function owningRecord(string $path): ?Model
+    private function owningRecords(string $path): LazyCollection
     {
-        foreach (self::OWNERS as $owner) {
+        return LazyCollection::make(self::OWNERS)->map(function (array $owner) use ($path): ?array {
             $query = $owner['model']::query();
 
             if (in_array(SoftDeletes::class, class_uses_recursive($owner['model']), true)) {
                 $query->withTrashed();
             }
 
-            if (($record = $query->where($owner['column'], $path)->first()) !== null) {
-                return $record;
-            }
-        }
+            $record = $query->where($owner['column'], $path)->first();
 
-        return null;
+            return $record !== null ? ['record' => $record, 'owner' => $owner] : null;
+        })->filter();
     }
 
-    private function mayOpen(User $user, Model $record): bool
+    /**
+     * @param  array{model: class-string<Model>, column: string, authorize?: string, ability?: string}  $owner
+     */
+    private function mayOpen(User $user, Model $record, array $owner): bool
     {
-        $authorize = collect(self::OWNERS)->firstWhere('model', $record::class)['authorize'] ?? null;
+        $authorize = $owner['authorize'] ?? null;
 
         if ($authorize === 'user') {
             return (int) $record->getAttribute('user_id') === (int) $user->getKey();
@@ -167,6 +178,6 @@ class PrivateFileController extends Controller
 
         $subject = $authorize === null ? $record : $record->{$authorize};
 
-        return $subject instanceof Model && Gate::forUser($user)->allows('view', $subject);
+        return $subject instanceof Model && Gate::forUser($user)->allows($owner['ability'] ?? 'view', $subject);
     }
 }

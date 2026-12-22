@@ -83,6 +83,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libonig-dev \
         libxml2-dev \
         libreoffice-writer-nogui \
+        ghostscript \
+        tesseract-ocr \
+        poppler-utils \
         fonts-dejavu-core \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j"$(nproc)" \

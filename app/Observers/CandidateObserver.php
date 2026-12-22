@@ -5,11 +5,14 @@ namespace App\Observers;
 use App\Events\DuplicateCandidateDetected;
 use App\Models\Candidate;
 use App\Models\CandidateDuplicateMatch;
+use App\Models\Interview;
 use App\Services\CandidateDuplicateDetector;
+use App\Services\MaskedResumes;
+use Illuminate\Database\Eloquent\Builder;
 
 class CandidateObserver
 {
-    public function __construct(private readonly CandidateDuplicateDetector $duplicateDetector) {}
+    public function __construct(private readonly CandidateDuplicateDetector $duplicateDetector, private readonly MaskedResumes $maskedResumes) {}
 
     /**
      * Logs likely duplicates for HR review without blocking creation (Section 10).
@@ -28,6 +31,23 @@ class CandidateObserver
     {
         if ($candidate->wasChanged(['full_name', 'mobile', 'alternate_mobile', 'email'])) {
             $this->logDuplicateMatches($candidate);
+        }
+
+        if ($candidate->wasChanged('resume_path')) {
+            $this->replaceMaskedResume($candidate);
+        }
+    }
+
+    /**
+     * A new resume: the interviewer's copy of the old one goes, and the new one is made at once for a candidate who has an
+     * interview, so that it opens without waiting (MaskedResumes).
+     */
+    private function replaceMaskedResume(Candidate $candidate): void
+    {
+        $this->maskedResumes->forget($candidate->getOriginal('resume_path'));
+
+        if (Interview::query()->whereHas('candidateApplication', fn (Builder $application): Builder => $application->where('candidate_id', $candidate->getKey()))->exists()) {
+            $this->maskedResumes->prepare($candidate);
         }
     }
 

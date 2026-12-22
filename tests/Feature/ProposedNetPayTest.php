@@ -32,7 +32,7 @@ use function Pest\Laravel\actingAs;
 
 /**
  * With the feedback of the final round the interviewer may propose the net pay for a month, as a reference for HR
- * (owner, 2026-12-21).
+ * (owner, 2026-12-21); since 2026-12-22 with the feedback of any round, as nobody knows how many rounds there will be.
  */
 beforeEach(function (): void {
     informationFormsReceived();
@@ -109,18 +109,16 @@ test('it is optional', function (): void {
     payProposalList($interview, $this->recruiter)->assertSee('None proposed');
 });
 
-test('an earlier round neither asks for it nor takes it', function (InterviewRoundNumber $round): void {
+test('the interviewer of an earlier round may propose it too, and the recruiter reads it with that round', function (InterviewRoundNumber $round): void {
     $interview = payProposalInterview($round);
     actingAs($this->interviewer);
 
     Livewire::test(ListInterviews::class)
-        ->mountAction(TestAction::make('addFeedback')->table($interview))
-        ->assertFormFieldExists('feedback')
-        ->assertFormFieldHidden('proposed_net_salary');
+        ->callAction(TestAction::make('addFeedback')->table($interview), payProposalFeedback('45,000'))
+        ->assertHasNoFormErrors();
 
-    expect(fn () => app(InterviewFeedbackService::class)->submit($interview, payProposalFeedback(45000), $this->interviewer))
-        ->toThrow(DomainException::class, 'final round')
-        ->and(InterviewFeedback::query()->count())->toBe(0);
+    expect(InterviewFeedback::query()->sole()->proposed_net_salary)->toEqual(45000);
+    payProposalList($interview, $this->recruiter)->assertSee('₹45,000 a month');
 })->with([InterviewRoundNumber::First, InterviewRoundNumber::Fourth]);
 
 test('an amount that cannot be the pay for one month is refused', function (int $amount): void {
@@ -173,10 +171,18 @@ describe('on the offer form', function (): void {
 
     test('whoever enters the CTC reads the proposed pay, and it fills in nothing', function (): void {
         Livewire::test(CreateOffer::class)
-            ->assertDontSee('Proposed by the final interviewer')
+            ->assertDontSee('Proposed by the interviewers')
             ->fillForm(['candidate_application_id' => $this->application->id])
-            ->assertSee(['Proposed by the final interviewer', '₹43,210 a month in hand, by Kavya Rao', 'the candidate never sees it'])
+            ->assertSee(['Proposed by the interviewers', '₹43,210 a month in hand, by Kavya Rao, Final round', 'the candidate never sees it'])
             ->assertSchemaStateSet(['offered_ctc' => null, 'monthly_ctc' => null, 'fixed_salary' => null]);
+    });
+
+    test('what the interviewers of several rounds proposed is all there, the latest first, with the round', function (): void {
+        app(InterviewFeedbackService::class)->submit(payProposalInterview(InterviewRoundNumber::Second), payProposalFeedback(39870), $this->interviewer);
+
+        Livewire::test(CreateOffer::class)
+            ->fillForm(['candidate_application_id' => $this->application->id])
+            ->assertSeeHtmlInOrder(['₹39,870 a month in hand, by Kavya Rao, Second round', '₹43,210 a month in hand, by Kavya Rao, Final round']);
     });
 
     test('it is there again on the saved offer and in a revision, as it was last corrected', function (): void {
@@ -196,7 +202,7 @@ describe('on the offer form', function (): void {
 
         Livewire::test(CreateOffer::class)
             ->fillForm(['candidate_application_id' => $this->application->id])
-            ->assertDontSee(['Proposed by the final interviewer', '43,210']);
+            ->assertDontSee(['Proposed by the interviewers', '43,210']);
     });
 
     test('nothing the candidate gets carries it: not the offer, its email, its page or its letter', function (): void {

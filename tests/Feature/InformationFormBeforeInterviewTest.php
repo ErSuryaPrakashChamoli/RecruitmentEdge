@@ -126,13 +126,18 @@ describe('the rule', function (): void {
         expect($stages->advance($application->fresh(), CandidateStage::InterviewScheduled)->current_stage)->toBe(CandidateStage::InterviewScheduled);
     });
 
-    test('later rounds never ask for the form', function (InterviewStatus $firstRound): void {
+    test('later rounds, and a first round booked again, never ask for the form', function (InterviewStatus $firstRound, int $nextRound): void {
         $this->application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::InterviewScheduled]);
         Interview::factory()->create(['candidate_application_id' => $this->application->id, 'round_number' => 1, 'status' => $firstRound]);
 
-        expect(app(InterviewService::class)->schedule($this->application, formGateInterview())->round_number)->toBe(2)
+        expect(app(InterviewService::class)->schedule($this->application, formGateInterview())->round_number)->toBe($nextRound)
             ->and(app(InterviewSchedulingService::class)->invite($this->application)->isOpen())->toBeTrue();
-    })->with([InterviewStatus::Completed, InterviewStatus::Cancelled, InterviewStatus::NoShow]);
+    })->with([
+        'after the first round' => [InterviewStatus::Completed, 2],
+        // A first round that did not take place is booked again (owner, 2026-12-22: the rounds go in turn).
+        'after a cancelled first round' => [InterviewStatus::Cancelled, 1],
+        'after a missed first round' => [InterviewStatus::NoShow, 1],
+    ]);
 
     test('a candidate already being interviewed moves on without it', function (): void {
         $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Interview1]);

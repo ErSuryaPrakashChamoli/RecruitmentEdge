@@ -253,8 +253,8 @@ class PageGuide
                 'steps' => [
                     'Click "New interview" and choose the application, round, interviewer, date and mode. For a first interview, the candidate\'s information form must be in.',
                     'Confirm it. "Reschedule" changes the time, the interviewer, or both, if someone cannot make it.',
-                    'After the interview only its interviewer can add the feedback; they are told and reminded. In the final round they can also propose the monthly net pay, as a reference for HR. Then complete it with the result.',
-                    'Point at the row and choose "Schedule Next Round" to book the following one. Finished rounds leave the list; the Rounds filter shows them again.',
+                    'After the interview only its interviewer can add the feedback; they are told and reminded. On the interview\'s page they see where the candidate is now (stage, offer, joining date, never the salary offered), read the candidate\'s information form and resume (phone numbers, email and Aadhaar hidden) and the feedback of the other rounds, before and after theirs. In any round they can also propose the monthly net pay, as a reference for HR. Then complete it with the result.',
+                    'Point at the row and choose "Schedule Next Round" to book the following one. The rounds go in turn, and the Final can follow any of them: after the first round you may book the second or the final, not the fourth. Finished rounds leave the list; the Rounds filter shows them again.',
                     'Use "Select Candidate" for the person you want to hire. They take up one opening of the requisition; when none is free, nobody else can be selected.',
                 ],
                 'next' => OfferResource::class,

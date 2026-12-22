@@ -13,6 +13,7 @@ use App\Enums\OpeningStep;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Exports\InterviewExporter;
 use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\Interviews\Schemas\InterviewerBriefing;
 use App\Filament\Resources\Interviews\Schemas\InterviewForm;
 use App\Filament\Support\AmountInput;
 use App\Filament\Support\InterviewRatings;
@@ -72,13 +73,23 @@ class InterviewsTable
      */
     public const string ALL_ROUNDS = 'all';
 
+    /**
+     * "Now at Offer Released", or "Now at Interview Round 2 · Rejected": where the candidate is, for the interviewer
+     * following them after their round (owner, 2026-12-22).
+     */
+    public static function candidateNow(CandidateApplication $application): string
+    {
+        return 'Now at '.($application->pipelineStage?->name ?? $application->current_stage->label())
+            .($application->status === ApplicationStatus::Active ? '' : ' · '.$application->status->label());
+    }
+
     public static function configure(Table $table): Table
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
                 'interviewer',
                 'feedback',
-                'candidateApplication' => ['candidate', 'recruiter', 'requisition.designation', 'interviews.feedback'],
+                'candidateApplication' => ['candidate', 'recruiter', 'requisition.designation', 'interviews.feedback', 'pipelineStage'],
             ]))
             ->columns([
                 TextColumn::make('candidateApplication.candidate.full_name')
@@ -91,6 +102,7 @@ class InterviewsTable
                     ->searchable(),
                 TextColumn::make('candidateApplication.application_code')
                     ->label('Application')
+                    ->description(fn (Interview $record): string => self::candidateNow($record->candidateApplication))
                     ->searchable(),
                 TextColumn::make('round_number')
                     ->label('Round')
@@ -271,7 +283,7 @@ class InterviewsTable
             ->fillForm(fn (Interview $record): array => ['round_number' => self::roundToSchedule($record)?->value])
             ->schema(fn (Interview $record): array => [
                 InterviewRatings::nextRoundNotice($record->candidateApplication, self::roundToSchedule($record)->value ?? $record->round_number),
-                Grid::make(2)->schema(InterviewForm::schedulingFields()),
+                Grid::make(2)->schema(InterviewForm::schedulingFields($record->candidateApplication, roundNotice: false)),
             ])
             ->action(fn (Interview $record, array $data) => self::performScheduleNextRound($record, $data));
     }
@@ -591,6 +603,7 @@ class InterviewsTable
         $askForOneMonth = 'Enter the net pay for one month, between '.ClientCurrency::format($least, 0).' and '.ClientCurrency::format($most, 0).'.';
 
         return [
+            InterviewerBriefing::otherRoundsFeedback($interview)->collapsed(),
             ...self::ratingFields($corrected?->scorecardSnapshot() ?? $interview->ratingScorecard()->snapshot()),
             Select::make('recommendation')
                 ->options(collect(FeedbackRecommendation::cases())->mapWithKeys(fn (FeedbackRecommendation $r) => [$r->value => $r->label()]))
@@ -604,7 +617,6 @@ class InterviewsTable
                 ->minValue($least)
                 ->maxValue($most)
                 ->validationMessages(['min' => $askForOneMonth, 'max' => $askForOneMonth])
-                ->visible($interview->isFinalRound())
                 ->columnSpanFull(),
         ];
     }

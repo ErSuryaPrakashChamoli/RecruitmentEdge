@@ -66,7 +66,7 @@ class FeedbackRelationManager extends RelationManager
                     ->state(fn (InterviewFeedback $record): ?string => $record->proposedPay())
                     ->description(fn (InterviewFeedback $record): ?string => $record->proposed_net_salary !== null ? 'In hand, for reference only' : null)
                     ->placeholder('None proposed')
-                    ->visible(fn (): bool => $this->interview()->isFinalRound() && (bool) auth()->user()?->can('viewProposedPay', $this->interview())),
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('viewProposedPay', $this->interview())),
                 TextColumn::make('version')
                     ->prefix('v')
                     ->description(fn (InterviewFeedback $record): ?string => $record->correction_reason !== null ? "Corrected: {$record->correction_reason}" : null),

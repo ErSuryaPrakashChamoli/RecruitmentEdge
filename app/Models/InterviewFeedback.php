@@ -198,7 +198,7 @@ class InterviewFeedback extends Model
     }
 
     /**
-     * "₹45,000 a month": the net pay the interviewer of the final round proposes, a reference for HR that sets nothing.
+     * "₹45,000 a month": the net pay the interviewer of a round proposes, a reference for HR that sets nothing.
      * It is pay: show it only to somebody who may viewProposedPay() of the interview.
      */
     public function proposedPay(): ?string
