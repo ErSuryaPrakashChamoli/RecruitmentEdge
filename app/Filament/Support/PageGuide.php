@@ -326,7 +326,7 @@ class PageGuide
                     'Use "Assets ready" when everything is ready, with what you gave (for example the laptop\'s serial number). The recruiter is told and may mark the person joined.',
                     'If something cannot be ready in time, use "Not ready yet" with the reason and the date it will be ready.',
                     'When a joiner drops out or does not come, the request is revoked and you are told: take back anything already given.',
-                    'When someone you prepared assets for leaves, you are told their last working day and why, and again if they stay after all. "Leaving" lists them: collect what was given.',
+                    'When someone you prepared assets for leaves, you are told their last working day and why, and again if the day moves or they stay after all. "Leaving" lists them: collect what was given.',
                 ],
             ],
 

@@ -17,7 +17,8 @@ use Illuminate\Support\Collection;
 /**
  * Who hears what about a new joiner's assets (owner's request, 2026-12-22). The asset team is asked, reminded, and
  * told when the joining date moves, when someone joins before the assets are ready, and when the person will not join
- * after all; later, when a joiner it prepared assets for leaves, and when the person stays after all. The recruiter who follows the joining (and whoever asked, if somebody else) hears the asset team's answer.
+ * after all; later, when a joiner it prepared assets for leaves, when HumIQ moves the last working day, and when the
+ * person stays after all. The recruiter who follows the joining (and whoever asked, if somebody else) hears the asset team's answer.
  * Never the pay, the candidate's contact details or their documents: the asset team sees only who joins, where and when.
  */
 class AssetNotices
@@ -112,7 +113,7 @@ class AssetNotices
      * A hire left, or will: the asset team collects what it gave, if it prepared assets for them (a request not revoked).
      * Never the remarks of the separation.
      */
-    public function separationChanged(int $separationId, string $change, ?int $actorUserId): void
+    public function separationChanged(int $separationId, string $change, ?int $actorUserId, ?string $previousLastWorkingDay = null): void
     {
         $separation = HireSeparation::query()->find($separationId);
         $request = $separation !== null
@@ -138,6 +139,16 @@ class AssetNotices
                 $actorUserId,
                 byEmail: true,
             ),
+            HireSeparationUpdated::DATE_CHANGED => $separation->status->isLive() ? $this->toAssetTeam(
+                $request,
+                'Last working day changed',
+                "{$name}'s last working day moved"
+                    .($previousLastWorkingDay !== null ? ' from '.Carbon::parse($previousLastWorkingDay)->format('d M Y') : '')
+                    ." to {$lastDay->format('d M Y')}. Collect their assets by then.",
+                'warning',
+                "assets-leaving-{$separation->id}-{$lastDay->toDateString()}",
+                $actorUserId,
+            ) : null,
             HireSeparationUpdated::REJECTED, HireSeparationUpdated::WITHDRAWN => $this->toAssetTeam(
                 $request,
                 'Joiner stays: separation called off',

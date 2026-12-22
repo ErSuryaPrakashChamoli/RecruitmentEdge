@@ -391,7 +391,7 @@ test('a separation withdrawn tells the asset team that the person stays', functi
     Livewire::test(ListJoiningAssetRequests::class)->set('activeTab', 'leaving')->assertCanNotSeeTableRecords([$request]);
 });
 
-test('an exit raised in HumIQ reaches the asset team', function (): void {
+test('an exit raised in HumIQ reaches the asset team, and so does a last working day HumIQ moves', function (): void {
     $humiq = HumiqWorld::build($this->tenant);
     HumiqWorld::fakeHumiq(HumiqWorld::accepted());
     $offer = app(OfferService::class)->moveTo($humiq->release(HumiqWorld::offer())->fresh(), OfferStatus::Accepted, $humiq->releaser);
@@ -401,11 +401,16 @@ test('an exit raised in HumIQ reaches the asset team', function (): void {
     assetRequestFor($joining, ['status' => AssetRequestStatus::Ready]);
     $assetTeam = assetTeamMember();
 
-    HumiqWorld::webhook($humiq->connection, 'employee.separation_started', [
+    $exit = fn (string $event, string $lastDay, string $delivery, string $at) => HumiqWorld::webhook($humiq->connection, $event, [
         'employee_id' => 'hq_emp_42', 'employee_code' => 'EMP-0042',
-        'separation' => ['exit_number' => 'EX-2026-0007', 'type' => 'resignation', 'status' => 'notice', 'last_working_day' => '2026-12-20', 'rms_reference' => null],
-    ], 'dlv_started')->assertStatus(202);
+        'separation' => ['exit_number' => 'EX-2026-0007', 'type' => 'resignation', 'status' => 'notice', 'last_working_day' => $lastDay, 'rms_reference' => null],
+    ], $delivery, occurredAt: $at)->assertStatus(202);
+    $name = $joining->candidateApplication->candidate->full_name;
+
+    $exit('employee.separation_started', '2026-12-20', 'dlv_started', '2026-12-14T08:00:00+00:00');
+    $exit('employee.separation_date_changed', '2026-12-26', 'dlv_moved', '2026-12-14T08:20:00+00:00');
 
     expect(bellOf($assetTeam)['Joiner leaving: collect their assets'] ?? null)
-        ->toBe("{$joining->candidateApplication->candidate->full_name} leaves on 20 Dec 2026 (Resignation). Separation: Exit under way in HumIQ. Collect what was given: Laptop; Email account.");
+        ->toBe("{$name} leaves on 20 Dec 2026 (Resignation). Separation: Exit under way in HumIQ. Collect what was given: Laptop; Email account.")
+        ->and(bellOf($assetTeam)['Last working day changed'] ?? null)->toBe("{$name}'s last working day moved from 20 Dec 2026 to 26 Dec 2026. Collect their assets by then.");
 });
