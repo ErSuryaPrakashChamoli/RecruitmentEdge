@@ -48,9 +48,4 @@ class CreateHireSeparation extends CreateRecord
 
         return null;
     }
-
-    protected function getRedirectUrl(): string
-    {
-        return HireSeparationResource::getUrl('view', ['record' => $this->record]);
-    }
 }

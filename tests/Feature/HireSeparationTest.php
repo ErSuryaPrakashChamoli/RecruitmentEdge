@@ -6,6 +6,7 @@ use App\Enums\HireSeparationStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\SeparationReason;
+use App\Events\HireSeparationUpdated;
 use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
 use App\Filament\Resources\HireSeparations\HireSeparationResource;
 use App\Filament\Resources\HireSeparations\Pages\CreateHireSeparation;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Services\HireSeparationService;
 use App\Services\OfferService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -307,6 +309,26 @@ test('a last working day moved in HumIQ changes how early the person left; an ol
     separationWebhook('employee.separation_date_changed', ['last_working_day' => '2026-12-10'], 'dlv_late', '2026-12-14T08:20:00+00:00');
 
     expect($separation->fresh())->last_working_day->toDateString()->toBe('2026-12-26')->days_served->toBe(18)->alert->toBe(HireSeparationAlert::Medium);
+});
+
+test('a last working day HumIQ really moves is announced once, with the day before it, and staff are not told again', function (): void {
+    $joining = separationHireJoinedOn('2026-12-08');
+    $recruiter = separationRecruiterOf($joining);
+    $separation = separationRaise($joining, $this->hiringManager);
+    separationWebhook('employee.separation_started', ['rms_reference' => $separation->reference, 'last_working_day' => '2026-12-14'], 'dlv_started', '2026-12-14T08:00:00+00:00');
+    $bells = bellOf($recruiter);
+    $announced = [];
+    Event::listen(HireSeparationUpdated::class, function (HireSeparationUpdated $event) use (&$announced): void {
+        $announced[] = [$event->separationId, $event->change, $event->actorUserId, $event->previousLastWorkingDay];
+    });
+
+    separationWebhook('employee.separation_date_changed', ['last_working_day' => '2026-12-26'], 'dlv_moved', '2026-12-14T08:40:00+00:00');
+    separationWebhook('employee.separation_date_changed', ['last_working_day' => '2026-12-26'], 'dlv_same', '2026-12-14T08:50:00+00:00');
+    separationWebhook('employee.separation_date_changed', ['last_working_day' => '2026-12-10'], 'dlv_late', '2026-12-14T08:20:00+00:00');
+
+    expect($announced)->toBe([[$separation->id, HireSeparationUpdated::DATE_CHANGED, null, '2026-12-14']])
+        ->and(bellOf($recruiter))->toBe($bells)
+        ->and(bellOf($this->hiringManager))->not->toHaveKey('Separation date changed');
 });
 
 test('a separation HumIQ does not take is marked so and may be raised again', function (Closure $refuse): void {

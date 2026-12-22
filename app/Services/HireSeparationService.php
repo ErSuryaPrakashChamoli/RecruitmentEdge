@@ -260,14 +260,20 @@ class HireSeparationService
     }
 
     /**
-     * HumIQ moved the last working day: how early the person left follows it. Nobody is told again.
+     * HumIQ moved the last working day: how early the person left follows it. Staff are not told again; a day that
+     * really moved is announced as DATE_CHANGED, with the day before it, for whoever must act on the date.
      *
      * @return array{outcome: string, reference: ?string}
      */
     public function dateChangedInHumiq(HumiqEmployeeLink $link, string $exitNumber, Carbon $lastWorkingDay, Carbon $occurredAt): array
     {
         return $this->settle($link, $exitNumber, null, $occurredAt, function (HireSeparation $separation) use ($lastWorkingDay, $occurredAt): ?string {
+            $previous = $separation->last_working_day->toDateString();
             $separation->update([...self::timing($separation->joined_on, $lastWorkingDay), 'humiq_updated_at' => $occurredAt]);
+
+            if ($previous !== $lastWorkingDay->toDateString()) {
+                HireSeparationUpdated::dispatch((int) $separation->id, HireSeparationUpdated::DATE_CHANGED, null, $previous);
+            }
 
             return null;
         }, 'date_changed');
@@ -361,7 +367,7 @@ class HireSeparationService
     }
 
     /**
-     * @param  callable(HireSeparation): ?string  $apply  returns the change to announce, if any
+     * @param  callable(HireSeparation): ?string  $apply  returns the change to announce, if any (a moved date announces itself, with the day before it)
      * @return array{outcome: string, reference: ?string}
      */
     private function settle(HumiqEmployeeLink $link, ?string $exitNumber, ?string $rmsReference, Carbon $occurredAt, callable $apply, string $outcome = 'applied'): array
