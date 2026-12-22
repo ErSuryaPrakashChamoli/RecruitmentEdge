@@ -106,6 +106,7 @@ class SalaryApprovalLevelsPage extends Page
                                 ->helperText(fn (Get $get): ?string => match ($approvers($get)) {
                                     SalaryApprover::Manager, SalaryApprover::SecondManager => 'By the reporting lines of the recruiter. Somebody without a login is passed over.',
                                     SalaryApprover::Role => 'Any one of them can decide.',
+                                    SalaryApprover::FinalRoundInterviewer => 'Whoever held the candidate\'s last round: the Final round, or the highest round there was. Somebody without a login is passed over.',
                                     default => null,
                                 }),
                             Select::make('user_ids')
@@ -128,7 +129,7 @@ class SalaryApprovalLevelsPage extends Page
                 ->compact()
                 ->schema([
                     TextEntry::make('notes')->hiddenLabel()->listWithLineBreaks()->bulleted()->state([
-                        'Nobody approves a salary they sent themselves. Give each level at least one more person, or a salary cannot be sent.',
+                        'Nobody approves a salary they sent themselves. Give each level at least one more person, or a salary cannot be sent. A recruiter who held the last round cannot send a salary to a level of "The interviewer of the final round".',
                         'An approver needs no other permission: whoever you choose here sees the salaries that come to them.',
                         'If you change the levels, salaries already sent keep the levels they were sent with. If you change who approves at a level, that counts at once.',
                         'If a released offer is revised with another salary, that salary goes through the same levels.',

@@ -402,7 +402,7 @@ class PageGuide
             ],
             SalaryApprovalLevelsPage::class => [
                 'purpose' => 'Who approves a salary before it is offered, and in which order.',
-                'steps' => ['Add a level for each approval and choose who decides there: people, a role, or the recruiter\'s manager.', 'Drag the levels into order. A salary goes to level 1 first.', 'Save. From then on, a recruiter can only offer a salary that every level has approved.'],
+                'steps' => ['Add a level for each approval and choose who decides there: people, a role, the recruiter\'s manager, or the interviewer of the final round.', 'Drag the levels into order. A salary goes to level 1 first.', 'Save. From then on, a recruiter can only offer a salary that every level has approved.'],
                 'next' => SalaryApprovalResource::class,
             ],
             RecruitmentPipelineTemplateResource::class => [

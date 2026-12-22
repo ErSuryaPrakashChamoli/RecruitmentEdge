@@ -11,6 +11,7 @@ enum SalaryApprover: string
     case Role = 'role';
     case Manager = 'manager';
     case SecondManager = 'second_manager';
+    case FinalRoundInterviewer = 'final_round_interviewer';
 
     public function label(): string
     {
@@ -19,6 +20,7 @@ enum SalaryApprover: string
             self::Role => 'Everybody with a role',
             self::Manager => 'The recruiter\'s manager',
             self::SecondManager => 'The manager above the recruiter\'s manager',
+            self::FinalRoundInterviewer => 'The interviewer of the final round',
         };
     }
 
