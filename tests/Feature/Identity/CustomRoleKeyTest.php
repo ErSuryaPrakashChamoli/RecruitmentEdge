@@ -54,12 +54,12 @@ test('a role made on the Roles page gets a key and can be chosen at a salary app
 test('a new role never takes a built-in key or one its client already has, and fits the key column', function (): void {
     customRoleKeyInsert(Tenant::factory()->create(), 'Hiring Manager', 'custom_hiring_manager');
 
-    $keys = collect(['Manager', 'Hiring Manager', 'Hiring-Manager', '!!!', 'Regional Talent Acquisition Partner, Goa West'])
+    $keys = collect(['Assistant Manager', 'Hiring Manager', 'Hiring-Manager', '!!!', 'Regional Talent Acquisition Partner, Goa West'])
         ->map(fn (string $name): ?string => $this->roles->createRole($name, [], $this->chro)->key)
         ->all();
 
-    expect($keys)->toBe(['custom_manager', 'custom_hiring_manager', 'custom_hiring_manager_2', 'custom_role', 'custom_regional_talent_acquisition_partner_goa'])
-        ->and(Role::byKeyOrFail('manager')->name)->toBe('manager');
+    expect($keys)->toBe(['custom_assistant_manager', 'custom_hiring_manager', 'custom_hiring_manager_2', 'custom_role', 'custom_regional_talent_acquisition_partner_goa'])
+        ->and(Role::byKeyOrFail('assistant_manager')->name)->toBe('assistant_manager');
 });
 
 test('the upgrade gives older roles a key the same way, but not in a client missing a built-in key', function (): void {

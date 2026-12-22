@@ -37,3 +37,6 @@ phpunit.xml sets APP_CONFIG_CACHE=bootstrap/cache/config.testing.php. Without it
 
 ## Checking a signature's timestamp in a test: pass now()->getTimestamp()
 HumiqSignature::verify and WebhookSignature::verify fall back to PHP's time() when no "now" is given, but the app stamps requests with now(). Under TEST_NOW (the pinned clock) the two are hours apart and a correct signature looks expired (HumiqTenancyTest failed that way on 2026-12-23). Every test helper that verifies a signed request passes now()->getTimestamp(), as OutboundWebhookTest does.
+
+## MySQL compares names without case: a test's new role or record must not differ from a built-in one only by case
+The MySQL database uses utf8mb4_unicode_ci, so "Manager" and the built-in role "manager" are the same name there: the roles_tenant_name_guard_unique index refuses the second one, while SQLite (binary) accepts both. CustomRoleKeyTest passed on SQLite and failed on MySQL that way (2026-12-23). The Roles page itself is safe (its scopedUnique rule asks the database, so MySQL shows a form error); a test that calls the service directly must pick a name that also differs in more than case, such as "Assistant Manager" next to "assistant_manager".
