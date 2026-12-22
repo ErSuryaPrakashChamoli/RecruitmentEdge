@@ -76,6 +76,8 @@ final class TenantSchema
         'interviews',
         'job_distributions',
         'job_postings',
+        // Owner, 2026-12-23: what the asset team is asked to get ready for a new joiner.
+        'joining_asset_requests',
         'locations',
         // The email (SMTP) check: an administrator's connection tests and test emails, and the client's mail errors.
         'mail_checks',
@@ -759,6 +761,9 @@ final class TenantSchema
         ],
         'job_postings' => [
             'requisition_id' => 'recruitment_requisitions',
+        ],
+        'joining_asset_requests' => [
+            'candidate_joining_id' => 'candidate_joinings',
         ],
         'offer_letter_conversions' => [
             'offer_id' => 'offers',

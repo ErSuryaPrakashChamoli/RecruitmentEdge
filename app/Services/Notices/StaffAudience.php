@@ -7,10 +7,12 @@ use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\Offer;
 use App\Models\RecruitmentRequisition;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\Automation\RecipientResolver;
 use App\Services\HierarchyService;
 use App\Services\Identity\StaffAccessService;
+use App\Services\JoiningAssetService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -38,6 +40,31 @@ class StaffAudience
             ->toBase()
             ->filter(fn (User $user): bool => $user->can($permission))
             ->values();
+    }
+
+    /**
+     * The asset team: everybody who prepares new joiners' assets (assets.prepare), except the CHRO, who holds that
+     * permission only as part of every permission and would otherwise hear of every laptop.
+     *
+     * @return Collection<int, User>
+     */
+    public function assetTeam(): Collection
+    {
+        $chro = Role::byKey((string) config('identity.chro_role', 'chro'));
+
+        return $this->withPermission(JoiningAssetService::PERMISSION)
+            ->filter(fn (User $user): bool => self::preparesAssets($user, $chro))
+            ->values();
+    }
+
+    /**
+     * Whether this person is in the asset team (see assetTeam()).
+     */
+    public static function preparesAssets(User $user, ?Role $chro = null): bool
+    {
+        $chro ??= Role::byKey((string) config('identity.chro_role', 'chro'));
+
+        return $user->can(JoiningAssetService::PERMISSION) && ($chro === null || ! $user->hasRole($chro));
     }
 
     /**

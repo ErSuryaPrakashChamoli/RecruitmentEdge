@@ -104,8 +104,10 @@ test('an organisation on the pre-SaaS release upgrades through every migration k
             ['id' => 5, 'name' => 'recruiter', 'key' => 'recruiter', 'tenant_id' => $tenantId],
             ['id' => 6, 'name' => 'hiring_partner', 'key' => 'custom_hiring_partner', 'tenant_id' => $tenantId],
             ['id' => 7, 'name' => 'employee', 'key' => 'employee', 'tenant_id' => $tenantId],
+            ['id' => 8, 'name' => 'Asset Team', 'key' => 'asset_team', 'tenant_id' => $tenantId],
         ]);
         expect($rolePermissions('employee'))->toBe(['referrals.submit']);
+        expect($rolePermissions('Asset Team'))->toBe(['assets.prepare']);
         expect($rolePermissions('hiring_partner'))->toBe(['candidates.view']);
         expect($rolePermissions('recruiter'))->toContain('reports.export', 'portal.manage');
         expect($upgraded->table('model_has_roles')->orderBy('model_id')->orderBy('role_id')->get(['tenant_id', 'role_id', 'model_id'])->map(fn ($row): array => array_values((array) $row))->all())

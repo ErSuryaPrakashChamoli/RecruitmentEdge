@@ -29,6 +29,7 @@ use App\Filament\Resources\Interviewers\InterviewerResource;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\InterviewScorecards\InterviewScorecardResource;
 use App\Filament\Resources\JobPostings\JobPostingResource;
+use App\Filament\Resources\JoiningAssetRequests\JoiningAssetRequestResource;
 use App\Filament\Resources\Locations\LocationResource;
 use App\Filament\Resources\OfferLetterTemplates\OfferLetterTemplateResource;
 use App\Filament\Resources\Offers\OfferResource;
@@ -75,7 +76,7 @@ class PageGuide
             ['label' => 'Screening', 'page' => CandidateApplicationResource::class, 'also' => [Pipeline::class]],
             ['label' => 'Interview', 'page' => InterviewResource::class, 'also' => [InterviewWorkspace::class]],
             ['label' => 'Offer', 'page' => OfferResource::class, 'also' => [SalaryApprovalResource::class]],
-            ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => [HireSeparationResource::class]],
+            ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => [HireSeparationResource::class, JoiningAssetRequestResource::class]],
         ];
     }
 
@@ -297,6 +298,7 @@ class PageGuide
                 'purpose' => 'From accepted offer to first day, documents and hand-over to HR.',
                 'steps' => [
                     'Confirm the joining date with the candidate.',
+                    'Use "Ask for assets" so the asset team gets the laptop, accounts and ID card ready. "Mark Joined" waits until they say the assets are ready; someone with "Let a candidate go ahead" can let the person join first, with a reason.',
                     'The candidate fills in their details and uploads their documents by an emailed link, with reminders until they submit. The Documentation column shows how far they are.',
                     'Open "Onboarding details" and compare: verify each document, or reject it with a reason so the candidate can send a new one, then use "Verify details".',
                     'Hand the person over to HumIQ once everything is verified, or ask the manager who may do it.',
@@ -315,6 +317,17 @@ class PageGuide
                     'An exit raised in HumIQ (a resignation, or by HR) appears here by itself, and the recruiter and hiring manager are told.',
                 ],
                 'next' => CandidateJoiningResource::class,
+            ],
+            JoiningAssetRequestResource::class => [
+                'purpose' => 'The assets to get ready for each new joiner: who joins when, in which team, and what they need.',
+                'steps' => [
+                    '"To prepare" lists the joiners still waiting for their assets, the soonest joining first in the summary above.',
+                    'Open one to see the person\'s position, team, manager, joining date and the assets asked for.',
+                    'Use "Assets ready" when everything is ready, with what you gave (for example the laptop\'s serial number). The recruiter is told and may mark the person joined.',
+                    'If something cannot be ready in time, use "Not ready yet" with the reason and the date it will be ready.',
+                    'When a joiner drops out or does not come, the request is revoked and you are told: take back anything already given.',
+                    'When someone you prepared assets for leaves, you are told their last working day and why, and again if they stay after all. "Leaving" lists them: collect what was given.',
+                ],
             ],
 
             // Daily work

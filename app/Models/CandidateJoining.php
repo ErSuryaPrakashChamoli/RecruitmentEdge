@@ -9,6 +9,7 @@ use App\Enums\JoiningStatus;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
+use App\Services\JoiningAssetService;
 use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonImmutable;
 use Database\Factories\CandidateJoiningFactory;
@@ -54,6 +55,16 @@ class CandidateJoining extends Model
     public function lifecycleOwner(): string
     {
         return 'CandidateJoiningService';
+    }
+
+    protected static function booted(): void
+    {
+        // Whoever moves the joining date (the joining form, HumIQ, a newly accepted offer), the asset team hears of it.
+        static::updated(function (self $joining): void {
+            if ($joining->wasChanged('expected_doj')) {
+                app(JoiningAssetService::class)->joiningDateMoved($joining);
+            }
+        });
     }
 
     /** @use HasFactory<CandidateJoiningFactory> */
@@ -262,5 +273,15 @@ class CandidateJoining extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(CandidateDocument::class);
+    }
+
+    /**
+     * The assets the asset team is asked to have ready for this person, if anyone asked (JoiningAssetService).
+     *
+     * @return HasOne<JoiningAssetRequest, $this>
+     */
+    public function assetRequest(): HasOne
+    {
+        return $this->hasOne(JoiningAssetRequest::class, 'candidate_joining_id');
     }
 }

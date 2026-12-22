@@ -12,6 +12,7 @@ use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
+use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
 use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Filament\Resources\RecruitmentFollowups\Tables\RecruitmentFollowupsTable;
@@ -106,6 +107,7 @@ class CandidateActions
                 [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar passport national id family address education experience shift manager employment joining', 'joining.confirm'],
                 [RequestPreboardingAction::make(), 'Send preboarding link', 'ask candidate joining form details documents kyc email', 'joining.confirm'],
                 [VerifyJoiningDetailsAction::make(), 'Verify joining details', 'check approve kyc onboarding preboarding documentation', 'joining.confirm'],
+                [JoinerAssetActions::askAction(), 'Ask the asset team for assets', 'laptop system email account id card access seat it assets ready joining', 'joining.confirm'],
                 [CandidateJoiningsTable::confirmAction()->requiresConfirmation(), 'Confirm joining', 'joining date doj confirmed', 'joining.confirm'],
                 [CandidateJoiningsTable::markJoinedAction(), 'Mark candidate as joined', 'onboard joined doj', 'joining.confirm'],
                 [CandidateJoiningsTable::markDocumentsCompletedAction(), 'Mark documents completed', 'verified papers joining', 'joining.confirm'],

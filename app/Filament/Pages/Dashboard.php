@@ -6,6 +6,7 @@ use App\Filament\Widgets\CandidateAgingWidget;
 use App\Filament\Widgets\ConversionBreakdownWidget;
 use App\Filament\Widgets\FollowUpCalendar;
 use App\Filament\Widgets\InterviewAnalyticsWidget;
+use App\Filament\Widgets\JoinerAssetsOverview;
 use App\Filament\Widgets\JoiningTrendChart;
 use App\Filament\Widgets\OfferJoiningAnalyticsWidget;
 use App\Filament\Widgets\PositionHealthWidget;
@@ -136,8 +137,12 @@ class Dashboard extends BaseDashboard
             JoiningTrendChart::class,
         ];
 
+        // The asset team's own numbers come first; everything below needs permissions they do not hold.
+        $assets = JoinerAssetsOverview::isForAssetTeam() ? [JoinerAssetsOverview::class] : [];
+
         if ($this->isIndividualContributor()) {
             return [
+                ...$assets,
                 RecruitmentOverviewStats::class,
                 TodaysRecruitmentPulse::class,
                 RecruitmentFunnelWidget::class,
@@ -147,6 +152,7 @@ class Dashboard extends BaseDashboard
         }
 
         return [
+            ...$assets,
             RecruitmentOverviewStats::class,
             TodaysRecruitmentPulse::class,
             ...$actionable,

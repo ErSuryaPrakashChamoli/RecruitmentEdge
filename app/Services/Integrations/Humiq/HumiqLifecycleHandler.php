@@ -278,7 +278,8 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
             throw new DomainException("HumIQ reports {$link->humiq_employee_code} joined, but RMS shows the joining as {$joining->status->label()}.");
         }
 
-        $this->joinings->markJoined($joining, $date);
+        // HumIQ reports a fact: the person has joined, assets ready or not (the asset team is not asked to agree).
+        $this->joinings->markJoined($joining, $date, holdForAssets: false);
 
         return ['outcome' => 'joined', 'employee_code' => $link->humiq_employee_code, 'joined_on' => $date->toDateString()];
     }

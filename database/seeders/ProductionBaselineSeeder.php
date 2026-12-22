@@ -75,14 +75,16 @@ class ProductionBaselineSeeder extends Seeder
         foreach (RolePermissionSeeder::defaultRolePermissions() as $key => $permissions) {
             $role = Role::byKey($key);
 
-            if ($role === null && Role::query()->forCurrentTenant()->where('name', $key)->exists()) {
-                $this->command?->warn("[{$tenant->slug}] A \"{$key}\" role exists without its key: left unchanged, review it in Roles & Permissions.");
+            $name = RolePermissionSeeder::defaultRoleName($key);
+
+            if ($role === null && Role::query()->forCurrentTenant()->where('name', $name)->exists()) {
+                $this->command?->warn("[{$tenant->slug}] A \"{$name}\" role exists without its key: left unchanged, review it in Roles & Permissions.");
 
                 continue;
             }
 
             if ($role === null) {
-                $role = Role::findOrCreate($key);
+                $role = Role::findOrCreate($name);
                 $role->forceFill(['key' => $key, 'is_protected' => in_array($key, config('identity.protected_roles'), true)])->save();
                 $role->givePermissionTo($permissions);
 

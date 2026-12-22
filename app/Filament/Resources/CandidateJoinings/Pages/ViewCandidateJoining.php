@@ -9,6 +9,8 @@ use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
+use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
+use App\Filament\Resources\JoiningAssetRequests\Tables\JoiningAssetRequestsTable;
 use App\Models\CandidateJoining;
 use App\Models\HireSeparation;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
@@ -35,6 +37,8 @@ class ViewCandidateJoining extends ViewRecord
         return [
             CandidateJoiningsTable::onboardingDetailsAction(),
             RequestPreboardingAction::make(),
+            JoinerAssetActions::askAction(),
+            JoinerAssetActions::changeAction(),
             VerifyJoiningDetailsAction::make(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
@@ -45,7 +49,7 @@ class ViewCandidateJoining extends ViewRecord
 
     public function getSubheading(): ?Htmlable
     {
-        $lines = [$this->separationLine()];
+        $lines = [$this->assetLine(), $this->separationLine()];
 
         if (HumiqConnectionService::current() !== null) {
             $corrections = app(HumiqCorrections::class)->open((int) $this->joining()->candidate_application_id);
@@ -55,6 +59,19 @@ class ViewCandidateJoining extends ViewRecord
         $lines = array_filter($lines);
 
         return $lines !== [] ? new HtmlString(implode('<br>', array_map(e(...), $lines))) : null;
+    }
+
+    private function assetLine(): ?string
+    {
+        $request = $this->joining()->assetRequest;
+
+        if ($request === null) {
+            return null;
+        }
+
+        $note = JoiningAssetRequestsTable::statusNote($request);
+
+        return "Assets ({$request->itemSummary()}): {$request->status->label()}".($note !== null ? " — {$note}" : '');
     }
 
     /**

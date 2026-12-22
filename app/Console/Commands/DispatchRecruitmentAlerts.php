@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\ApplicationStatus;
+use App\Enums\AssetRequestStatus;
 use App\Enums\CandidateStage;
 use App\Enums\FollowupStatus;
 use App\Enums\InformationSheetStatus;
@@ -21,6 +22,7 @@ use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\Interview;
+use App\Models\JoiningAssetRequest;
 use App\Models\Offer;
 use App\Models\RecruitmentFollowup;
 use App\Models\RecruitmentRequisition;
@@ -28,6 +30,7 @@ use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\Automation\AutomationRuleService;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\Notices\AssetNotices;
 use App\Services\Notices\DailySummary;
 use App\Services\Notices\LateReminders;
 use App\Services\Notices\StaffAudience;
@@ -77,6 +80,7 @@ class DispatchRecruitmentAlerts extends Command
         StaffAudience $audience,
         DailySummary $dailySummary,
         LateReminders $lateReminders,
+        AssetNotices $assetNotices,
     ): int {
         $checks = [
             'vacancy_ageing' => fn () => $this->checkVacancyAgeing($notifications, $analytics),
@@ -93,6 +97,7 @@ class DispatchRecruitmentAlerts extends Command
             'joining_reminder' => fn () => $this->checkJoiningReminder($notifications),
             'joining_risk' => fn () => $this->checkJoiningRisk($notifications),
             'joiner_did_not_join' => fn () => $this->checkJoinerDidNotJoin($notifications),
+            'joiner_assets' => fn () => $this->checkJoinerAssets($assetNotices),
             'information_form_expired' => fn () => $this->checkExpiredInformationForms($notifications),
             'performance' => fn () => $this->checkRecruiterAndTeamPerformance($notifications, $performance),
             'daily_summary' => fn () => $dailySummary->send(),
@@ -472,7 +477,7 @@ class DispatchRecruitmentAlerts extends Command
         $joinings = CandidateJoining::query()
             ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
             ->whereDate('expected_doj', $tomorrow)
-            ->with('candidateApplication.candidate', 'candidateApplication.recruiter')
+            ->with('candidateApplication.candidate', 'candidateApplication.recruiter', 'assetRequest')
             ->lazyById(500);
 
         foreach ($joinings as $joining) {
@@ -482,7 +487,8 @@ class DispatchRecruitmentAlerts extends Command
                 $application->recruiter?->user,
                 'Joining',
                 'Joining tomorrow',
-                "{$application->candidate->full_name} is expected to join tomorrow.",
+                "{$application->candidate->full_name} is expected to join tomorrow."
+                    .($joining->assetRequest?->holdsJoining() === true ? ' The asset team has not said the assets are ready yet.' : ''),
                 'info',
                 CandidateJoiningResource::getUrl('edit', ['record' => $joining]),
                 "joining-tomorrow-{$joining->id}-".MetricPeriod::now()->toDateString(),
@@ -525,6 +531,39 @@ class DispatchRecruitmentAlerts extends Command
                 "joining-reminder-{$joining->id}-{$joining->expected_doj->toDateString()}",
             );
             $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Owner, 2026-12-23: the asset team is reminded each day once a joiner whose assets are not ready joins within
+     * `joining_reminder_days` (at least tomorrow), and told once when the date it gave for them has passed.
+     */
+    private function checkJoinerAssets(AssetNotices $assetNotices): int
+    {
+        $today = MetricPeriod::now()->toDateString();
+        $until = MetricPeriod::now()->addDays(max(1, (int) RecruitmentSetting::get('joining_reminder_days', 2)))->toDateString();
+        $count = 0;
+
+        $waiting = JoiningAssetRequest::query()
+            ->whereIn('status', AssetRequestStatus::waitingValues())
+            ->whereHas('joining', fn (Builder $joining): Builder => $joining
+                ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])
+                ->whereDate('expected_doj', '>=', $today))
+            ->with(AssetNotices::RELATIONS)
+            ->lazyById(500);
+
+        foreach ($waiting as $request) {
+            $joinsOn = $request->joining->expected_doj->toDateString();
+
+            if ($joinsOn <= $until) {
+                $assetNotices->dueSoon($request, $today);
+                $count++;
+            } elseif ($request->status === AssetRequestStatus::NotReady && $request->ready_expected_on !== null && $request->ready_expected_on->toDateString() < $today) {
+                $assetNotices->pastPromisedDate($request);
+                $count++;
+            }
         }
 
         return $count;

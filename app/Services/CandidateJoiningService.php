@@ -47,6 +47,7 @@ class CandidateJoiningService
         private readonly RecruiterIncentiveCalculator $incentiveCalculator,
         private readonly HierarchyService $hierarchy,
         private readonly RequisitionOpenings $openings,
+        private readonly JoiningAssetService $assets,
     ) {}
 
     /**
@@ -146,23 +147,40 @@ class CandidateJoiningService
      * metrics read as a business date. now() would store the UTC date, a day early between 00:00 and
      * 05:30 in India. A date the caller gives is stored as given, never converted.
      *
-     * Refused when as many others as the requisition has openings have joined already (RequisitionOpenings).
+     * Refused when as many others as the requisition has openings have joined already (RequisitionOpenings), and,
+     * when the asset team was asked, while the assets are not ready and nobody let the person join without them
+     * (JoiningAssetService, owner 2026-12-23). $assetsGoAheadBy, holding "Let a candidate go ahead", lets the person
+     * join anyway with $assetsGoAheadReason; it is recorded under the same locks. $holdForAssets is false only for a
+     * join HumIQ reports as a fact.
      */
-    public function markJoined(CandidateJoining $joining, ?Carbon $actualDoj = null, ?Employee $actor = null): CandidateJoining
-    {
+    public function markJoined(
+        CandidateJoining $joining,
+        ?Carbon $actualDoj = null,
+        ?Employee $actor = null,
+        bool $holdForAssets = true,
+        ?User $assetsGoAheadBy = null,
+        ?string $assetsGoAheadReason = null,
+    ): CandidateJoining {
         $requisitionId = $joining->candidateApplication->requisition_id;
 
-        return DB::transaction(function () use ($joining, $actualDoj, $actor, $requisitionId): CandidateJoining {
+        return DB::transaction(function () use ($joining, $actualDoj, $actor, $requisitionId, $holdForAssets, $assetsGoAheadBy, $assetsGoAheadReason): CandidateJoining {
             $this->openings->lock($requisitionId);
 
-            return $this->lockedActive($joining, fn (): CandidateJoining => $this->recordJoined($joining, $actualDoj, $actor));
+            return $this->lockedActive($joining, function () use ($joining, $actualDoj, $actor, $holdForAssets, $assetsGoAheadBy, $assetsGoAheadReason): CandidateJoining {
+                $this->guardAcceptedOffer($joining);
+                $this->openings->ensurePlace($joining->candidateApplication, OpeningStep::Joined);
+
+                if ($holdForAssets) {
+                    $this->assets->ensureReadyForJoining($joining, $assetsGoAheadBy, $assetsGoAheadReason);
+                }
+
+                return $this->recordJoined($joining, $actualDoj, $actor);
+            });
         });
     }
 
     private function recordJoined(CandidateJoining $joining, ?Carbon $actualDoj, ?Employee $actor): CandidateJoining
     {
-        $this->guardAcceptedOffer($joining);
-        $this->openings->ensurePlace($joining->candidateApplication, OpeningStep::Joined);
 
         LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Joined, 'actual_doj' => $actualDoj ?? MetricPeriod::businessDate(now())])->save());
 
@@ -186,6 +204,7 @@ class CandidateJoiningService
             LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::NoShow, 'dropout_reason_id' => $reason->id])->save());
 
             $this->stageTransitions->dropout($joining->candidateApplication, $reason, $actor, 'Did not join (no-show)');
+            $this->assets->revokeFor($joining, 'did not come on the joining day');
 
             return $joining;
         });
@@ -197,6 +216,7 @@ class CandidateJoiningService
             LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Dropout, 'dropout_reason_id' => $reason->id])->save());
 
             $this->stageTransitions->dropout($joining->candidateApplication, $reason, $actor, 'Dropped out before joining');
+            $this->assets->revokeFor($joining, 'dropped out before joining');
 
             return $joining;
         });
@@ -266,6 +286,8 @@ class CandidateJoiningService
                 'remarks' => trim(($joining->remarks ? $joining->remarks."\n" : '').'Cancelled: '.$reason.($actor !== null ? " ({$actor->fullName()})" : '')),
             ])->save());
 
+            $this->assets->revokeFor($joining, 'the joining was cancelled');
+
             return $joining;
         });
     }
@@ -279,6 +301,7 @@ class CandidateJoiningService
     {
         return $this->lockedActive($joining, function () use ($joining, $reason): CandidateJoining {
             LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Dropout, 'dropout_reason_id' => $reason->id])->save());
+            $this->assets->revokeFor($joining, 'dropped out before joining');
 
             return $joining;
         });
