@@ -17,10 +17,11 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Livewire\Attributes\On;
 
 /**
- * Phase 8.3: feedback is submitted and corrected through InterviewFeedbackService — attributed to
- * the assigned interviewer, locked by the interview decision, never edited or deleted in place.
+ * Phase 8.3: feedback is submitted and corrected through InterviewFeedbackService — by the assigned
+ * interviewer only, locked by the interview decision, never edited or deleted in place.
  */
 class FeedbackRelationManager extends RelationManager
 {
@@ -28,9 +29,15 @@ class FeedbackRelationManager extends RelationManager
 
     protected static string $relationship = 'feedback';
 
+    #[On(InterviewsTable::FEEDBACK_ADDED)]
+    public function showAddedFeedback(): void
+    {
+        $this->interview()->unsetRelation('feedback');
+    }
+
     public function form(Schema $schema): Schema
     {
-        return $schema->components(InterviewsTable::feedbackSchema($this->interview()->ratingScorecard()->snapshot()));
+        return $schema->components(InterviewsTable::feedbackSchema($this->interview()));
     }
 
     public function table(Table $table): Table
@@ -54,6 +61,12 @@ class FeedbackRelationManager extends RelationManager
                     ->formatStateUsing(fn (FeedbackRecommendation $state) => $state->label()),
                 TextColumn::make('feedback')
                     ->limit(60),
+                TextColumn::make('proposed_net_salary')
+                    ->label('Proposed net pay')
+                    ->state(fn (InterviewFeedback $record): ?string => $record->proposedPay())
+                    ->description(fn (InterviewFeedback $record): ?string => $record->proposed_net_salary !== null ? 'In hand, for reference only' : null)
+                    ->placeholder('None proposed')
+                    ->visible(fn (): bool => $this->interview()->isFinalRound() && (bool) auth()->user()?->can('viewProposedPay', $this->interview())),
                 TextColumn::make('version')
                     ->prefix('v')
                     ->description(fn (InterviewFeedback $record): ?string => $record->correction_reason !== null ? "Corrected: {$record->correction_reason}" : null),
@@ -62,26 +75,20 @@ class FeedbackRelationManager extends RelationManager
                     ->boolean()
                     ->state(fn (InterviewFeedback $record): bool => $record->isLocked()),
             ])
-            ->headerActions([
-                Action::make('submitFeedback')
-                    ->label('Add Feedback')
-                    ->icon('heroicon-o-chat-bubble-left-right')
-                    ->visible(fn (): bool => $this->interview()->status->isTerminal() === false
-                        && app(InterviewFeedbackService::class)->canSubmit(auth()->user(), $this->interview()))
-                    ->schema(fn (): array => InterviewsTable::feedbackSchema($this->interview()->ratingScorecard()->snapshot()))
-                    ->action(function (array $data): void {
-                        self::guarded('Feedback could not be recorded', fn () => app(InterviewFeedbackService::class)->submit($this->interview(), $data, auth()->user()));
-                        Notification::make()->title('Feedback added')->success()->send();
-                    }),
-            ])
+            // Given with "Add Feedback" at the top of the page, which only the interviewer has.
+            ->headerActions([])
+            ->emptyStateHeading('No feedback yet')
+            ->emptyStateDescription(fn (): string => $this->interview()->isInterviewer(auth()->user())
+                ? 'Use "Add Feedback" at the top of the page.'
+                : "Only the interviewer can give it: {$this->interview()->interviewer?->fullName()}.")
             ->recordActions([
                 Action::make('correct')
                     ->label('Correct')
                     ->icon('heroicon-o-pencil-square')
                     ->visible(fn (InterviewFeedback $record): bool => (bool) auth()->user()?->can('correct', $record))
-                    ->fillForm(fn (InterviewFeedback $record): array => ['ratings' => $record->ratings, 'recommendation' => $record->recommendation?->value, 'feedback' => $record->feedback])
+                    ->fillForm(fn (InterviewFeedback $record): array => ['ratings' => $record->ratings, 'recommendation' => $record->recommendation?->value, 'feedback' => $record->feedback, 'proposed_net_salary' => $record->proposed_net_salary])
                     ->schema(fn (InterviewFeedback $record): array => [
-                        ...InterviewsTable::feedbackSchema($record->scorecardSnapshot()),
+                        ...InterviewsTable::feedbackSchema($this->interview(), $record),
                         Textarea::make('correction_reason')->label('Reason for the correction')->required()->rows(2)->maxLength(255),
                     ])
                     ->modalDescription('Creates a corrected version. The original stays on record and the correction is audited.')

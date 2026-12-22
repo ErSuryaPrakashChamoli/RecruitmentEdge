@@ -5,7 +5,6 @@ namespace App\Filament\Support;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Models\CandidateApplication;
 use App\Models\Interview;
-use App\Models\InterviewFeedback;
 use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\InterviewRatings\InterviewRatingSummary;
 use App\Services\StageTransitionService;
@@ -92,7 +91,7 @@ class InterviewRatings
         $user = auth()->user();
 
         return $user !== null
-            && $user->can('viewAny', InterviewFeedback::class)
+            && $user->can('interviews.manage')
             && $user->can('view', $application)
             && $application->loadMissing('interviews.feedback')->interviews->contains(fn (Interview $interview): bool => $interview->feedback->isNotEmpty());
     }

@@ -164,7 +164,7 @@ test('recommend_next_step puts overdue follow-ups and missing interview feedback
     ]);
     Interview::factory()->create([
         'candidate_application_id' => $application->id,
-        'status' => InterviewStatus::Completed,
+        'status' => InterviewStatus::Confirmed,
         'scheduled_at' => now()->subDay(),
     ]);
 

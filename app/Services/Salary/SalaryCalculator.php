@@ -4,6 +4,7 @@ namespace App\Services\Salary;
 
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentType;
+use App\Enums\SalaryCount;
 use App\Enums\StatutoryItem;
 use App\Enums\StatutoryRuleCheck;
 use App\Services\ClientCurrency;
@@ -17,11 +18,11 @@ use DomainException;
  * split is decided here. The amounts of a month are HumIQ's (SalaryMonth), so the offer and the payroll agree; a year is
  * twelve such months. Because every amount is a whole rupee, the year can differ from the CTC by a few rupees, as there.
  *
- * What is part of the CTC (owner, 2026-12-20): the pay, the benefits and all the company pays each month by law, which is PF
- * with its administration and insurance charges, ESI and the welfare fund, always; gratuity and the variable pay where the
- * structure says so; the statutory bonus never.
+ * What is part of the CTC (owner, 2026-12-21): the company's ESI and its welfare fund always; its PF with the administration
+ * and insurance charges, gratuity, the statutory bonus and the variable pay as the structure says; a component unless the
+ * administrator has it paid on top.
  *
- * A structure in which no component takes the rest goes the other way (SalaryStructureDefinition::addsUp): the earnings are
+ * A structure in which nothing is worked out from the CTC goes the other way (SalaryStructureDefinition::addsUp): the earnings are
  * what the administrator and the person who makes the offer say, and the CTC is the sum of all its parts.
  */
 final class SalaryCalculator
@@ -52,22 +53,18 @@ final class SalaryCalculator
                 : 'This CTC is too low for the structure: what the company itself pays out of it leaves no monthly pay.');
         }
 
-        $rows = [];
-
-        foreach ([SalaryComponentType::Earning->value => SalaryBreakup::EARNING, SalaryComponentType::Benefit->value => SalaryBreakup::COMPANY] as $type => $group) {
-            foreach ($this->componentsOf($terms, $type) as $component) {
-                $amount = $month->amounts[$component['key']];
-                $rows[] = $this->row($group, $component['key'], $component['name'], $amount, $this->workedOut($component, $terms, $amount));
-            }
-        }
-
-        $rows = [...$rows, ...$this->companyShares($terms, $month, $fund, $setAside), ...$this->variablePay($terms, $variableInside)];
-        $inside = array_filter($rows, fn (array $row): bool => in_array($row['group'], [SalaryBreakup::EARNING, SalaryBreakup::COMPANY], true));
+        $rows = [...$this->components($terms, $month), ...$this->companyShares($terms, $month, $fund, $setAside), ...$this->variablePay($terms, $variableInside)];
+        $inside = array_filter($rows, fn (array $row): bool => in_array($row['group'], [SalaryBreakup::EARNING, SalaryBreakup::COMPANY], true) && ! ($row['over_ctc'] ?? false));
         $variableOfTheCtc = $variableInside ? $terms->variable : 0.0;
         $rows = [...$rows, ...$this->deductions($terms, $month, $fund, $warnings)];
 
-        if (($tax = $this->incomeTax($terms, $gross * 12)) !== null) {
+        if (($tax = $this->incomeTax($terms, $month->wagesFor(SalaryCount::IncomeTax) * 12)) !== null) {
             $rows[] = $tax;
+        }
+
+        foreach ($this->componentsOf($terms, SalaryComponentType::Input->value) as $component) {
+            $typed = $terms->amounts[$component['key']] ?? 0.0;
+            $rows[] = ['group' => SalaryBreakup::FIGURE, 'key' => $component['key'], 'label' => $component['name'], 'monthly' => $typed, 'yearly' => $typed, 'note' => null];
         }
 
         return new SalaryBreakup(
@@ -75,19 +72,58 @@ final class SalaryCalculator
             variable: $terms->variable,
             rows: array_values(array_filter($rows, fn (array $row): bool => $row['yearly'] != 0 || $row['group'] === SalaryBreakup::TAX)),
             wages: $month->wages,
-            esiWages: $month->esiWages,
+            esiWages: $month->esiLimitWages,
             state: $terms->inIndia ? $terms->state : null,
             on: $terms->on,
             variableInCtc: $variableInside,
             warnings: array_values(array_filter([
-                ...($addsUp ? $this->notTyped($terms) : [$this->tooMuch($terms, (float) array_sum(array_column($inside, 'monthly')) + $variableOfTheCtc / 12)]),
+                ...$this->notTyped($terms, $addsUp),
+                ...($addsUp ? [] : [$this->offTheCtc($terms, (float) array_sum(array_column($inside, 'monthly')) + $variableOfTheCtc / 12)]),
+                ...$this->belowZero($terms, $month),
                 ...$warnings,
                 ...$this->leftOutAgainstTheLaw($terms, $month),
             ])),
             leftOut: array_values(array_filter($terms->leftOut, fn (string $item): bool => ($item = StatutoryItem::tryFrom($item)) !== null && $terms->offers($item))),
             notGiven: $terms->notGiven(),
             taxInLetter: (bool) ($terms->statutory[StatutoryRules::INCOME_TAX]['in_letter'] ?? false),
+            taxedWages: $month->wagesFor(SalaryCount::ProfessionalTax),
         );
+    }
+
+    /**
+     * What is paid to the person every month and what the company pays for them, in the CTC or on top of it. A component that
+     * is left out of the gross pay is not paid out with the salary, so it stands with what the company pays.
+     *
+     * @return array<int, array{group: string, key: string, label: string, monthly: float|null, yearly: float, note: string|null, over_ctc?: true}>
+     */
+    private function components(SalaryTerms $terms, SalaryMonth $month): array
+    {
+        $rows = [SalaryBreakup::EARNING => [], SalaryBreakup::COMPANY => [], SalaryBreakup::OVER_CTC => []];
+
+        foreach ($terms->components as $component) {
+            $type = SalaryComponentType::from($component['type']);
+
+            if (! $type->isPaidMonthly() && $type !== SalaryComponentType::Benefit) {
+                continue;
+            }
+
+            $isInside = SalaryStructureDefinition::countsFor($component, SalaryCount::Ctc);
+            $group = match (true) {
+                SalaryStructureDefinition::countsFor($component, SalaryCount::Gross) => SalaryBreakup::EARNING,
+                $isInside => SalaryBreakup::COMPANY,
+                default => SalaryBreakup::OVER_CTC,
+            };
+            $isPaidOnTop = $group === SalaryBreakup::EARNING && ! $isInside;
+            $amount = $month->amounts[$component['key']];
+            $note = array_filter([$this->workedOut($component, $terms, $amount), $isPaidOnTop ? 'paid on top of the CTC' : null]);
+
+            $rows[$group][] = [
+                ...$this->row($group, $component['key'], $component['name'], $amount, $note !== [] ? ucfirst(implode(', ', $note)) : null),
+                ...($isPaidOnTop ? ['over_ctc' => true] : []),
+            ];
+        }
+
+        return array_merge(...array_values($rows));
     }
 
     /**
@@ -160,7 +196,7 @@ final class SalaryCalculator
         do {
             $setAside = $needed;
             $month = new SalaryMonth($terms, $this->rules, $setAside);
-            $fund = $fundRule !== null ? StatutoryMath::labourWelfareFund($month->gross(), $fundRule) : [];
+            $fund = $fundRule !== null ? StatutoryMath::labourWelfareFund($month->wagesFor(SalaryCount::LabourWelfareFund), $fundRule) : [];
             $needed = ceil(round(array_sum(array_column($fund, 'employer')) / 12, 4));
         } while ($needed > $setAside);
 
@@ -177,12 +213,13 @@ final class SalaryCalculator
     private function companyShares(SalaryTerms $terms, SalaryMonth $month, array $fund, float $setAside): array
     {
         $rows = [];
+        $group = fn (StatutoryItem $item): string => $terms->isInsideCtc($item) ? SalaryBreakup::COMPANY : SalaryBreakup::OVER_CTC;
 
         if ($terms->gives(StatutoryItem::ProvidentFund)) {
             $rule = $this->rules->countryRule(StatutoryItem::ProvidentFund, $terms->on);
             $share = StatutoryMath::providentFund($month->pfWages, $rule, $terms->pfStopsAtCeiling());
-            $rows[] = $this->row(SalaryBreakup::COMPANY, 'pf_employer', 'PF, company\'s share', $month->pf, self::percent($rule->number('employer_rate')).' of '.self::money($share['base']));
-            $rows[] = $this->row(SalaryBreakup::COMPANY, 'pf_charges', 'PF administration and insurance', $month->pfCharges);
+            $rows[] = $this->row($group(StatutoryItem::ProvidentFund), 'pf_employer', 'PF, company\'s share', $month->pf, self::percent($rule->number('employer_rate')).' of '.self::money($share['base']));
+            $rows[] = $this->row($group(StatutoryItem::ProvidentFund), 'pf_charges', 'PF administration and insurance', $month->pfCharges);
         }
 
         // Just above the limit HumIQ can have taken it out of the CTC already, without anything due from the person.
@@ -193,7 +230,7 @@ final class SalaryCalculator
 
         if ($terms->gives(StatutoryItem::Gratuity)) {
             $rate = $this->rules->countryRule(StatutoryItem::Gratuity, $terms->on)->number('rate');
-            $rows[] = $this->row($month->gratuityInside ? SalaryBreakup::COMPANY : SalaryBreakup::OVER_CTC, 'gratuity', 'Gratuity', $month->gratuity, self::percent($rate).' of '.self::money($month->wages).', paid on leaving as the law says');
+            $rows[] = $this->row($group(StatutoryItem::Gratuity), 'gratuity', 'Gratuity', $month->gratuity, self::percent($rate).' of '.self::money($month->wages).', paid on leaving as the law says');
         }
 
         if ($fund !== []) {
@@ -201,8 +238,9 @@ final class SalaryCalculator
             $rows[] = [...$share, 'monthly' => $setAside > 0 ? $setAside : null, 'yearly' => $setAside * 12, 'note' => $share['note'] !== null ? "Set aside monthly: {$share['note']}" : null];
         }
 
-        if ($terms->gives(StatutoryItem::StatutoryBonus) && $month->wages <= ($rule = $this->rules->countryRule(StatutoryItem::StatutoryBonus, $terms->on))->number('eligibility_ceiling')) {
-            $rows[] = $this->row(SalaryBreakup::OVER_CTC, 'bonus', 'Statutory bonus', StatutoryMath::bonus($month->wages, $rule), 'Paid once a year, as the law says');
+        if ($month->bonus > 0) {
+            $rows[] = $this->row($group(StatutoryItem::StatutoryBonus), 'bonus', 'Statutory bonus', $month->bonus, ($terms->isInsideCtc(StatutoryItem::StatutoryBonus) ? 'Set aside monthly, paid once a year as the law says' : 'Paid once a year, as the law says')
+                .($month->bonusPaid > 0 ? ', less what is paid every month' : ''));
         }
 
         return $rows;
@@ -235,7 +273,7 @@ final class SalaryCalculator
                 $warnings[] = IndianStates::name($terms->state).' levies professional tax, but its rates are not on record. An administrator can add them under Statutory Rules.';
             } else {
                 $warnings = [...$warnings, ...$this->notConfirmed($rule, 'professional tax')];
-                $rows[] = $this->byMonth(SalaryBreakup::DEDUCTION, 'pt', 'Professional tax', StatutoryMath::professionalTax($month->gross(), $rule, $terms->woman));
+                $rows[] = $this->byMonth(SalaryBreakup::DEDUCTION, 'pt', 'Professional tax', StatutoryMath::professionalTax($month->wagesFor(SalaryCount::ProfessionalTax), $rule, $terms->woman, $terms->aboveExemptAge));
             }
         }
 
@@ -292,27 +330,45 @@ final class SalaryCalculator
     }
 
     /**
-     * Components the administrator leaves to be typed on each offer, and nobody has yet.
+     * What the administrator leaves to be typed on each offer and nobody has yet: every amount where the CTC is added up from
+     * them, and always the figures the formulas read.
      *
      * @return array<int, string>
      */
-    private function notTyped(SalaryTerms $terms): array
+    private function notTyped(SalaryTerms $terms, bool $addsUp): array
     {
-        $open = array_filter($terms->components, fn (array $component): bool => $component['calculation'] === SalaryCalculation::PerOffer->value && ! isset($terms->amounts[$component['key']]));
+        $open = array_filter($terms->components, fn (array $component): bool => $component['calculation'] === SalaryCalculation::PerOffer->value && ! isset($terms->amounts[$component['key']])
+            && ($addsUp || $component['type'] === SalaryComponentType::Input->value));
 
-        return array_values(array_map(fn (array $component): string => "{$component['name']} is typed on each offer and has no amount yet.", $open));
+        return array_values(array_map(fn (array $component): string => $component['type'] === SalaryComponentType::Input->value
+            ? "{$component['name']} is typed on each offer and is not yet, so the formulas read it as 0."
+            : "{$component['name']} is typed on each offer and has no amount yet.", $open));
     }
 
     /**
-     * Components that ask for more than the CTC has are paid in full all the same, so it is said.
+     * Components that ask for more than the CTC has are paid in full all the same, and a formula may leave some of it, so
+     * both are said.
      */
-    private function tooMuch(SalaryTerms $terms, float $inside): ?string
+    private function offTheCtc(SalaryTerms $terms, float $inside): ?string
     {
         $month = round($terms->ctc / 12, 2);
+        $more = round($inside - $month, 2);
 
-        return round($inside - $month, 2) >= 1
-            ? 'This comes to '.self::money(round($inside)).' a month, '.self::money(round($inside - $month)).' more than the CTC. Raise the CTC, or lower a percentage or an amount in the salary structure.'
-            : null;
+        return match (true) {
+            $more >= 1 => 'This comes to '.self::money(round($inside)).' a month, '.self::money(round($more)).' more than the CTC. Raise the CTC, or lower a percentage or an amount in the salary structure.',
+            $more <= -1 => 'This comes to '.self::money(round($inside)).' a month, '.self::money(round(-$more)).' less than the CTC. Let one component take the rest of the CTC in the salary structure.',
+            default => null,
+        };
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function belowZero(SalaryTerms $terms, SalaryMonth $month): array
+    {
+        $names = array_column($terms->components, 'name', 'key');
+
+        return array_map(fn (string $key): string => "The formula of {$names[$key]} comes to less than zero here, so it is paid as 0.", $month->belowZero);
     }
 
     /**
@@ -334,10 +390,10 @@ final class SalaryCalculator
 
             $said[] = match ($item) {
                 StatutoryItem::ProvidentFund => $month->pfWages <= $rule->number('wage_ceiling') ? 'PF is left out. By law it is compulsory on wages up to '.self::money($rule->number('wage_ceiling')).' a month in a company it applies to (20 or more people).' : null,
-                StatutoryItem::StateInsurance => $month->esiWages <= StatutoryMath::insuranceCeiling($rule, $terms->withDisability) ? 'ESI is left out. By law it covers wages up to '.self::money(StatutoryMath::insuranceCeiling($rule, $terms->withDisability)).' a month where the scheme runs (10 or more people).' : null,
+                StatutoryItem::StateInsurance => $month->esiLimitWages <= StatutoryMath::insuranceCeiling($rule, $terms->withDisability) ? 'ESI is left out. By law it covers wages up to '.self::money(StatutoryMath::insuranceCeiling($rule, $terms->withDisability)).' a month where the scheme runs (10 or more people).' : null,
                 StatutoryItem::Gratuity => $terms->offers($item) ? 'Gratuity is left out of the breakup. The law still asks for it after '.(int) $rule->number('minimum_years', 5).' years of service ('.(int) $rule->number('fixed_term_minimum_years', 1).' on a fixed term).' : null,
-                StatutoryItem::StatutoryBonus => $terms->offers($item) && $month->wages <= $rule->number('eligibility_ceiling') ? 'The statutory bonus is left out. By law it is due every year on wages up to '.self::money($rule->number('eligibility_ceiling')).' a month.' : null,
-                StatutoryItem::ProfessionalTax => $this->rules->levies($item, $terms->state, $terms->on) && ($tax = $this->rules->for($item, $terms->state, $terms->on)) !== null && array_sum(StatutoryMath::professionalTax($month->gross(), $tax, $terms->woman)) > 0 ? "Professional tax is left out. {$state} levies it on this pay." : null,
+                StatutoryItem::StatutoryBonus => $terms->offers($item) && $month->bonusWages <= $rule->number('eligibility_ceiling') ? 'The statutory bonus is left out. By law it is due every year on wages up to '.self::money($rule->number('eligibility_ceiling')).' a month.' : null,
+                StatutoryItem::ProfessionalTax => $this->rules->levies($item, $terms->state, $terms->on) && ($tax = $this->rules->for($item, $terms->state, $terms->on)) !== null && array_sum(StatutoryMath::professionalTax($month->wagesFor(SalaryCount::ProfessionalTax), $tax, $terms->woman, $terms->aboveExemptAge)) > 0 ? "Professional tax is left out. {$state} levies it on this pay." : null,
                 StatutoryItem::LabourWelfareFund => $this->rules->levies($item, $terms->state, $terms->on) ? "The labour welfare fund is left out. {$state} asks for it." : null,
             };
         }

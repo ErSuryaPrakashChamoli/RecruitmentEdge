@@ -29,6 +29,7 @@ final class TenantTasks
         'interview-slots:expire' => 'automation',
         'jobs:sync-distributions' => 'integrations',
         'communications:send-reminders' => 'communications',
+        'joinings:remind-details' => 'notifications',
         'recruitment:automation:dispatch' => 'automation',
         'recruitment:automation:process' => 'automation',
         'recruitment:automation:cleanup' => 'automation',

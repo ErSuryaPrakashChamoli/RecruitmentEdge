@@ -44,6 +44,27 @@ test('a number becomes the full international number of the country it is read i
     'a country without a rule, with the code' => ['RU', '+7 912 123 4567', '+79121234567'],
 ]);
 
+test('a number typed for an Indian client has ten digits, or starts with + when it is from abroad', function (string $typed, ?string $kept): void {
+    expect(PhoneNumber::isMobile($typed, 'IN'))->toBe($kept !== null)
+        ->and(PhoneNumber::isContact($typed, 'IN'))->toBe($kept !== null)
+        ->and(PhoneNumber::isMobile((string) PhoneNumber::stored($typed, 'IN'), 'IN'))->toBe($kept !== null)
+        ->and($kept === null || PhoneNumber::stored($typed, 'IN') === $kept)->toBeTrue();
+})->with([
+    'ten digits' => ['98765 43210', '9876543210'],
+    'with 0 in front' => ['098765 43210', '9876543210'],
+    'with +91 in front' => ['+91 98765 43210', '9876543210'],
+    'from abroad with +' => ['+94 71 234 5678', '+94712345678'],
+    'eleven digits' => ['97172347345', null],
+    'eleven digits that would be a number in Sri Lanka' => ['94712345678', null],
+    'twelve digits that would be a number in the Emirates' => ['971501234567', null],
+]);
+
+test('only an Indian client\'s form holds a mobile number to ten digits', function (): void {
+    expect(PhoneNumber::formRule('IN')['digits'])->toBe(10)
+        ->and(PhoneNumber::formRule('AE')['digits'])->toBeNull()
+        ->and(PhoneNumber::isMobile('919876543210', 'AE'))->toBeTrue();
+});
+
 test('a message to a number abroad goes to that number, not to an Indian one made of its last ten digits', function (): void {
     $candidate = Candidate::factory()->create(['mobile' => '+971 50 123 4567']);
 

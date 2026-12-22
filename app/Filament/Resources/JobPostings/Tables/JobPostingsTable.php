@@ -15,7 +15,6 @@ class JobPostingsTable
     {
         return $table
             ->modifyQueryUsing(fn ($query) => $query->with('requisition')->withCount(['applications', 'distributions as live_channels_count' => fn ($q) => $q->where('status', 'published')]))
-            ->defaultSort('updated_at', 'desc')
             ->columns([
                 TextColumn::make('title')->searchable()->sortable()->description(fn (JobPosting $record) => $record->requisition?->code),
                 TextColumn::make('status')->badge()->formatStateUsing(fn (JobPostingStatus $state) => $state->label())->color(fn (JobPostingStatus $state) => $state->color()),

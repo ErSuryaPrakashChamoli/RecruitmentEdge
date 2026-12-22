@@ -15,6 +15,7 @@ use App\Filament\Resources\Candidates\Pages\ViewCandidate;
 use App\Models\AuditLog;
 use App\Models\CandidateDocument;
 use App\Models\CandidateJoining;
+use App\Models\CandidateOnboardingDetail;
 use App\Models\Employee;
 use App\Models\HumiqHandover;
 use App\Models\InboundWebhookEvent;
@@ -101,9 +102,8 @@ test('a hand-over after the offer events goes out after them, in order, for the 
     app(OfferService::class)->moveTo($offer->fresh(), OfferStatus::Accepted, $this->humiq->releaser);
     $joining = CandidateJoining::query()->where('offer_id', $offer->id)->sole();
     app(CandidateJoiningService::class)->confirm($joining);
-    $joining->refresh()->update(['documents_status' => DocumentStatus::Submitted]);
-    HumiqWorld::fillOnboarding($joining);
-    CandidateDocument::factory()->create(['candidate_id' => $joining->candidateApplication->candidate_id, 'document_type' => DocumentType::IdProof, 'status' => DocumentStatus::Submitted]);
+    HumiqWorld::fillOnboarding($joining->refresh());
+    CandidateDocument::factory()->create(['candidate_id' => $joining->candidateApplication->candidate_id, 'document_type' => DocumentType::IdProof, 'status' => DocumentStatus::Verified]);
 
     app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin);
 
@@ -121,7 +121,8 @@ test('RMS\'s checks hold a hand-over back until its own steps are complete', fun
         ->and(Http::recorded())->toHaveCount(0);
 })->with([
     'joining not confirmed by the candidate' => [fn (CandidateJoining $joining) => $joining->forceFill(['status' => JoiningStatus::Expected, 'confirmed_at' => null])->save(), 'has not confirmed joining'],
-    'joining documents not submitted' => [fn (CandidateJoining $joining) => $joining->forceFill(['documents_status' => DocumentStatus::Pending])->save(), 'documents are not submitted'],
+    'a document nobody verified' => [fn () => CandidateDocument::query()->where('document_type', DocumentType::AddressProof)->sole()->update(['status' => DocumentStatus::Submitted]), 'Not verified yet: Address Proof.'],
+    'details nobody verified' => [fn () => CandidateOnboardingDetail::query()->sole()->update(['details_verified_at' => null]), 'details are not verified yet'],
     'joining date in the past' => [fn (CandidateJoining $joining) => $joining->forceFill(['expected_doj' => '2026-12-13'])->save(), 'joining date has passed'],
     'offer withdrawn' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['status' => OfferStatus::Withdrawn])->save(), 'offer is not accepted'],
     'offer without a CTC' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['offered_ctc' => null])->save(), 'The offer has no CTC'],
@@ -130,10 +131,11 @@ test('RMS\'s checks hold a hand-over back until its own steps are complete', fun
 
 test('the connection\'s hand-over settings decide which of RMS\'s preboarding steps are required', function (): void {
     $joining = HumiqWorld::readyForHandover();
-    lifecycleFixture(fn () => $joining->forceFill(['status' => JoiningStatus::Expected, 'confirmed_at' => null, 'documents_status' => DocumentStatus::Pending])->save());
+    lifecycleFixture(fn () => $joining->forceFill(['status' => JoiningStatus::Expected, 'confirmed_at' => null])->save());
+    CandidateDocument::query()->where('document_type', DocumentType::AddressProof)->sole()->update(['status' => DocumentStatus::Submitted]);
     $handovers = app(HumiqHandovers::class);
 
-    expect(HumiqHandovers::checks($this->humiq->connection))->toBe(['requires_confirmed_joining' => true, 'documents' => 'submitted',
+    expect(HumiqHandovers::checks($this->humiq->connection))->toBe(['requires_confirmed_joining' => true, 'documents' => 'verified',
         'details' => ['personal', 'address', 'family', 'emergency_contact', 'education', 'previous_employment', 'statutory', 'documents', 'reporting_manager', 'shift', 'grade', 'employee_category']])
         ->and($handovers->problems($joining->fresh()))->toHaveCount(2);
 
@@ -299,7 +301,7 @@ test('document.correction_requested marks the file for a new upload and keeps it
 
     Storage::disk('local')->put('humiq-fixture/id-proof-2.pdf', "%PDF-1.4 clear scan\n");
     CandidateDocument::factory()->create(['candidate_id' => $handover->candidate_id, 'candidate_joining_id' => $handover->candidate_joining_id, 'document_type' => DocumentType::IdProof,
-        'file_path' => 'humiq-fixture/id-proof-2.pdf', 'status' => DocumentStatus::Submitted]);
+        'file_path' => 'humiq-fixture/id-proof-2.pdf', 'status' => DocumentStatus::Verified]);
     app(HumiqHandovers::class)->handOver($handover->joining->fresh(), $this->humiq->admin);
 
     expect(array_column(HumiqWorld::sentEvents()[1]['data']['documents'], 'sha256'))->toBe([hash('sha256', "%PDF-1.4 clear scan\n")]);

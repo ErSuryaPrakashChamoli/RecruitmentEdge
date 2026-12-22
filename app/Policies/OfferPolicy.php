@@ -33,9 +33,21 @@ class OfferPolicy
         return $user->can('offers.manage') && $this->isInScope($user, $offer);
     }
 
+    /**
+     * Once the approvers have agreed to its salary, whoever manages the offer sends it out themselves (owner, 2026-12-21).
+     */
     public function release(User $user, Offer $offer): bool
     {
-        return $user->can('offers.release') && $this->isInScope($user, $offer);
+        return ($user->can('offers.release') || ($user->can('offers.manage') && $offer->hasApprovedSalary()))
+            && $this->isInScope($user, $offer);
+    }
+
+    /**
+     * Sending its salary for approval, or taking it back from there.
+     */
+    public function sendForApproval(User $user, Offer $offer): bool
+    {
+        return $this->update($user, $offer);
     }
 
     /**

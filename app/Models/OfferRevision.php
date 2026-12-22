@@ -6,21 +6,24 @@ use App\Enums\OfferRevisionStatus;
 use App\Models\Casts\StoredJson;
 use App\Models\Concerns\BelongsToTenant;
 use App\Services\Salary\SalaryBreakup;
+use App\Services\SalaryApprovals\OfferedSalary;
 use Database\Factories\OfferRevisionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 /**
  * Phase 8.3: one set of offer terms — the original release or a later revision. Written only by
  * OfferService. The terms never change once written; only the status moves on (a pending revision
- * is released or cancelled, a released one is superseded).
+ * is released or cancelled, a released one is superseded). While its salary is with the approvers
+ * they may still change that (SalaryApprovals, which keeps what each of them changed).
  */
 #[Fillable([
     'offer_id', 'revision', 'status', 'designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary',
-    'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'reason', 'requested_by', 'decided_by', 'decided_at',
+    'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details', 'reason', 'requested_by', 'decided_by', 'decided_at',
 ])]
 class OfferRevision extends Model
 {
@@ -32,12 +35,12 @@ class OfferRevision extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body'];
+    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
 
     /**
      * @var array<int, string>
      */
-    private const array STORED_AS_JSON = ['salary_options', 'salary_breakup'];
+    private const array STORED_AS_JSON = ['salary_options', 'salary_breakup', 'letter_details'];
 
     /**
      * @var array<int, string>
@@ -54,6 +57,7 @@ class OfferRevision extends Model
             'joining_bonus' => 'decimal:2',
             'salary_options' => StoredJson::class,
             'salary_breakup' => StoredJson::class,
+            'letter_details' => StoredJson::class,
             'offer_expiry' => 'date',
             'expected_joining_date' => 'date',
             'decided_at' => 'datetime',
@@ -63,7 +67,9 @@ class OfferRevision extends Model
     protected static function booted(): void
     {
         static::updating(function (self $revision): void {
-            if (array_diff(array_keys($revision->getDirty()), self::MUTABLE) !== []) {
+            $isWithApprovers = $revision->getOriginal('status') === OfferRevisionStatus::AwaitingApproval;
+
+            if (array_diff(array_keys($revision->getDirty()), self::MUTABLE, $isWithApprovers ? OfferedSalary::TERMS : []) !== []) {
                 throw new LogicException('Offer revision terms are immutable — request a new revision.');
             }
         });
@@ -91,6 +97,16 @@ class OfferRevision extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class)->withTrashed();
+    }
+
+    /**
+     * The request to approve its salary; none where it changes no pay, or where salaries need no approval.
+     *
+     * @return HasOne<SalaryApproval, $this>
+     */
+    public function salaryApproval(): HasOne
+    {
+        return $this->hasOne(SalaryApproval::class);
     }
 
     public function breakup(): ?SalaryBreakup

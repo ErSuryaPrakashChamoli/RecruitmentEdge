@@ -149,7 +149,6 @@ class SupportWorkspace extends Page implements HasTable
 
         return $table
             ->query(fn (): Builder => app(Workspace::class)->people($this->grantId, self::operator()))
-            ->defaultSort('users.name')
             ->columns([
                 TextColumn::make('name')->description(fn (User $record): string => $record->email),
                 TextColumn::make('membership_status')->label('Access')->badge()

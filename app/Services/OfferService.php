@@ -7,6 +7,7 @@ use App\Enums\CandidateStage;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
+use App\Enums\SalaryApprovalStatus;
 use App\Events\OfferAccepted;
 use App\Events\OfferReleased;
 use App\Events\OfferRevisionReleased;
@@ -19,6 +20,7 @@ use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
+use App\Models\SalaryApproval;
 use App\Models\SalaryStructure;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
@@ -29,6 +31,8 @@ use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Openings\RequisitionOpenings;
 use App\Services\Salary\OfferSalary;
+use App\Services\SalaryApprovals\OfferedSalary;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -44,6 +48,10 @@ use Throwable;
  * CTC (OfferCompensation), the figure HumIQ receives, and the salary breakup is always worked out here from that CTC
  * (Salary\OfferSalary), never taken from a form. There are never more offers than the requisition has openings: raising,
  * releasing and accepting one each ask RequisitionOpenings, which a transaction locks before the application.
+ *
+ * Where the administrator set levels of approval (SalaryApprovals; owner, 2026-12-21), the whole salary is approved before
+ * the offer moves on from Draft: propose() makes the offer and sends its salary to the approvers, sendOut() takes it to the
+ * candidate afterwards, with exactly what they approved.
  */
 class OfferService
 {
@@ -80,6 +88,8 @@ class OfferService
         private readonly HumiqCatalogues $humiqLists,
         private readonly OfferSalary $salary,
         private readonly RequisitionOpenings $openings,
+        private readonly SalaryApprovals $approvals,
+        private readonly OfferLetterDetails $letterDetails,
     ) {}
 
     /**
@@ -149,12 +159,16 @@ class OfferService
 
             $this->openings->ensurePlace($application, OpeningStep::Offered);
 
+            if (($attributes['status'] ?? OfferStatus::Draft) !== OfferStatus::Draft && $this->approvals->areNeeded()) {
+                throw new DomainException('The salary of an offer has to be approved first, so a new offer starts as a draft.');
+            }
+
             $this->checkHumiqChoices(new Offer, $attributes);
             $this->checkChoices(new Offer, $attributes);
             $this->checkWording(new Offer, $attributes, (bool) $actor?->user?->can('offer-letters.manage'));
 
             $offer = Offer::query()->create([
-                ...$this->salary->settle($attributes, $application),
+                ...$this->salary->settle(self::withCleanDetails($attributes), $application),
                 'status' => $attributes['status'] ?? OfferStatus::Draft,
                 'created_by' => $attributes['created_by'] ?? $actor?->id,
             ]);
@@ -188,6 +202,103 @@ class OfferService
     }
 
     /**
+     * "Send salary for approval" on a new offer: it stays a draft, and the candidate where they are, until the levels have
+     * approved its salary.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function propose(array $attributes, User $actor, ?string $note = null): Offer
+    {
+        $requisitionId = $this->applicationFor($attributes)->requisition_id;
+
+        return DB::transaction(function () use ($requisitionId, $attributes, $actor, $note): Offer {
+            $this->openings->lock($requisitionId);
+            $offer = $this->create($attributes, $actor->employee);
+            $this->sendForApproval($offer, $actor, $note);
+
+            return $offer;
+        });
+    }
+
+    /**
+     * Sends the salary of an offer that did not go out yet to the first level, worked out with the structure and the rules
+     * as they are now. From here on only the approvers change it.
+     */
+    public function sendForApproval(Offer $offer, User $actor, ?string $note = null): SalaryApproval
+    {
+        if (! $actor->can('sendForApproval', $offer)) {
+            throw new DomainException('You are not allowed to send this salary for approval.');
+        }
+
+        return DB::transaction(function () use ($offer, $actor, $note): SalaryApproval {
+            RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
+            RowLock::fresh($offer);
+
+            if (! $offer->termsAreEditable()) {
+                throw new DomainException("This offer is {$offer->status->label()}; its salary can only change through a revision.");
+            }
+
+            if (($held = $this->approvals->holding($offer)) !== null) {
+                throw new DomainException($held->status === SalaryApprovalStatus::Approved ? 'The salary of this offer is approved already.' : 'The salary of this offer is '.SalaryApprovals::whereItWaits($held).' already.');
+            }
+
+            $offer->update(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), OfferedSalary::TERMS));
+
+            return $this->approvals->open($offer, null, $actor, $note);
+        });
+    }
+
+    /**
+     * The pay an approver wants instead, written onto the offer or the revision they decide on. For SalaryApprovalService,
+     * inside its transaction; whatever else is in $pay is ignored.
+     *
+     * @param  array<string, mixed>  $pay  any of OfferedSalary::PAY
+     */
+    public function changeProposedSalary(SalaryApproval $approval, array $pay): OfferedSalary
+    {
+        $pay = Arr::only($pay, OfferedSalary::PAY);
+        $offer = $approval->offer;
+        $proposal = $approval->revision ?? $offer;
+
+        $this->checkChoices($proposal, $pay);
+        $terms = $this->salary->settle($proposal instanceof OfferRevision ? [...OfferRevision::termsOf($proposal), ...$pay] : $pay, $offer->candidateApplication, $offer);
+        $proposal->update(Arr::only($terms, OfferedSalary::TERMS));
+
+        $salary = OfferedSalary::of($proposal);
+        SalaryApprovals::ensureComplete($salary);
+
+        return $salary;
+    }
+
+    /**
+     * Every level approved the salary of a revision: it waits for its release now.
+     */
+    public function approveRevision(OfferRevision $revision): void
+    {
+        $revision->update(['status' => OfferRevisionStatus::Pending]);
+    }
+
+    /**
+     * An offer whose salary is approved goes to the candidate, whether or not it was initiated before.
+     */
+    public function sendOut(Offer $offer, ?Employee $actor = null, ?string $remarks = null): Offer
+    {
+        $requisitionId = $offer->candidateApplication->requisition_id;
+
+        return DB::transaction(function () use ($offer, $actor, $remarks, $requisitionId): Offer {
+            $this->openings->lock($requisitionId);
+            RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
+            RowLock::fresh($offer);
+
+            if ($offer->status === OfferStatus::Draft) {
+                $this->moveTo($offer, OfferStatus::Initiated, $actor);
+            }
+
+            return $this->moveTo($offer, OfferStatus::Released, $actor, $remarks);
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $attributes
      */
     private function applicationFor(array $attributes): CandidateApplication
@@ -203,7 +314,7 @@ class OfferService
         ?string $remarks = null,
         ?RecruitmentRejectionReason $rejectionReason = null,
     ): Offer {
-        if ($to === OfferStatus::Released && ! $this->canRelease($actor)) {
+        if ($to === OfferStatus::Released && ! $this->canRelease($actor) && ! ($offer->hasApprovedSalary() && $actor?->user?->can('release', $offer))) {
             throw new DomainException('Releasing an offer requires the offers.release permission.');
         }
 
@@ -237,11 +348,22 @@ class OfferService
                 $this->openings->ensurePlace($offer->candidateApplication, $openingStep);
             }
 
+            $goesOut = in_array($to, [OfferStatus::Initiated, OfferStatus::Released], true);
+
+            if ($goesOut && ($blocker = $this->approvals->blocker($offer)) !== null) {
+                throw new DomainException($blocker);
+            }
+
             if ($to === OfferStatus::Released && ($blocker = OfferCompensation::blocker($offer)) !== null) {
                 throw new DomainException("{$blocker} Open the offer, check the pay and save it before releasing it.");
             }
 
-            if ($to === OfferStatus::Released) {
+            if ($to === OfferStatus::Released && ($blocker = $this->letterDetails->blocker($offer)) !== null) {
+                throw new DomainException("{$blocker} Open the offer and fill them in before releasing it.");
+            }
+
+            // An approved salary goes out as it was approved.
+            if ($to === OfferStatus::Released && $this->approvals->holding($offer) === null) {
                 // Worked out once more with the structure and the rules as they are now; from here on it stays.
                 $offer->fill(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), ['offered_ctc', 'variable_salary', 'fixed_salary', 'salary_options', 'salary_breakup']));
             }
@@ -257,6 +379,10 @@ class OfferService
                 'changed_by' => $actor?->id,
                 'remarks' => $remarks,
             ]);
+
+            if (! $goesOut) {
+                $this->approvals->closeOpen($offer, "The offer is {$to->label()}.", $actor?->user?->id);
+            }
 
             $this->syncApplicationStage($offer, $to, $actor, $rejectionReason);
 
@@ -290,6 +416,7 @@ class OfferService
      * hash already issued); released terms change only through requestRevision()/releaseRevision().
      * What is chosen for HumIQ (Offer::HUMIQ) is no term: HumIQ hears of a change once the offer is released.
      * The letter's own wording changes only with an actor who may write it (OfferPolicy::customizeLetter).
+     * A salary that is with the approvers, or approved, stays as it is; the rest of the offer may still change.
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -308,7 +435,17 @@ class OfferService
             $this->checkHumiqChoices($offer, $attributes);
             $this->checkChoices($offer, $attributes);
             $this->checkWording($offer, $attributes, (bool) $actor?->can('customizeLetter', $offer));
-            $offer->update($this->salary->settle($attributes, $offer->candidateApplication, $offer));
+            // A grade chosen for HumIQ is no term, but a salary structure can go by it.
+            $mayChangePay = $changesTerms || ($offer->termsAreEditable() && array_intersect_key($attributes, Offer::HUMIQ) !== []);
+            $held = $mayChangePay ? $this->approvals->holding($offer) : null;
+
+            // What was not touched is not worked out again: the structure or a rule may have changed since the approval.
+            if ($held !== null && $this->salary->changesNothing($offer, $attributes)) {
+                $attributes = Arr::except($attributes, [...OfferSalary::DEPENDS_ON, 'fixed_salary', 'salary_breakup']);
+            }
+
+            $attributes = $this->salary->settle(self::withCleanDetails($attributes), $offer->candidateApplication, $offer);
+            $offer->update($held !== null ? $this->approvals->withoutTheSalary($offer, $held, $attributes) : $attributes);
 
             if ($offer->wasChanged(array_keys(Offer::HUMIQ)) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
                 $this->humiq->offerRevised($offer);
@@ -339,7 +476,7 @@ class OfferService
      *
      * @param  array<string, mixed>  $attributes
      */
-    private function checkChoices(Offer $offer, array $attributes): void
+    private function checkChoices(Offer|OfferRevision $offer, array $attributes): void
     {
         foreach (['salary_structure_id' => [SalaryStructure::class, 'salary structure'], 'offer_letter_template_id' => [OfferLetterTemplate::class, 'offer letter']] as $column => [$model, $name]) {
             $chosen = $attributes[$column] ?? null;
@@ -359,6 +496,33 @@ class OfferService
     {
         if (! $mayCustomize && array_key_exists('offer_letter_body', $attributes) && $attributes['offer_letter_body'] !== $offer->offer_letter_body) {
             throw new DomainException('Only someone who manages the offer letters can change their wording. Choose one of the approved letters instead.');
+        }
+    }
+
+    /**
+     * What the letter names (OfferLetterDetails), as it is worth keeping.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private static function withCleanDetails(array $attributes): array
+    {
+        return array_key_exists('letter_details', $attributes)
+            ? [...$attributes, 'letter_details' => OfferLetterDetails::clean($attributes['letter_details'])]
+            : $attributes;
+    }
+
+    /**
+     * Revised terms come with a letter of their own, which has no blanks either.
+     *
+     * @param  array<string, mixed>  $terms  as OfferRevision::termsOf() gives them
+     */
+    private function ensureLetterIsComplete(Offer $offer, array $terms): void
+    {
+        $revised = (new Offer)->setRawAttributes($offer->getAttributes())->forceFill($terms);
+
+        if (($blocker = $this->letterDetails->blocker($revised)) !== null) {
+            throw new DomainException("{$blocker} Fill them in with the revision.");
         }
     }
 
@@ -402,13 +566,15 @@ class OfferService
                 throw new DomainException("Only a released offer can be revised (this one is {$offer->status->label()}). Edit a draft directly; an accepted offer is final.");
             }
 
-            if ($offer->revisions()->where('status', OfferRevisionStatus::Pending->value)->exists()) {
-                throw new DomainException('A revision of this offer is already awaiting release.');
+            if (($open = $offer->revisions()->whereIn('status', OfferRevisionStatus::open())->first()) !== null) {
+                throw new DomainException($open->status === OfferRevisionStatus::Pending
+                    ? 'A revision of this offer is already awaiting release.'
+                    : 'A revision of this offer is already waiting for approval of its salary.');
             }
 
             $this->checkChoices($offer, $terms);
             $this->checkWording($offer, $terms, $actor->can('customizeLetter', $offer));
-            $terms = $this->salary->settle($terms, $offer->candidateApplication, $offer);
+            $terms = $this->salary->settle(self::withCleanDetails($terms), $offer->candidateApplication, $offer);
             $inForce = OfferRevision::termsOf($offer);
 
             if ($offer->revisions()->doesntExist()) {
@@ -422,11 +588,14 @@ class OfferService
             }
 
             $proposed = [...$inForce, ...Arr::only($terms, OfferRevision::TERMS)];
+            $this->ensureLetterIsComplete($offer, $proposed);
+            // A new date or letter needs no approval; another salary does.
+            $needsApproval = $this->approvals->areNeeded() && ! OfferedSalary::fromArray($proposed)->isSameAs(OfferedSalary::of($offer));
 
             $revision = $offer->revisions()->create([
                 ...$proposed,
                 'revision' => (int) $offer->revisions()->max('revision') + 1,
-                'status' => OfferRevisionStatus::Pending,
+                'status' => $needsApproval ? OfferRevisionStatus::AwaitingApproval : OfferRevisionStatus::Pending,
                 'reason' => mb_substr($reason, 0, 255),
                 'requested_by' => $actor->id,
             ]);
@@ -435,7 +604,9 @@ class OfferService
                 'revision' => $revision->revision, 'changed_terms' => OfferRevision::differences($inForce, OfferRevision::termsOf($revision->fresh())), 'reason' => $revision->reason, 'by_user_id' => $actor->id,
             ]);
 
-            OfferRevisionRequested::dispatch($offer->id, $revision->id, $actor->id);
+            $needsApproval
+                ? $this->approvals->open($offer, $revision, $actor, $reason)
+                : OfferRevisionRequested::dispatch($offer->id, $revision->id, $actor->id);
 
             return $revision;
         });
@@ -463,7 +634,9 @@ class OfferService
             $current = OfferRevision::query()->whereKey($revision->id)->lockForUpdate()->firstOrFail();
 
             if ($current->status !== OfferRevisionStatus::Pending) {
-                throw new DomainException("This revision is already {$current->status->label()}.");
+                throw new DomainException($current->status === OfferRevisionStatus::AwaitingApproval
+                    ? 'The salary of this revision has to be approved first.'
+                    : "This revision is already {$current->status->label()}.");
             }
 
             if ($offer->status !== OfferStatus::Released) {
@@ -471,7 +644,13 @@ class OfferService
             }
 
             $terms = OfferRevision::termsOf($current);
+            $this->ensureLetterIsComplete($offer, $terms);
             $changed = OfferRevision::differences(OfferRevision::termsOf($offer), $terms);
+
+            // One asked for before the administrator set the levels has not been through them.
+            if ($this->approvals->areNeeded() && ! OfferedSalary::of($current)->isSameAs(OfferedSalary::of($offer)) && $current->salaryApproval?->status !== SalaryApprovalStatus::Approved) {
+                throw new DomainException('The salary of this revision was never approved. Cancel it and request it again, so that it goes to the approvers.');
+            }
 
             $offer->revisions()->where('status', OfferRevisionStatus::Released->value)->get()
                 ->each(fn (OfferRevision $previous) => $previous->update(['status' => OfferRevisionStatus::Superseded]));
@@ -510,13 +689,20 @@ class OfferService
         }
 
         return DB::transaction(function () use ($revision, $actor, $reason): OfferRevision {
+            RowLock::key(CandidateApplication::class, $revision->offer->candidate_application_id);
+            RowLock::key(Offer::class, $revision->offer_id);
             $current = OfferRevision::query()->whereKey($revision->id)->lockForUpdate()->firstOrFail();
 
-            if ($current->status !== OfferRevisionStatus::Pending) {
+            if (! in_array($current->status, OfferRevisionStatus::open(), true)) {
                 throw new DomainException("This revision is already {$current->status->label()}.");
             }
 
             $current->update(['status' => OfferRevisionStatus::Cancelled, 'decided_by' => $actor->id, 'decided_at' => now()]);
+
+            if ($current->salaryApproval?->status === SalaryApprovalStatus::Pending) {
+                $this->approvals->close($current->salaryApproval, trim($reason), $actor->id);
+            }
+
             AuditLog::record($current->offer, 'offer_revision_cancelled', null, ['revision' => $current->revision, 'reason' => mb_substr(trim($reason), 0, 255), 'by_user_id' => $actor->id]);
 
             return $current;

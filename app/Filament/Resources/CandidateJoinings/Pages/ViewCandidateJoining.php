@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CandidateJoinings\Pages;
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Models\CandidateJoining;
@@ -32,6 +33,7 @@ class ViewCandidateJoining extends ViewRecord
         return [
             CandidateJoiningsTable::onboardingDetailsAction(),
             RequestPreboardingAction::make(),
+            VerifyJoiningDetailsAction::make(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
             EditAction::make(),

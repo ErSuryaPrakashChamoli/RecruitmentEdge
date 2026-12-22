@@ -109,7 +109,7 @@ class InterviewWorkspace extends Page
             ? $this->unconfirmedInterviewsQuery()
             : $this->scopedInterviews();
 
-        $query->with(['candidateApplication.candidate', 'candidateApplication.requisition.designation', 'interviewer']);
+        $query->with(['candidateApplication.candidate', 'candidateApplication.requisition.designation', 'interviewer', 'feedback']);
 
         match ($this->activeView) {
             'today' => $query->whereDate('scheduled_at', MetricPeriod::now()->toDateString()),
@@ -143,7 +143,8 @@ class InterviewWorkspace extends Page
         return Action::make('reschedule')
             ->color('warning')
             ->icon('heroicon-o-calendar')
-            ->schema(InterviewsTable::rescheduleSchema())
+            ->fillForm(fn (array $arguments): array => InterviewsTable::rescheduleState($this->resolveInterview($arguments['record'])))
+            ->schema(fn (array $arguments): array => InterviewsTable::rescheduleSchema($this->resolveInterview($arguments['record'])))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performReschedule($this->resolveInterview($arguments['record']), $data));
     }
 
@@ -163,7 +164,7 @@ class InterviewWorkspace extends Page
             ->label('Complete')
             ->color('success')
             ->icon('heroicon-o-check-circle')
-            ->modalDescription('At least one feedback entry must be recorded before an interview can be completed.')
+            ->modalDescription('The interviewer\'s feedback must be in before an interview can be completed.')
             ->schema(fn (array $arguments): array => InterviewsTable::completeSchema($this->resolveInterview($arguments['record'])))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performComplete($this->resolveInterview($arguments['record']), $data));
     }
@@ -178,12 +179,16 @@ class InterviewWorkspace extends Page
             ->action(fn (array $arguments) => InterviewsTable::performNoShow($this->resolveInterview($arguments['record'])));
     }
 
+    /**
+     * For the interviewer of that interview only; the card shows the button to nobody else.
+     */
     public function addFeedbackAction(): Action
     {
         return Action::make('addFeedback')
             ->label('Add Feedback')
             ->icon('heroicon-o-chat-bubble-left-right')
-            ->schema(fn (array $arguments): array => InterviewsTable::feedbackSchema($this->resolveInterview($arguments['interviewId'])->ratingScorecard()->snapshot()))
+            ->visible(fn (array $arguments): bool => InterviewsTable::canAddFeedback($this->resolveInterview($arguments['interviewId'])))
+            ->schema(fn (array $arguments): array => InterviewsTable::feedbackSchema($this->resolveInterview($arguments['interviewId'])))
             ->action(fn (array $arguments, array $data) => InterviewsTable::performAddFeedback(
                 $this->resolveInterview($arguments['interviewId']),
                 $data,
@@ -348,7 +353,7 @@ class InterviewWorkspace extends Page
     {
         return $this->scopedInterviews()
             ->whereDate('scheduled_at', $this->selectedDate)
-            ->with(['candidateApplication.candidate', 'candidateApplication.requisition.designation', 'interviewer'])
+            ->with(['candidateApplication.candidate', 'candidateApplication.requisition.designation', 'interviewer', 'feedback'])
             ->orderBy('scheduled_at')
             ->get();
     }

@@ -115,6 +115,22 @@ function start() {
 
         return number.startsWith('+') ? /^\+\d{8,15}$/.test(number) && !(home && number.startsWith(`+${home.code}`)) : Boolean(home) && new RegExp(`^${home.pattern}$`).test(number);
     };
+    // An Indian client's numbers have ten digits (PhoneNumber::formRule): the box takes no more, and a 0 or +91 in front goes.
+    // A number that starts with + or 00 is from abroad. Returns what to say when something was not taken.
+    const holdMobile = (control, before) => {
+        const number = bareMobile(control.value);
+        if (!home?.digits || number.startsWith('+')) return '';
+        const digits = number.replace(/\D/g, '');
+        if (digits.length <= home.digits) {
+            if (control.value !== digits) control.value = digits;
+
+            return '';
+        }
+        // Too long from an earlier visit: it can still be made shorter.
+        if (control.value.length > before.length) control.value = before;
+
+        return `Only ${home.digits} digits, without ${home.code} in front.`;
+    };
     const amount = (text) => Number(text.replace(/[,\s]/g, ''));
     const [leastPay, mostPay] = form.dataset.pay.split('-').map(Number);
     const checks = {
@@ -594,11 +610,15 @@ function start() {
     const commaPlaces = new RegExp(`\\B${form.dataset.commaPlaces}`, 'g');
     const withCommas = (text) => text.replace(/\D/g, '').replace(/^0+/, '').replace(commaPlaces, ',');
 
+    let before = { control: null, text: '' };
+    form.addEventListener('beforeinput', (event) => { before = { control: event.target, text: event.target.value }; });
+
     form.addEventListener('input', (event) => {
+        const notTaken = event.target.type === 'tel' ? holdMobile(event.target, before.control === event.target ? before.text : '') : '';
         if (event.target.matches('[data-amount]')) event.target.value = withCommas(event.target.value);
         if (event.target.matches('[data-aadhaar]')) event.target.value = event.target.value.replace(/\D/g, '').slice(0, 12).replace(/(\d{4})(?=\d)/g, '$1 ');
         const field = event.target.closest('[data-field]');
-        if (field && $('[data-error]', field).textContent) say(field, whatIsWrong(field));
+        if (field && (notTaken || $('[data-error]', field).textContent)) say(field, notTaken || whatIsWrong(field));
         if (event.target.matches('[name$="[city]"]') && states[event.target.value.trim()]) {
             $('[name$="[state]"]', event.target.closest('[data-address]')).value = states[event.target.value.trim()];
         }

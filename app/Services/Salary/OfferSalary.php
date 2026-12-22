@@ -12,9 +12,11 @@ use App\Models\Offer;
 use App\Models\OfferRevision;
 use App\Models\SalaryStructure;
 use App\Services\ClientRegion;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferCompensation;
 use App\Services\OfferPosition;
+use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use DomainException;
 
@@ -35,7 +37,15 @@ final class OfferSalary
      */
     public const array DEPENDS_ON = ['designation_id', 'location_id', 'offered_ctc', 'variable_salary', 'salary_structure_id', 'salary_options', 'expected_joining_date'];
 
-    public function __construct(private readonly SalaryCalculator $calculator) {}
+    /**
+     * What is chosen for HumIQ and a formula can read, by the offer's column. No terms: once the offer is released a change
+     * of them alters nothing in the breakup.
+     *
+     * @var array<string, string> column => name in formulas
+     */
+    public const array PLACED = ['humiq_company_code' => 'company', 'humiq_grade_code' => 'grade', 'humiq_level_code' => 'level'];
+
+    public function __construct(private readonly SalaryCalculator $calculator, private readonly HumiqCatalogues $humiq) {}
 
     /**
      * The terms with the pay (OfferCompensation) and the breakup they lead to. Terms a breakup does not follow from leave it
@@ -50,11 +60,11 @@ final class OfferSalary
     {
         unset($terms['salary_breakup']);
 
-        if (array_intersect(array_keys($terms), self::DEPENDS_ON) === []) {
+        if (array_intersect(array_keys($terms), self::DEPENDS_ON) === [] && ! $this->isPlacedAnew($terms, $application, $offer)) {
             return OfferCompensation::settle($terms, $offer);
         }
 
-        $wanted = [...($offer !== null ? OfferRevision::termsOf($offer) : []), ...$terms];
+        $wanted = [...($offer !== null ? [...OfferRevision::termsOf($offer), ...$offer->only(array_keys(self::PLACED))] : []), ...$terms];
 
         if ($this->staysAsReleased($offer, $terms)) {
             return [...OfferCompensation::settle($terms, $offer), 'salary_options' => $offer->salary_options, 'salary_breakup' => $offer->salary_breakup];
@@ -87,19 +97,43 @@ final class OfferSalary
     }
 
     /**
+     * Whether these terms choose something else for HumIQ that the offer's structure goes by, while its pay may still change.
+     * The form sends the choice with every save: what stays as it was is no reason to work the pay out again.
+     *
+     * @param  array<string, mixed>  $terms  any of self::PLACED
+     */
+    private function isPlacedAnew(array $terms, CandidateApplication $application, ?Offer $offer): bool
+    {
+        if ($offer === null || ! $offer->termsAreEditable()) {
+            return false;
+        }
+
+        $changed = array_filter(self::PLACED, fn (string $column): bool => array_key_exists($column, $terms) && (string) $terms[$column] !== (string) $offer->getAttribute($column), ARRAY_FILTER_USE_KEY);
+        $structure = $changed !== [] ? $this->structure($offer->salary_structure_id, $this->position($offer->only(self::DEPENDS_ON), $application)) : null;
+
+        return $structure !== null && array_intersect($changed, self::namesIn($structure)) !== [];
+    }
+
+    /**
      * Whether a released offer keeps the pay it was released with, because these terms change nothing it follows from.
      *
      * @param  array<string, mixed>  $terms  any of Offer::TERMS
      */
     public function staysAsReleased(?Offer $offer, array $terms): bool
     {
-        if ($offer === null || $offer->termsAreEditable()) {
-            return false;
-        }
+        return $offer !== null && ! $offer->termsAreEditable() && $this->changesNothing($offer, $terms);
+    }
 
-        $released = OfferRevision::termsOf($offer);
+    /**
+     * Whether these terms leave everything the offer's breakup follows from as it is.
+     *
+     * @param  array<string, mixed>  $terms  any of Offer::TERMS
+     */
+    public function changesNothing(Offer $offer, array $terms): bool
+    {
+        $now = OfferRevision::termsOf($offer);
 
-        return array_intersect(OfferRevision::differences($this->comparable($released), $this->comparable([...$released, ...$terms])), self::DEPENDS_ON) === [];
+        return array_intersect(OfferRevision::differences($this->comparable($now), $this->comparable([...$now, ...$terms])), self::DEPENDS_ON) === [];
     }
 
     /**
@@ -113,7 +147,7 @@ final class OfferSalary
             return null;
         }
 
-        $parts = VariablePay::of($structure->components, self::amount($terms['offered_ctc'] ?? null), $this->options($terms['salary_options'] ?? null, $structure)['amounts'] ?? [], $this->about($structure, $position));
+        $parts = VariablePay::of($structure->components, self::amount($terms['offered_ctc'] ?? null), $this->options($terms['salary_options'] ?? null, $structure)['amounts'] ?? [], $this->about($structure, $position, null, $terms));
 
         return $parts !== null ? (float) array_sum($parts) : null;
     }
@@ -122,7 +156,7 @@ final class OfferSalary
      * The breakup these terms lead to, or null when there is nothing to break up: no CTC or amounts yet, no salary
      * structure, or a CTC that is all variable pay where that comes out of it.
      *
-     * @param  array<string, mixed>  $terms  self::DEPENDS_ON
+     * @param  array<string, mixed>  $terms  self::DEPENDS_ON and self::PLACED
      *
      * @throws DomainException when it cannot be worked out with the structure
      */
@@ -139,7 +173,21 @@ final class OfferSalary
             default => $ctc <= 0 || ($variable >= $ctc && SalaryStructureDefinition::variableIsInsideCtc($structure->statutory)),
         };
 
-        return $nothingYet ? null : $this->withStructure($structure, $ctc, $variable, $terms['salary_options'] ?? null, self::location($position), $terms['expected_joining_date'] ?? null, $position);
+        return $nothingYet ? null : $this->withStructure($structure, $ctc, $variable, $terms['salary_options'] ?? null, self::location($position), $terms['expected_joining_date'] ?? null, $position, $terms)
+            ->withWarnings($this->notChosen($structure, $terms));
+    }
+
+    /**
+     * What a formula of the structure reads and nobody has chosen on the offer. The payroll will know it, and pay accordingly.
+     *
+     * @param  array<string, mixed>  $terms  self::PLACED
+     * @return array<int, string>
+     */
+    private function notChosen(SalaryStructure $structure, array $terms): array
+    {
+        $open = array_filter($this->about($structure, new OfferPosition, null, $terms), fn (?string $code, string $name): bool => in_array($name, self::PLACED, true) && blank($code) && in_array($name, self::namesIn($structure), true), ARRAY_FILTER_USE_BOTH);
+
+        return array_map(fn (string $name): string => "This salary structure goes by the {$name} in HumIQ, and none is chosen on the offer. Choose it, or the payroll can come to another salary.", array_keys($open));
     }
 
     /**
@@ -148,11 +196,12 @@ final class OfferSalary
      * @param  float  $ctc  a year; not used when the structure adds it up from its components
      * @param  float  $variable  a year; used only when the structure has no variable pay of its own
      * @param  array<string, mixed>|null  $options
+     * @param  array<string, mixed>  $placed  self::PLACED
      */
-    public function withStructure(SalaryStructure $structure, float $ctc, float $variable, ?array $options, ?Location $location, mixed $on, ?OfferPosition $position = null): SalaryBreakup
+    public function withStructure(SalaryStructure $structure, float $ctc, float $variable, ?array $options, ?Location $location, mixed $on, ?OfferPosition $position = null, array $placed = []): SalaryBreakup
     {
         $options = $this->options($options, $structure);
-        $about = $this->about($structure, $position ?? new OfferPosition, $location);
+        $about = $this->about($structure, $position ?? new OfferPosition, $location, $placed);
         $parts = VariablePay::of($structure->components, $ctc, $options['amounts'] ?? [], $about);
 
         $breakup = $this->calculator->breakup(new SalaryTerms(
@@ -168,7 +217,12 @@ final class OfferSalary
             withDisability: $options['with_disability'] ?? false,
             inIndia: ClientRegion::isIndia() ? IndianStates::includesLocation($location) : $location !== null && filled($location->country) && IndianStates::includesLocation($location),
             position: $about,
+            aboveExemptAge: $options['above_exempt_age'] ?? false,
         ));
+
+        if ($location?->exists) {
+            $breakup = $breakup->atLocation($location->name, IndianStates::doubtAbout($location));
+        }
 
         return $structure->exists ? $breakup->withStructure($structure->id, $structure->name) : $breakup;
     }
@@ -177,15 +231,19 @@ final class OfferSalary
      * What the formulas of a structure can know about the position. Looked up only for a structure with a formula.
      *
      * @param  Location|null  $location  the one of the position unless given
+     * @param  array<string, mixed>  $placed  self::PLACED
      * @return array<string, string|null> SalaryFormula::POSITION
      */
-    private function about(SalaryStructure $structure, OfferPosition $position, ?Location $location = null): array
+    private function about(SalaryStructure $structure, OfferPosition $position, ?Location $location = null, array $placed = []): array
     {
-        if (! in_array(SalaryCalculation::Formula->value, array_column($structure->components, 'calculation'), true)) {
+        $names = self::namesIn($structure);
+
+        if ($names === []) {
             return [];
         }
 
         $location ??= self::location($position);
+        $lists = array_intersect(self::PLACED, $names) !== [] ? $this->humiq->lists() : null;
 
         return [
             'designation' => $position->designationId !== null ? Designation::withTrashed()->find($position->designationId)?->code : null,
@@ -194,7 +252,22 @@ final class OfferSalary
             'location' => $location?->code,
             'work_city' => $location?->city,
             'work_state' => IndianStates::ofLocation($location) ?? $location?->state,
+            'company' => $lists?->company($placed['humiq_company_code'] ?? null, TenantContext::current()->requireTenant()),
+            'grade' => $placed['humiq_grade_code'] ?? null,
+            'level' => $placed['humiq_level_code'] ?? null,
         ];
+    }
+
+    /**
+     * Everything the formulas of a structure name.
+     *
+     * @return array<int, string>
+     */
+    private static function namesIn(SalaryStructure $structure): array
+    {
+        $formulas = array_column(array_filter($structure->components, fn (array $component): bool => $component['calculation'] === SalaryCalculation::Formula->value), 'formula');
+
+        return array_values(array_unique(array_merge(...array_map(SalaryFormula::names(...), array_values($formulas)))));
     }
 
     private static function location(OfferPosition $position): ?Location
@@ -221,7 +294,7 @@ final class OfferSalary
      * (item => false).
      *
      * @param  array<string, mixed>|null  $options
-     * @return array{amounts?: array<string, float>, given?: array<string, false>, woman?: true, with_disability?: true}|null
+     * @return array{amounts?: array<string, float>, given?: array<string, false>, woman?: true, with_disability?: true, above_exempt_age?: true}|null
      */
     public function options(?array $options, SalaryStructure $structure): ?array
     {
@@ -250,6 +323,7 @@ final class OfferSalary
             'given' => $given,
             'woman' => (bool) ($options['woman'] ?? false),
             'with_disability' => (bool) ($options['with_disability'] ?? false),
+            'above_exempt_age' => (bool) ($options['above_exempt_age'] ?? false),
         ]);
 
         return $kept === [] ? null : $kept;
@@ -281,6 +355,7 @@ final class OfferSalary
                 'left_out' => array_keys(array_filter((array) ($terms['salary_options']['given'] ?? []), fn (mixed $given): bool => ! $given)),
                 'woman' => (bool) ($terms['salary_options']['woman'] ?? false),
                 'with_disability' => (bool) ($terms['salary_options']['with_disability'] ?? false),
+                'above_exempt_age' => (bool) ($terms['salary_options']['above_exempt_age'] ?? false),
             ]),
         ];
     }

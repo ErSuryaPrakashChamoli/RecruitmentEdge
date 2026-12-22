@@ -104,6 +104,14 @@ class ProfileOptionLists
     ];
 
     /**
+     * Listed cities that share their name with a town in another state (Bilaspur in Himachal Pradesh, Srinagar in
+     * Uttarakhand), so the name alone does not say the state.
+     *
+     * @var list<string>
+     */
+    private const array SHARED_NAMES = ['Berhampur', 'Bilaspur', 'Chhatrapati Sambhajinagar', 'Kota', 'Raipur', 'Rudrapur', 'Sagar', 'Shahjahanpur', 'Srinagar', 'Udaipur', 'Una'];
+
+    /**
      * Listed cities outside India => their country.
      *
      * @var array<string, string>
@@ -252,6 +260,33 @@ class ProfileOptionLists
         $heading = self::headingOf($city);
 
         return in_array($heading, self::statesIn(self::HOME_COUNTRY), true) ? $heading : null;
+    }
+
+    /**
+     * The listed city somebody means, however they write it: "NOIDA", "Gurgaon", "Noida Sector 62", "Pune branch office".
+     */
+    public static function cityMeant(?string $written): ?string
+    {
+        $plain = fn (string $name): string => (string) preg_replace('/[^a-z]/', '', mb_strtolower($name));
+        $meant = $plain((string) preg_replace('/\b(head|corporate|registered|regional|branch|office|ho|hq|unit|plant|campus|sector|phase|block)\b/i', '', (string) $written));
+
+        if ($meant === '') {
+            return null;
+        }
+
+        return array_find(array_merge(...array_values(self::CITIES)), fn (string $city): bool => $plain($city) === $meant)
+            ?? array_find(self::CITY_ALIASES, fn (string $city, string $alias): bool => $plain($alias) === $meant);
+    }
+
+    /**
+     * The state a city is in beyond doubt, however it is written; null for one that is not listed or shares its name with
+     * a town in another state.
+     */
+    public static function onlyStateOf(?string $city): ?string
+    {
+        $meant = self::cityMeant($city);
+
+        return in_array($meant, self::SHARED_NAMES, true) ? null : self::stateOf($meant);
     }
 
     /**

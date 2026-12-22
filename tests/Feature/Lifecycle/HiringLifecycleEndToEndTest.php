@@ -60,7 +60,7 @@ test('a requisition becomes an observed, retained hire end to end', function ():
     $recruiterEmployee = Employee::factory()->reportingTo($managerEmployee)->create();
     $recruiter = User::factory()->create(['employee_id' => $recruiterEmployee->id])->assignRole('recruiter');
     $interviewerEmployee = Interviewer::factory()->create(['employee_id' => Employee::factory()->reportingTo($managerEmployee)->create()->id])->employee;
-    $interviewer = User::factory()->create(['employee_id' => $interviewerEmployee->id])->assignRole('recruiter');
+    $interviewer = $interviewerEmployee->user->assignRole('recruiter');
 
     // 1–3. Requisition raised by the manager, approved by someone else, opened and published.
     $requisition = RecruitmentRequisition::factory()->create(['status' => RequisitionStatus::Draft, 'manager_id' => $managerEmployee->id, 'created_by' => $managerEmployee->id]);

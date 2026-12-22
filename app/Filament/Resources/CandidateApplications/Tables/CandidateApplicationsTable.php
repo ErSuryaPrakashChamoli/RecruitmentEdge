@@ -7,6 +7,7 @@ use App\Enums\CandidateStage;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Enums\Priority;
+use App\Enums\SalaryApprovalStatus;
 use App\Filament\Exports\CandidateApplicationExporter;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\Employees\EmployeeResource;
@@ -29,6 +30,7 @@ use App\Models\RequisitionPipelineStage;
 use App\Services\ApplicationAssignmentService;
 use App\Services\OfferService;
 use App\Services\Openings\RequisitionOpenings;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use App\Services\StageTransitionService;
 use Closure;
 use DomainException;
@@ -215,7 +217,7 @@ class CandidateApplicationsTable
                 $openingBlocker !== null => 'an opening is free',
                 $offerBlocker !== null => match ($offer?->status) {
                     OfferStatus::Released => 'the candidate accepts the offer',
-                    OfferStatus::Draft, OfferStatus::Initiated => 'the offer is released to the candidate',
+                    OfferStatus::Draft, OfferStatus::Initiated => app(SalaryApprovals::class)->blocker($offer) !== null ? 'the salary is approved' : 'the offer is released to the candidate',
                     default => 'the offer is raised',
                 },
                 default => null,
@@ -349,27 +351,36 @@ class CandidateApplicationsTable
     }
 
     /**
-     * Says what the move is waiting for and leads to the form that settles it: the interview's
-     * feedback, or scheduling the interview when none has been held.
+     * Says what the move is waiting for and leads to what settles it: the feedback form for the interviewer, giving the
+     * interview to somebody else for whoever manages it (nobody else may give the feedback), or scheduling the interview
+     * when none has been held.
      */
     private static function interviewFeedbackNotice(CandidateApplication $record, string $blocker): Callout
     {
         $interview = app(StageTransitionService::class)->interviewAwaitingFeedback($record);
 
-        $interviewer = $interview?->interviewer?->fullName();
+        $isTheirs = $interview !== null && InterviewsTable::canAddFeedback($interview);
 
-        $settle = $interview !== null
-            ? Action::make('giveInterviewFeedback')
+        $settle = match (true) {
+            $isTheirs => Action::make('giveInterviewFeedback')
                 ->label('Add feedback')
-                ->url(fn (): string => CandidateActions::url('interviewAddFeedback', InterviewsTable::addFeedbackAction(), $interview))
-                ->visible(fn (): bool => (bool) auth()->user()?->can('update', $interview))
-            : Action::make('scheduleMissingInterview')
+                ->url(fn (): string => CandidateActions::url('interviewAddFeedback', InterviewsTable::addFeedbackAction(), $interview)),
+            $interview !== null => Action::make('changeInterviewer')
+                ->label('Change interviewer')
+                ->url(fn (): string => CandidateActions::url('interviewReschedule', InterviewsTable::rescheduleAction(), $interview))
+                ->visible(fn (): bool => (bool) auth()->user()?->can('update', $interview)),
+            default => Action::make('scheduleMissingInterview')
                 ->label('Schedule interview')
                 ->url(fn (): string => CandidateActions::url('scheduleInterview', ApplicationActions::scheduleInterview(), $record))
-                ->visible(fn (): bool => (bool) auth()->user()?->can('create', Interview::class));
+                ->visible(fn (): bool => (bool) auth()->user()?->can('create', Interview::class)),
+        };
 
-        return Callout::make('Interview feedback is needed first')
-            ->description($interviewer !== null ? "{$blocker} Interviewer: {$interviewer}." : $blocker)
+        $waitingFor = $interview !== null && ! $isTheirs
+            ? " Only the interviewer can give it: {$interview->interviewer?->fullName()}. They are reminded; if they cannot, give the interview to somebody else."
+            : '';
+
+        return Callout::make($isTheirs ? 'Your interview feedback is needed first' : 'Interview feedback is needed first')
+            ->description($blocker.$waitingFor)
             ->warning()
             ->actions([$settle->button()->size('sm')]);
     }
@@ -380,6 +391,10 @@ class CandidateApplicationsTable
     private static function offerNotice(CandidateApplication $record, ?Offer $offer, string $blocker): Callout
     {
         $user = auth()->user();
+
+        if ($offer?->termsAreEditable() && ($offer->latestSalaryApproval() !== null || app(SalaryApprovals::class)->areNeeded())) {
+            return self::salaryApprovalNotice($offer);
+        }
 
         [$heading, $description] = match ($offer?->status) {
             OfferStatus::Released => ['Waiting for the candidate\'s answer', "Offer {$offer->offer_code} was released to the candidate".($offer->offer_expiry !== null ? " and is open until {$offer->offer_expiry->format('d M Y')}" : '').'. '
@@ -412,6 +427,37 @@ class CandidateApplicationsTable
             ->description($description)
             ->info()
             ->actions([$settle->button()->size('sm')]);
+    }
+
+    /**
+     * The salary goes through the approvers before the offer goes to the candidate: where it is, and what comes next.
+     */
+    private static function salaryApprovalNotice(Offer $offer): Callout
+    {
+        $user = auth()->user();
+        $status = $offer->latestSalaryApproval()?->status;
+        $isWaiting = $status === SalaryApprovalStatus::Pending;
+
+        return Callout::make(match ($status) {
+            SalaryApprovalStatus::Pending => 'Waiting for the approval of the salary',
+            SalaryApprovalStatus::Approved => 'The salary is approved',
+            default => 'Send the salary for approval',
+        })
+            ->description($status === SalaryApprovalStatus::Approved
+                ? "Release offer {$offer->offer_code}: the candidate gets an email with a link to accept or decline it."
+                : (string) app(SalaryApprovals::class)->blocker($offer))
+            ->info()
+            ->actions([
+                ($status === SalaryApprovalStatus::Approved
+                    ? Action::make('releaseTheOffer')
+                        ->label('Release offer')
+                        ->url(fn (): string => CandidateActions::url('offerReleaseOffer', OffersTable::releaseAction(), $offer))
+                        ->visible(fn (): bool => (bool) $user?->can('view', $offer) && (bool) $user?->can('release', $offer))
+                    : Action::make('openTheOffer')
+                        ->label($isWaiting ? 'Open offer' : 'Open offer to send it')
+                        ->url(fn (): string => OfferResource::getUrl('edit', ['record' => $offer]))
+                        ->visible(fn (): bool => (bool) $user?->can('update', $offer)))->button()->size('sm'),
+            ]);
     }
 
     /**

@@ -2,16 +2,20 @@
 
 namespace App\Filament\Resources\OfferLetterTemplates\Schemas;
 
+use App\Enums\OfferLetterDesign;
 use App\Enums\OfferLetterTemplateFormat;
 use App\Filament\Resources\OfferLetterTemplates\Actions\OfferLetterTemplateActions;
+use App\Filament\Support\LetterDetailFields;
 use App\Filament\Support\PositionFields;
 use App\Models\OfferLetterTemplate;
+use App\Services\OfferLetterDetails;
 use App\Services\OfferLetterRenderer;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
@@ -51,11 +55,46 @@ class OfferLetterTemplateForm
                             ->columnSpan(2),
                         Toggle::make('attach_breakup')
                             ->label('Add the salary breakup')
-                            ->helperText('As an annexure on a page of its own. Put the "Salary breakup (table)" tag in the letter to have it there instead.')
+                            ->helperText('As an annexure on a page of its own. Not added when the letter has the "Salary breakup" or "Annexure A" tag.')
                             ->default(true)
                             ->inline(false),
                     ]),
                 PositionFields::section('Who gets this letter', 'letter'),
+                Section::make('Usual details')
+                    ->description('Fill these in once. They go into every offer with this letter, where its text has the tag. For one person they can be changed on the offer.')
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
+                    ->columnSpanFull()
+                    ->collapsible()
+                    ->collapsed(fn (?OfferLetterTemplate $record): bool => app(OfferLetterDetails::class)->usedBy($record) === [])
+                    ->schema(LetterDetailFields::forTemplate()),
+                Section::make('Who signs for the company')
+                    ->description('Their name, designation and signature go into the letter when the offer is released. For one person somebody else can be chosen on the offer.')
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
+                    ->columnSpanFull()
+                    ->schema([
+                        ...LetterDetailFields::signaturesForTemplate(),
+                        Text::make('This letter has no place to sign, so the signatures stand at its end. To choose the place, put the "Signatures of both sides" tag into the letter.')
+                            ->visible(fn (Get $get, ?OfferLetterTemplate $record): bool => (int) $get('company_signatures') > 0 && ! app(OfferLetterDetails::class)->hasPlaceToSign($record))
+                            ->columnSpanFull(),
+                    ]),
+                Section::make('How it looks')
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->columnSpanFull()
+                    ->visible(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::RichText)
+                    ->schema([
+                        Radio::make('design')
+                            ->hiddenLabel()
+                            ->options(collect(OfferLetterDesign::cases())->mapWithKeys(fn (OfferLetterDesign $design) => [$design->value => $design->label()]))
+                            ->descriptions(collect(OfferLetterDesign::cases())->mapWithKeys(fn (OfferLetterDesign $design) => [$design->value => $design->description()]))
+                            ->default(OfferLetterDesign::Plain->value)
+                            ->required()
+                            ->live(),
+                        TextInput::make('footer')
+                            ->label('Footer')
+                            ->placeholder('e.g. your tagline, or "Confidential"')
+                            ->maxLength(150)
+                            ->visible(fn (Get $get): bool => in_array($get('design'), [OfferLetterDesign::Letterhead, OfferLetterDesign::Letterhead->value], true)),
+                    ]),
                 RichEditor::make('body')
                     ->label('Letter')
                     ->mergeTags(OfferLetterRenderer::MERGE_TAGS)

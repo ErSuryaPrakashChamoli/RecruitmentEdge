@@ -8,6 +8,7 @@ use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
+use App\Enums\SalaryApprovalStatus;
 use App\Enums\StageHistoryEvent;
 use App\Enums\StageRequirement;
 use App\Events\CandidateStageChanged;
@@ -23,6 +24,7 @@ use App\Services\Lifecycle\ApplicationClosureCascade;
 use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Openings\RequisitionOpenings;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -79,6 +81,7 @@ class StageTransitionService
         private readonly InformationFormGate $informationForms,
         private readonly InterviewRatingService $interviewRatings,
         private readonly RequisitionOpenings $openings,
+        private readonly SalaryApprovals $salaryApprovals,
     ) {}
 
     /**
@@ -340,7 +343,7 @@ class StageTransitionService
         $waiting = $this->interviewAwaitingFeedback($application);
 
         if ($waiting !== null) {
-            return "Interview round {$waiting->round_number} on {$waiting->scheduled_at->format('d M Y, h:i A')} has no feedback yet. Submit the feedback before moving the candidate to the next stage.";
+            return "Interview round {$waiting->round_number} on {$waiting->scheduled_at->format('d M Y, h:i A')} has no feedback yet. The candidate can go to the next stage once it is in.";
         }
 
         $unbooked = $this->roundToBook($application);
@@ -419,8 +422,13 @@ class StageTransitionService
         $offer = $application->offers()->latest('id')->first();
 
         return 'The offer stages follow the offer, nobody sets them by hand. '.match ($offer?->status) {
-            OfferStatus::Draft => "Offer {$offer->offer_code} is still a draft: change its status to Initiated, then release it.",
-            OfferStatus::Initiated => "Offer {$offer->offer_code} is not released yet. Releasing it sends it to the candidate.",
+            OfferStatus::Draft, OfferStatus::Initiated => match (true) {
+                $offer->latestSalaryApproval()?->status === SalaryApprovalStatus::Pending => "The salary of offer {$offer->offer_code} is waiting for approval. The offer can go to the candidate after that.",
+                $offer->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved => "The salary of offer {$offer->offer_code} is approved. Releasing the offer sends it to the candidate.",
+                $this->salaryApprovals->areNeeded() => "The salary of offer {$offer->offer_code} has to be approved first. Send it for approval from the offer.",
+                $offer->status === OfferStatus::Draft => "Offer {$offer->offer_code} is still a draft: change its status to Initiated, then release it.",
+                default => "Offer {$offer->offer_code} is not released yet. Releasing it sends it to the candidate.",
+            },
             OfferStatus::Released => "Offer {$offer->offer_code} is waiting for the candidate's answer. The stage changes as soon as they accept.",
             OfferStatus::Rejected => 'The candidate declined the last offer. Raise a new one to go on.',
             OfferStatus::Expired, OfferStatus::Withdrawn => "The last offer is {$offer->status->label()}. Raise a new one to go on.",

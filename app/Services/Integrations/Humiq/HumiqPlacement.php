@@ -48,13 +48,7 @@ final readonly class HumiqPlacement
     {
         $requisition = $offer->candidateApplication?->requisition;
         $tenant = TenantContext::current()->requireTenant();
-        $companies = $lists->entries('company');
-
-        $company = match (true) {
-            $lists->entry('company', $offer->humiq_company_code) !== null => $offer->humiq_company_code,
-            count($companies) === 1 => (string) $companies[0]['code'],
-            default => $lists->match('company', '', $tenant->legal_name) ?? $lists->match('company', '', $tenant->name),
-        };
+        $company = $lists->company($offer->humiq_company_code, $tenant);
 
         $codes = $company !== null ? ['company' => $company] : [];
         $unmatched = [];

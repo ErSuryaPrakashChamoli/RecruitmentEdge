@@ -71,7 +71,12 @@ return [
     // Delivered events keep their (encrypted) payload this many days, then only the metadata stays.
     'payload_retention_days' => (int) env('HUMIQ_PAYLOAD_RETENTION_DAYS', 30),
 
+    // HumIQ on the same private network as RMS, where its name resolves to an internal address: the exact host
+    // names, separated by commas (hr.example.com). Set by whoever runs the server, never by a tenant. Holds in
+    // production too; https with a valid certificate is still needed, and only HumIQ calls may use it.
+    'private_hosts' => array_values(array_filter(array_map('trim', explode(',', strtolower((string) env('HUMIQ_PRIVATE_HOSTS', '')))))),
+
     // Local rehearsals only: allow an http:// or private-network HumIQ URL (e.g. http://127.0.0.1:8000).
-    // Ignored when APP_ENV is production — there every URL passes the SSRF guard (https, public addresses).
+    // Ignored when APP_ENV is production — there every URL passes the SSRF guard (https, public addresses or private_hosts).
     'allow_private_network' => (bool) env('HUMIQ_ALLOW_PRIVATE_NETWORK', false),
 ];

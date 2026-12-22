@@ -243,7 +243,7 @@ test('the move dialog waits for interview feedback and leads to the feedback for
     $interview = Interview::factory()->create(['candidate_application_id' => $this->application->id, 'interviewer_id' => $this->recruiter->id]);
 
     $dialog = applicationCard($this->application)->mountAction('advanceStage')
-        ->assertMountedActionModalSee(['Interview feedback is needed first', 'Interviewer: '.$this->recruiter->fullName(), 'Add feedback'])
+        ->assertMountedActionModalSee(['Your interview feedback is needed first', 'Add feedback'])
         ->assertMountedActionModalSeeHtml('action=interviewAddFeedback')
         ->assertMountedActionModalDontSee('Save and move');
 
@@ -255,10 +255,22 @@ test('the move dialog waits for interview feedback and leads to the feedback for
 
     applicationCard($this->application)->mountAction('advanceStage')
         ->assertMountedActionModalSee('Save and move')
-        ->assertMountedActionModalDontSee('Interview feedback is needed first')
+        ->assertMountedActionModalDontSee('nterview feedback is needed first')
         ->callMountedAction()
         ->assertNotified('Stage updated');
     expect($this->application->fresh()->current_stage)->toBe(CandidateStage::Interview1);
+});
+
+test('the recruiter is not offered the feedback of somebody else\'s interview, but may change its interviewer', function (): void {
+    lifecycleFixture(fn () => $this->application->forceFill(['current_stage' => CandidateStage::InterviewScheduled])->save());
+    $interview = Interview::factory()->create(['candidate_application_id' => $this->application->id]);
+
+    applicationCard($this->application)
+        ->assertActionHidden(cardAction('interviewAddFeedback', $interview))
+        ->mountAction('advanceStage')
+        ->assertMountedActionModalSee(['Interview feedback is needed first', "Only the interviewer can give it: {$interview->interviewer->fullName()}", 'Change interviewer'])
+        ->assertMountedActionModalSeeHtml('action=interviewReschedule')
+        ->assertMountedActionModalDontSee(['Add feedback', 'Save and move']);
 });
 
 test('without any interview the move dialog leads to scheduling one', function (): void {

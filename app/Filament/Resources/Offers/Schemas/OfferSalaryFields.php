@@ -18,6 +18,7 @@ use App\Services\Salary\IndianStates;
 use App\Services\Salary\OfferSalary;
 use App\Services\Salary\SalaryBreakup;
 use App\Services\Salary\SalaryBreakupLines;
+use App\Services\Salary\StatutoryMath;
 use App\Services\Salary\StatutoryRule;
 use App\Services\Salary\StatutoryRules;
 use Carbon\CarbonImmutable;
@@ -154,6 +155,7 @@ class OfferSalaryFields
             ->visible(fn (Get $get, ?Model $record): bool => self::editable($now($get, $record)['structure']) !== [])
             ->schema(array_map(fn (string $key): AmountInput => AmountInput::make("salary_options.amounts.{$key}")
                 ->label(fn (Get $get, ?Model $record): string => self::editable($now($get, $record)['structure'])[$key] ?? $key)
+                ->prefix(fn (Get $get, ?Model $record): ?string => self::isFigure($now($get, $record)['structure'], $key) ? null : ClientCurrency::symbol())
                 ->placeholder(fn (Get $get, ?Model $record): string => self::usualAmount($now($get, $record), $key))
                 ->minValue(0)
                 // Without it the CTC would be short. A released offer that stays as it is needs nothing typed again.
@@ -183,6 +185,10 @@ class OfferSalaryFields
                     ->label(fn (Get $get, ?Model $record): string => 'A woman: no professional tax up to '.SalaryBreakupLines::money(self::womenPayNothingUpTo($now($get, $record), $get) ?? 0).' a month')
                     ->live()
                     ->visible(fn (Get $get, ?Model $record): bool => self::womenPayNothingUpTo($now($get, $record), $get) !== null),
+                Checkbox::make('salary_options.above_exempt_age')
+                    ->label(fn (Get $get, ?Model $record): string => 'Older than '.(int) (self::exemptAge($now($get, $record), $get) ?? 0).': no professional tax on this pay')
+                    ->live()
+                    ->visible(fn (Get $get, ?Model $record): bool => self::exemptAge($now($get, $record), $get) !== null),
                 Checkbox::make('salary_options.with_disability')
                     ->label('A person with a disability: ESI applies up to a higher pay')
                     ->live()
@@ -209,6 +215,7 @@ class OfferSalaryFields
     {
         return array_any(StatutoryItem::cases(), fn (StatutoryItem $item): bool => self::canBeLeftOut($item, $now, $get))
             || self::womenPayNothingUpTo($now, $get) !== null
+            || self::exemptAge($now, $get) !== null
             || self::disabilityMatters($now, $get);
     }
 
@@ -262,16 +269,45 @@ class OfferSalaryFields
      */
     private static function womenPayNothingUpTo(array $now, Get $get): ?float
     {
-        $item = StatutoryItem::ProfessionalTax;
+        $limit = self::professionalTax($now, $get)?->parameters['female_exempt_upto'] ?? null;
 
-        if ($now['breakup'] === null || ! ($now['structure']->statutory[$item->value]['on'] ?? false) || self::isLeftOut($item, $get)) {
+        return $limit !== null && ($get('salary_options.woman') || self::taxedWages($now['breakup']) <= $limit) ? (float) $limit : null;
+    }
+
+    /**
+     * From what age somebody with this pay owes no professional tax in the state of the location, where there is one.
+     *
+     * @param  array{structure: SalaryStructure|null, breakup: SalaryBreakup|null, location: Location|null, on: string}  $now
+     */
+    private static function exemptAge(array $now, Get $get): ?float
+    {
+        $rule = self::professionalTax($now, $get);
+
+        return $rule !== null && StatutoryMath::hasExemptAge(self::taxedWages($now['breakup']), $rule) ? $rule->number('exempt_above_age') : null;
+    }
+
+    /**
+     * The professional tax this salary pays by, or null when there is none.
+     *
+     * @param  array{structure: SalaryStructure|null, breakup: SalaryBreakup|null, location: Location|null, on: string}  $now
+     */
+    private static function professionalTax(array $now, Get $get): ?StatutoryRule
+    {
+        $item = StatutoryItem::ProfessionalTax;
+        $state = IndianStates::ofLocation($now['location']);
+
+        if ($now['breakup'] === null || $state === null || ! ($now['structure']->statutory[$item->value]['on'] ?? false) || self::isLeftOut($item, $get)) {
             return null;
         }
 
-        $state = IndianStates::ofLocation($now['location']);
-        $limit = $state !== null && app(StatutoryRules::class)->levies($item, $state, $now['on']) ? app(StatutoryRules::class)->for($item, $state, $now['on'])?->parameters['female_exempt_upto'] ?? null : null;
+        $rules = app(StatutoryRules::class);
 
-        return $limit !== null && ($get('salary_options.woman') || $now['breakup']->gross()['monthly'] <= $limit) ? (float) $limit : null;
+        return $rules->levies($item, $state, $now['on']) ? $rules->for($item, $state, $now['on']) : null;
+    }
+
+    private static function taxedWages(SalaryBreakup $breakup): float
+    {
+        return $breakup->taxedWages ?? $breakup->gross()['monthly'];
     }
 
     /**
@@ -297,7 +333,7 @@ class OfferSalaryFields
     private static function editable(?SalaryStructure $structure): array
     {
         return collect($structure->components ?? [])->where('editable', true)
-            ->mapWithKeys(fn (array $component): array => [$component['key'] => $component['name'].($component['type'] === SalaryComponentType::Variable->value ? ', a year' : ', a month')])
+            ->mapWithKeys(fn (array $component): array => [$component['key'] => $component['name'].SalaryComponentType::from($component['type'])->per()])
             ->all();
     }
 
@@ -308,6 +344,10 @@ class OfferSalaryFields
      */
     private static function usualAmount(array $now, string $key): string
     {
+        if (self::isFigure($now['structure'], $key)) {
+            return 'Enter the figure';
+        }
+
         if (self::component($now['structure'], $key)['calculation'] === SalaryCalculation::PerOffer->value) {
             return self::isLeftOpen($now['structure'], $key) ? 'Enter the amount' : 'None';
         }
@@ -322,15 +362,23 @@ class OfferSalaryFields
      */
     private static function isLeftOpen(?SalaryStructure $structure, string $key): bool
     {
-        return (bool) $structure?->addsUp() && self::component($structure, $key)['calculation'] === SalaryCalculation::PerOffer->value;
+        return (bool) $structure?->addsUp() && ! self::isFigure($structure, $key) && self::component($structure, $key)['calculation'] === SalaryCalculation::PerOffer->value;
     }
 
     /**
-     * @return array{calculation: string|null}
+     * Whether it is only read by the formulas, so no amount of money.
+     */
+    private static function isFigure(?SalaryStructure $structure, string $key): bool
+    {
+        return self::component($structure, $key)['type'] === SalaryComponentType::Input->value;
+    }
+
+    /**
+     * @return array{calculation: string|null, type: string|null}
      */
     private static function component(?SalaryStructure $structure, string $key): array
     {
-        return collect($structure->components ?? [])->firstWhere('key', $key) ?? ['calculation' => null];
+        return collect($structure->components ?? [])->firstWhere('key', $key) ?? ['calculation' => null, 'type' => null];
     }
 
     private static function position(Get $get, ?Model $record): OfferPosition
@@ -345,9 +393,13 @@ class OfferSalaryFields
      */
     private static function now(Get $get, ?Model $record, bool $revision): array
     {
-        $terms = [];
+        $offer = $record instanceof Offer ? $record : null;
+        $placed = array_keys(OfferSalary::PLACED);
+        // Not every form with these fields asks what HumIQ is told, a revision's for one: there it is what the offer has.
+        $asked = $revision ? [] : array_intersect($placed, array_keys((array) $get('')));
+        $terms = $offer?->only($placed) ?? [];
 
-        foreach (OfferSalary::DEPENDS_ON as $term) {
+        foreach ([...OfferSalary::DEPENDS_ON, ...$asked] as $term) {
             $terms[$term] = $get($term);
         }
 
@@ -357,7 +409,6 @@ class OfferSalaryFields
             'amounts' => array_map(fn (mixed $typed): mixed => is_string($typed) ? str_replace(',', '', $typed) : $typed, (array) ($terms['salary_options']['amounts'] ?? [])),
         ];
 
-        $offer = $record instanceof Offer ? $record : null;
         $application = OfferCompensationFields::application($get, $record);
 
         return once(function () use ($terms, $offer, $application, $revision): array {

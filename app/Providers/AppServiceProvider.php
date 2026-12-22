@@ -336,10 +336,14 @@ class AppServiceProvider extends ServiceProvider
      * edit page — Filament's own list-page default would pick an EditAction's URL first whenever the
      * table has no ViewAction. Records without a resource page keep Filament's modal record action.
      * Any table that sets its own position or recordUrl() still overrides these defaults.
+     *
+     * Every list opens with the record added last on top (owner's requirement, 2026-12-21). Without a
+     * column, Filament sorts by the table's own key, so it also holds for a list that joins others.
      */
     private function configureTables(): void
     {
         Table::configureUsing(fn (Table $table): Table => $table
+            ->defaultSort(null, 'desc')
             ->recordActionsPosition(RecordActionsPosition::BeforeColumns)
             ->defaultCurrency(fn (): string => ClientCurrency::code())
             ->defaultNumberLocale(fn (): string => ClientCurrency::locale())

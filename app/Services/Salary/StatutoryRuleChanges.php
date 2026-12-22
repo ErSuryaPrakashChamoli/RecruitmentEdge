@@ -119,8 +119,18 @@ final class StatutoryRuleChanges
             }
         }
 
-        if ($code === StatutoryItem::LabourWelfareFund->value && (blank($parameters['months'] ?? null) || (! isset($parameters['employee_rate']) && ! is_numeric($parameters['employer_amount'] ?? null)))) {
-            throw new DomainException('Say in which months the fund is paid, and how much.');
+        if ($code === StatutoryItem::LabourWelfareFund->value) {
+            if (blank($parameters['months'] ?? null) || (! isset($parameters['employee_rate']) && ! isset($parameters['slabs']) && ! is_numeric($parameters['employer_amount'] ?? null))) {
+                throw new DomainException('Say in which months the fund is paid, and how much.');
+            }
+
+            if (isset($parameters['slabs'])) {
+                $this->checkSlabs($parameters['slabs']);
+            }
+        }
+
+        if ($code === StatutoryItem::StatutoryBonus->value && ($parameters['maximum_rate'] ?? 1) < $parameters['minimum_rate']) {
+            throw new DomainException('The highest bonus cannot be lower than the lowest.');
         }
     }
 

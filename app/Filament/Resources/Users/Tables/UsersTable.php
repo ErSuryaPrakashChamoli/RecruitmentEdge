@@ -8,6 +8,7 @@ use App\Filament\Resources\Users\MfaStatus;
 use App\Models\User;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,7 +45,7 @@ class UsersTable
                 TextColumn::make('mfa')
                     ->label('MFA')
                     ->badge()
-                    ->state(fn (User $record): string => MfaStatus::of($record))
+                    ->state(fn (User $record, HasTable $livewire): string => MfaStatus::inList($record, $livewire))
                     ->color(fn (string $state): string => MfaStatus::color($state)),
                 TextColumn::make('last_login_at')
                     ->label('Last sign-in')

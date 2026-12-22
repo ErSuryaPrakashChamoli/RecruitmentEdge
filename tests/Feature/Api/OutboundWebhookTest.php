@@ -70,6 +70,34 @@ test('a public https destination is pinned to the address that was checked', fun
         ->and(app(OutboundUrlGuard::class)->check('https://[2606:4700::1111]/x')->pin())->toBe('2606:4700::1111:443:[2606:4700::1111]');
 });
 
+test('a host the operator named may be on the private network, and is pinned to its address there', function (string $address): void {
+    $this->resolver->answers['hr.example.com'] = [$address];
+
+    $destination = app(OutboundUrlGuard::class)->check('https://HR.example.com/api', ['hr.example.com']);
+
+    expect($destination->pin())->toBe('hr.example.com:443:'.$address);
+})->with(['10.0.0.5', '172.16.4.9', '192.168.10.20', '127.0.0.1']);
+
+test('naming a host opens nothing but its own https address on the private network', function (string $url, array $addresses): void {
+    $this->resolver->answers['hr.example.com'] = $addresses;
+
+    expect(fn () => app(OutboundUrlGuard::class)->check($url, ['hr.example.com', '192.168.10.20']))->toThrow(UnsafeDestination::class);
+})->with([
+    'cloud metadata behind the name' => ['https://hr.example.com/x', ['169.254.169.254']],
+    'cloud metadata beside a private address' => ['https://hr.example.com/x', ['192.168.10.20', '169.254.169.254']],
+    'plain http' => ['http://hr.example.com/x', ['192.168.10.20']],
+    'a port not allowed' => ['https://hr.example.com:3306/x', ['192.168.10.20']],
+    'another private host' => ['https://internal.example.com/x', []],
+    'a name below the one named' => ['https://db.hr.example.com/x', []],
+    'the address instead of the name' => ['https://192.168.10.20/x', []],
+]);
+
+test('the hosts named for HumIQ are not opened for a tenant\'s own webhooks', function (): void {
+    config(['humiq.private_hosts' => ['internal.example.com']]);
+
+    expect(fn () => $this->connections->createOutbound($this->world->identity->adminA, 'Internal', 'https://internal.example.com/x', [WebhookEventType::CandidateCreated]))->toThrow(UnsafeDestination::class);
+});
+
 test('an endpoint can only be saved with a safe URL; its secret is encrypted and the URL\'s query is kept out of the audit trail', function (): void {
     expect(fn () => $this->connections->createOutbound($this->world->identity->adminA, 'Internal', 'https://internal.example.com/x', [WebhookEventType::CandidateCreated]))->toThrow(UnsafeDestination::class);
 

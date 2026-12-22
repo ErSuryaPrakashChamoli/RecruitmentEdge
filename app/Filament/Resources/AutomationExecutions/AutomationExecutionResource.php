@@ -87,7 +87,7 @@ class AutomationExecutionResource extends Resource
                 ->group(static::getNavigationGroup())
                 ->icon(Heroicon::OutlinedExclamationTriangle)
                 ->sort(5)
-                ->url(static::getUrl('index', ['activeTab' => 'failed']))
+                ->url(static::getUrl('index', ['tab' => 'failed']))
                 ->badge(fn () => ($count = self::scope(AutomationExecution::query())->where('status', 'failed')->count()) > 0 ? (string) $count : null, 'danger')
                 ->visible(fn () => static::canViewAny()),
         ];

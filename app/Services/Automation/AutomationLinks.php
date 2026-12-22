@@ -14,6 +14,7 @@ use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
 use App\Filament\Resources\RecruitmentDailyTargets\RecruitmentDailyTargetResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
+use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Models\CandidateApplication;
 use App\Models\CandidateCommunication;
 use App\Models\CandidateInformationSheet;
@@ -26,6 +27,7 @@ use App\Models\Offer;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Models\RecruitmentDailyTarget;
 use App\Models\RecruitmentRequisition;
+use App\Models\SalaryApproval;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -40,6 +42,7 @@ final class AutomationLinks
             $subject instanceof CandidateApplication => CandidateApplicationResource::getUrl('view', ['record' => $subject]),
             $subject instanceof Interview => InterviewResource::getUrl('view', ['record' => $subject]),
             $subject instanceof Offer => OfferResource::getUrl('view', ['record' => $subject]),
+            $subject instanceof SalaryApproval => SalaryApprovalResource::getUrl('view', ['record' => $subject]),
             $subject instanceof CandidateJoining => CandidateJoiningResource::getUrl('view', ['record' => $subject]),
             $subject instanceof RecruitmentRequisition => RecruitmentRequisitionResource::getUrl('view', ['record' => $subject]),
             $subject instanceof EmployeeReferral => EmployeeReferralResource::getUrl('view', ['record' => $subject]),

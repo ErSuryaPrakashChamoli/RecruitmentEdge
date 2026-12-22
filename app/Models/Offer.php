@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OfferStatus;
+use App\Enums\SalaryApprovalStatus;
 use App\Models\Casts\StoredJson;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
@@ -41,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'remarks',
     'offer_letter_template_id',
     'offer_letter_body',
+    'letter_details',
     'created_by',
 ])]
 class Offer extends Model
@@ -56,7 +58,7 @@ class Offer extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body'];
+    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
 
     /**
      * Compensation figures — recorded as changed in the audit log, never copied into it.
@@ -103,7 +105,7 @@ class Offer extends Model
      */
     public function auditRedactedAttributes(): array
     {
-        return [...self::COMPENSATION, 'offer_letter_body'];
+        return [...self::COMPENSATION, 'offer_letter_body', 'letter_details'];
     }
 
     protected function casts(): array
@@ -116,6 +118,7 @@ class Offer extends Model
             'joining_bonus' => 'decimal:2',
             'salary_options' => StoredJson::class,
             'salary_breakup' => StoredJson::class,
+            'letter_details' => StoredJson::class,
             'offer_date' => 'date',
             'offer_expiry' => 'date',
             'accepted_at' => 'datetime',
@@ -131,6 +134,32 @@ class Offer extends Model
     public function revisions(): HasMany
     {
         return $this->hasMany(OfferRevision::class)->orderBy('revision');
+    }
+
+    /**
+     * Every time its salary was sent for approval, the first one first.
+     *
+     * @return HasMany<SalaryApproval, $this>
+     */
+    public function salaryApprovals(): HasMany
+    {
+        return $this->hasMany(SalaryApproval::class)->orderBy('id');
+    }
+
+    /**
+     * The latest request about the salary the offer first goes out with; a revision has a request of its own.
+     */
+    public function latestSalaryApproval(): ?SalaryApproval
+    {
+        return $this->salaryApprovals->whereNull('offer_revision_id')->last();
+    }
+
+    /**
+     * Whether the approvers agreed to a salary for this offer, so that who manages it may send it out.
+     */
+    public function hasApprovedSalary(): bool
+    {
+        return $this->salaryApprovals->contains('status', SalaryApprovalStatus::Approved);
     }
 
     /**

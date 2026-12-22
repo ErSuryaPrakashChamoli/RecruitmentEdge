@@ -68,7 +68,6 @@ class AccessReview extends Page implements HasTable
     {
         return $table
             ->query(fn (): Builder => self::reviewQuery())
-            ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')
                     ->description(fn (User $record): string => $record->email)
@@ -102,7 +101,7 @@ class AccessReview extends Page implements HasTable
                 TextColumn::make('mfa')
                     ->label('MFA')
                     ->badge()
-                    ->state(fn (User $record): string => MfaStatus::of($record))
+                    ->state(fn (User $record, HasTable $livewire): string => MfaStatus::inList($record, $livewire))
                     ->color(fn (string $state): string => MfaStatus::color($state)),
                 TextColumn::make('last_login_at')
                     ->label('Last sign-in')

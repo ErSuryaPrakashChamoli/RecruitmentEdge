@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\DocumentationStatus;
 use App\Enums\FollowupStatus;
 use App\Enums\IncentiveCalculationStatus;
 use App\Enums\InterviewStatus;
@@ -22,6 +23,7 @@ use App\Filament\Resources\RecruiterActions\RecruiterActionResource;
 use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
 use App\Filament\Resources\RecruitmentFollowups\RecruitmentFollowupResource;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
+use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Models\EmployeeReferral;
@@ -35,6 +37,7 @@ use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -54,6 +57,8 @@ class RecruitmentActionCenterService
 
     public const string REQUISITIONS_TO_APPROVE = 'requisitions_to_approve';
 
+    public const string SALARIES_TO_APPROVE = 'salaries_to_approve';
+
     public const string OFFERS_TO_RELEASE = 'offers_to_release';
 
     public const string REVISIONS_TO_RELEASE = 'offer_revisions_to_release';
@@ -64,17 +69,25 @@ class RecruitmentActionCenterService
 
     public const string REFERRALS_TO_REVIEW = 'referrals_to_review';
 
+    public const string FEEDBACK_TO_GIVE = 'interview_feedback_to_give';
+
+    public const string JOINING_DETAILS_TO_VERIFY = 'joining_details_to_verify';
+
     /**
      * The items that wait for a decision of the person themselves.
      *
      * @var list<string>
      */
     public const array DECISIONS = [
-        self::REQUISITIONS_TO_APPROVE, self::OFFERS_TO_RELEASE, self::REVISIONS_TO_RELEASE,
+        self::REQUISITIONS_TO_APPROVE, self::SALARIES_TO_APPROVE, self::OFFERS_TO_RELEASE, self::REVISIONS_TO_RELEASE,
         self::INCENTIVES_TO_APPROVE, self::INCENTIVES_TO_PAY, self::REFERRALS_TO_REVIEW,
+        self::FEEDBACK_TO_GIVE, self::JOINING_DETAILS_TO_VERIFY,
     ];
 
-    public function __construct(private readonly HierarchyService $hierarchy) {}
+    public function __construct(
+        private readonly HierarchyService $hierarchy,
+        private readonly SalaryApprovals $salaryApprovals,
+    ) {}
 
     /**
      * Critical items first, then attention items, each group keeping its declared order.
@@ -89,7 +102,7 @@ class RecruitmentActionCenterService
             ...($user !== null ? $this->decisionsFor($user, $visibleIds) : []),
             $this->overdueRecruiterActions($visibleIds),
             $this->overdueFollowups($visibleIds),
-            $this->interviewsMissingFeedback($visibleIds),
+            $this->interviewsMissingFeedback($visibleIds, $user),
             $this->unconfirmedInterviews($visibleIds),
             $this->selectedWithoutOffer($visibleIds),
             $this->offersExpiringSoon($visibleIds),
@@ -176,6 +189,24 @@ class RecruitmentActionCenterService
     }
 
     /**
+     * The salaries that wait for this person's approval. An approver need not have any other work here.
+     *
+     * @return array{key: string, label: string, priority: string, count: int, url: string|null}
+     */
+    private function salariesToApprove(User $user): array
+    {
+        $count = count($this->salaryApprovals->waitingFor($user));
+
+        return [
+            'key' => self::SALARIES_TO_APPROVE,
+            'label' => 'Salaries to approve',
+            'priority' => 'critical',
+            'count' => $count,
+            'url' => $count > 0 ? SalaryApprovalResource::getUrl('index') : null,
+        ];
+    }
+
+    /**
      * What only this person, or someone with the same authority, can decide: shown to nobody who may not.
      *
      * @param  Collection<int, int>|null  $visibleIds
@@ -192,6 +223,15 @@ class RecruitmentActionCenterService
         $withStatus = fn (string $status): array => ['filters' => ['status' => ['value' => $status]]];
         $items = [];
 
+        if ($user->employee_id !== null) {
+            $items[] = $decision(
+                self::FEEDBACK_TO_GIVE,
+                'Interviews waiting for your feedback',
+                Interview::query()->withExistingCandidate()->awaitingFeedback()->where('interviewer_id', $user->employee_id),
+                $this->awaitingFeedbackUrl(),
+            );
+        }
+
         if ($user->can('requisitions.approve')) {
             $items[] = $decision(
                 self::REQUISITIONS_TO_APPROVE,
@@ -202,12 +242,16 @@ class RecruitmentActionCenterService
             );
         }
 
-        if ($user->can('offers.release')) {
+        $items[] = $this->salariesToApprove($user);
+        $salariesAreApproved = $this->salaryApprovals->areNeeded();
+
+        // With an approved salary, whoever manages the offer sends it out.
+        if ($user->can('offers.release') || ($salariesAreApproved && $user->can('offers.manage'))) {
             $items[] = $decision(
                 self::OFFERS_TO_RELEASE,
                 'Offers to release',
-                Offer::query()->where('status', OfferStatus::Initiated)->whereHas('candidateApplication', $ofVisibleRecruiter),
-                OfferResource::getUrl('index', $withStatus(OfferStatus::Initiated->value)),
+                $this->salaryApprovals->readyToRelease(Offer::query())->whereHas('candidateApplication', $ofVisibleRecruiter),
+                OfferResource::getUrl('index', $salariesAreApproved ? ['filters' => ['ready_to_release' => ['isActive' => true]]] : $withStatus(OfferStatus::Initiated->value)),
             );
             $items[] = $decision(
                 self::REVISIONS_TO_RELEASE,
@@ -236,6 +280,16 @@ class RecruitmentActionCenterService
             );
         }
 
+        // Of their own candidates: the check is the recruiter's, not everybody's above them.
+        if ($user->can('joining.confirm') && $user->employee_id !== null) {
+            $items[] = $decision(
+                self::JOINING_DETAILS_TO_VERIFY,
+                'Joining details to verify',
+                CandidateJoining::query()->whereDocumentation(DocumentationStatus::ToVerify)->whereHas('candidateApplication', fn (Builder $application) => $application->where('recruiter_id', $user->employee_id)),
+                CandidateJoiningResource::getUrl('index', ['filters' => ['documentation' => ['value' => DocumentationStatus::ToVerify->value]]]),
+            );
+        }
+
         return $items;
     }
 
@@ -259,7 +313,7 @@ class RecruitmentActionCenterService
             'label' => 'Action Center items overdue',
             'priority' => 'critical',
             'count' => $count,
-            'url' => RecruiterActionResource::getUrl('index', ['activeTab' => 'overdue']),
+            'url' => RecruiterActionResource::getUrl('index', ['tab' => 'overdue']),
         ];
     }
 
@@ -285,13 +339,17 @@ class RecruitmentActionCenterService
     }
 
     /**
+     * Other people's feedback the candidates wait for; a person's own is among their decisions.
+     *
      * @param  Collection<int, int>|null  $visibleIds
      * @return array{key: string, label: string, priority: string, count: int, url: string|null}
      */
-    private function interviewsMissingFeedback(?Collection $visibleIds): array
+    private function interviewsMissingFeedback(?Collection $visibleIds, ?User $user): array
     {
         $count = Interview::query()
+            ->withExistingCandidate()
             ->awaitingFeedback()
+            ->when($user?->employee_id !== null, fn (Builder $q) => $q->where('interviewer_id', '!=', $user->employee_id))
             ->when($visibleIds !== null, fn (Builder $q) => $q->whereHas('candidateApplication', fn (Builder $a) => $a->whereIn('recruiter_id', $visibleIds)))
             ->count();
 
@@ -300,8 +358,13 @@ class RecruitmentActionCenterService
             'label' => 'Interview feedback pending',
             'priority' => 'critical',
             'count' => $count,
-            'url' => InterviewResource::getUrl('index', ['filters' => ['awaiting_feedback' => ['isActive' => true], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]),
+            'url' => $this->awaitingFeedbackUrl(),
         ];
+    }
+
+    private function awaitingFeedbackUrl(): string
+    {
+        return InterviewResource::getUrl('index', ['filters' => ['awaiting_feedback' => ['isActive' => true], 'rounds' => ['value' => InterviewsTable::ALL_ROUNDS]]]);
     }
 
     /**

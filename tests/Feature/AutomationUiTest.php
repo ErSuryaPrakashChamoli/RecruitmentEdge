@@ -31,8 +31,10 @@ use App\Models\User;
 use App\Services\InterviewService;
 use App\Services\NotificationDispatchService;
 use App\Services\RecruiterActionService;
+use App\Services\RecruitmentActionCenterService;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
+use Filament\Navigation\NavigationItem;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -215,6 +217,23 @@ test('the Action Center lets an owner complete work and shows overdue items', fu
         ->assertNotified('Action completed');
 
     expect($overdue->fresh()->status)->toBe(RecruiterActionStatus::Completed);
+});
+
+test('the overdue and failures links open their list on that tab', function (): void {
+    $user = automationUiUser('chro');
+    RecruiterAction::factory()->overdue()->create(['owner_id' => $user->employee_id]);
+    $overdueLink = app(RecruitmentActionCenterService::class)->pendingWork($user)->firstWhere('key', 'overdue_actions')['url'];
+    $failuresLink = collect(AutomationExecutionResource::getNavigationItems())
+        ->sole(fn (NavigationItem $item): bool => $item->getLabel() === 'Automation Failures')
+        ->getUrl();
+    $queryOf = function (string $url): array {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return $query;
+    };
+
+    Livewire::withQueryParams($queryOf($overdueLink))->test(ListRecruiterActions::class)->assertSet('activeTab', 'overdue');
+    Livewire::withQueryParams($queryOf($failuresLink))->test(ListAutomationExecutions::class)->assertSet('activeTab', 'failed');
 });
 
 test('a manager assigns an action to a team member', function (): void {

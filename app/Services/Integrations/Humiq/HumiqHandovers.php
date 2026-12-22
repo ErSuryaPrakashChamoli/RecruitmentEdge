@@ -22,6 +22,7 @@ use App\Models\Shift;
 use App\Models\User;
 use App\Services\CandidateOnboardingService;
 use App\Services\HierarchyService;
+use App\Services\JoiningVerificationService;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
@@ -45,8 +46,9 @@ use Throwable;
  * - the joining's offer is this application's accepted offer, with the yearly CTC HumIQ works out the
  *   salary breakup from, the joining still pending;
  * - RMS's preboarding is complete, as the connection's hand-over settings say: the candidate
- *   confirmed joining (on by default) and the joining documents are submitted (default), verified,
- *   or not required;
+ *   confirmed joining (on by default) and the joining documents are verified (default) or not
+ *   required;
+ * - a recruiter verified the candidate's details (JoiningVerificationService; owner, 2026-12-21);
  * - an expected joining date is set and not past (business calendar) — HumIQ parks it otherwise;
  * - HumIQ has not reported this hire joined or not joining, the hand-over is still open in HumIQ,
  *   and no earlier send of it is still on its way or failed.
@@ -68,8 +70,6 @@ class HumiqHandovers
 {
     public const string DOCUMENTS_NONE = 'none';
 
-    public const string DOCUMENTS_SUBMITTED = 'submitted';
-
     public const string DOCUMENTS_VERIFIED = 'verified';
 
     public const string MANAGER = 'reporting_manager';
@@ -84,6 +84,7 @@ class HumiqHandovers
         private readonly HumiqCatalogues $catalogues,
         private readonly OfferService $offers,
         private readonly CandidateOnboardingService $onboarding,
+        private readonly JoiningVerificationService $verification,
     ) {}
 
     /**
@@ -98,7 +99,8 @@ class HumiqHandovers
 
         return [
             'requires_confirmed_joining' => (bool) ($config['handover_requires_confirmed_joining'] ?? true),
-            'documents' => array_key_exists((string) $documents, self::documentOptions()) ? (string) $documents : self::DOCUMENTS_SUBMITTED,
+            // "Submitted" was a choice until 2026-12-21; every hand-over waits for the check now.
+            'documents' => $documents === self::DOCUMENTS_NONE ? self::DOCUMENTS_NONE : self::DOCUMENTS_VERIFIED,
             'details' => is_array($config['handover_details'] ?? null)
                 ? array_values(array_intersect(array_keys(self::detailOptions()), $config['handover_details']))
                 : self::DETAILS,
@@ -131,13 +133,17 @@ class HumiqHandovers
             ->values()->all();
     }
 
+    public static function needsDocuments(): bool
+    {
+        return self::checks(HumiqConnectionService::current())['documents'] !== self::DOCUMENTS_NONE;
+    }
+
     /**
      * @return array<string, string>
      */
     public static function documentOptions(): array
     {
         return [
-            self::DOCUMENTS_SUBMITTED => 'Submitted or verified',
             self::DOCUMENTS_VERIFIED => 'Verified',
             self::DOCUMENTS_NONE => 'Not required',
         ];
@@ -197,21 +203,13 @@ class HumiqHandovers
             $problems[] = 'The candidate has not confirmed joining yet.';
         }
 
-        $documents = $joining->documents_status;
-
-        if ($checks['documents'] === self::DOCUMENTS_VERIFIED && $documents !== DocumentStatus::Verified) {
-            $problems[] = 'The joining documents are not verified yet.';
-        } elseif ($checks['documents'] === self::DOCUMENTS_SUBMITTED && ! in_array($documents, [DocumentStatus::Submitted, DocumentStatus::Verified], true)) {
-            $problems[] = 'The joining documents are not submitted yet.';
-        }
-
         if ($joining->expected_doj === null) {
             $problems[] = 'Set the expected joining date.';
         } elseif ($joining->expected_doj->toDateString() < MetricPeriod::now()->toDateString()) {
             $problems[] = 'The expected joining date has passed: set a date to come.';
         }
 
-        $problems = [...$problems, ...$this->missingDetails($joining, $connection)];
+        $problems = [...$problems, ...$this->missingDetails($joining, $connection), ...$this->unverified($joining, $connection)];
 
         $settled = HumiqEmployeeLink::query()->where('integration_connection_id', $connection->id)
             ->where('candidate_application_id', $joining->candidate_application_id)->first()?->joining_status;
@@ -261,6 +259,29 @@ class HumiqHandovers
         }
 
         return $lines;
+    }
+
+    /**
+     * What the candidate sent in and no recruiter has checked yet, one line each. Details that are not complete are not
+     * asked to be verified as well.
+     *
+     * @return list<string>
+     */
+    public function unverified(CandidateJoining $joining, ?IntegrationConnection $connection = null): array
+    {
+        $candidate = $joining->candidateApplication?->candidate()->withTrashed()->first();
+
+        if ($candidate === null) {
+            return [];
+        }
+
+        $details = array_values(array_diff(array_intersect(array_keys(OnboardingSections::LABELS), $this->required($connection)), [OnboardingSections::DOCUMENTS]));
+        $areUnverified = $details !== [] && $this->onboarding->missing($candidate, $details) === [] && $this->onboarding->of($candidate)->details_verified_at === null;
+
+        return array_values(array_filter([
+            self::checks($connection ?? HumiqConnectionService::current())['documents'] === self::DOCUMENTS_VERIFIED ? $this->verification->documentProblem($joining, $candidate) : null,
+            $areUnverified ? "The candidate's details are not verified yet." : null,
+        ]));
     }
 
     /**
@@ -462,17 +483,17 @@ class HumiqHandovers
     }
 
     /**
-     * When RMS's own preboarding was complete: the latest of the candidate's joining confirmation, their
-     * submitted joining details and
-     * the verification of the joining's documents, as RMS recorded them. Null when RMS has neither.
+     * When RMS's own preboarding was complete: the latest of the candidate's joining confirmation, their submitted joining
+     * details, and the verification of those details and of the joining's documents, as RMS recorded them. Null when RMS
+     * has none of them.
      */
     public static function preboardingCompletedAt(CandidateJoining $joining): ?Carbon
     {
         $verified = CandidateDocument::query()->where('candidate_joining_id', $joining->id)
             ->where('status', DocumentStatus::Verified->value)->max('verified_at');
 
-        $submitted = $joining->candidateApplication?->candidate()->withTrashed()->first()?->onboardingDetail?->submitted_at;
-        $latest = collect([$joining->confirmed_at, $verified !== null ? Carbon::parse($verified) : null, $submitted])->filter()->max();
+        $detail = $joining->candidateApplication?->candidate()->withTrashed()->first()?->onboardingDetail;
+        $latest = collect([$joining->confirmed_at, $verified !== null ? Carbon::parse($verified) : null, $detail?->submitted_at, $detail?->details_verified_at])->filter()->max();
 
         return $latest !== null ? Carbon::parse($latest)->startOfSecond() : null;
     }

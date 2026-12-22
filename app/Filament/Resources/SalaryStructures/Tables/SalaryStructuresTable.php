@@ -44,7 +44,6 @@ class SalaryStructuresTable
                     ->label('In use')
                     ->boolean(),
             ])
-            ->defaultSort('name')
             ->recordActions([
                 EditAction::make(),
             ])

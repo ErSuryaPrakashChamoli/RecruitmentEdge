@@ -160,7 +160,9 @@
                             No joining date yet
                         @endif
                         <x-filament::badge :color="$joining->status->color()" size="sm">{{ $joining->status->label() }}</x-filament::badge>
-                        <x-filament::badge :color="$joining->documents_status->color()" size="sm">Documents: {{ $joining->documents_status->label() }}</x-filament::badge>
+                        @if (($documentation = $joining->documentationStatus()) !== null)
+                            <x-filament::badge :color="$documentation->color()" size="sm">Documentation: {{ $documentation->label() }}</x-filament::badge>
+                        @endif
                     </p>
                     <div class="re-work-row-actions">
                         @foreach ($this->rowActions('joining', $joining) as $rowAction)

@@ -29,7 +29,6 @@ class InterviewScorecardsTable
             ->description(fn (): string => app(InterviewRatingService::class)->passPercent() > 0
                 ? 'A candidate whose interview rating is below it cannot go ahead.'
                 : 'Candidates are rated, but a low rating does not stop anyone yet.')
-            ->defaultSort('sort_order')
             ->columns([
                 TextColumn::make('name')
                     ->label('Round type')

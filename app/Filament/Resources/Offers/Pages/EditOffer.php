@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Offers\Pages;
 
 use App\Filament\Concerns\GuardsDomainExceptions;
+use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Models\Offer;
@@ -20,12 +21,16 @@ class EditOffer extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            SalaryApprovalActions::send(),
             OffersTable::releaseAction(),
             OffersTable::sendOfferLinkAction(),
+            OffersTable::copyOfferLinkAction(),
             OffersTable::requestRevisionAction(),
             OffersTable::customizeOfferLetterAction(),
             OffersTable::resetOfferLetterAction(),
             OffersTable::downloadOfferLetterAction(),
+            SalaryApprovalActions::open(),
+            SalaryApprovalActions::takeBack(),
             DeleteAction::make(),
         ];
     }

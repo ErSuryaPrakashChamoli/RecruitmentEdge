@@ -50,6 +50,7 @@ class PreboardingController extends Controller
                 'missing' => collect($sections)->flatMap(fn (string $section): array => $missing[$section] ?? [])->all(),
                 'required' => array_intersect($sections, $required) !== [],
             ])->all(),
+            'corrections' => $this->onboarding->corrections($account->candidate),
             'missingDocuments' => $missing[OnboardingSections::DOCUMENTS] ?? [],
             'documents' => $portal->documentsFor($account),
             'types' => CandidatePortalService::UPLOADABLE_DOCUMENT_TYPES,

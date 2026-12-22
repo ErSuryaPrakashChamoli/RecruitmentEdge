@@ -10,6 +10,7 @@ use App\Enums\InterviewStatus;
 use App\Events\InterviewCancelled;
 use App\Events\InterviewCompleted;
 use App\Events\InterviewConfirmed;
+use App\Events\InterviewerChanged;
 use App\Events\InterviewMarkedNoShow;
 use App\Events\InterviewRescheduled;
 use App\Events\InterviewScheduled;
@@ -19,6 +20,8 @@ use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\InterviewScorecard;
 use App\Models\RecruitmentRejectionReason;
+use App\Models\User;
+use App\Services\Automation\RecipientResolver;
 use App\Services\InformationSheets\InformationFormGate;
 use App\Services\InterviewRatings\InterviewRatingService;
 use App\Services\Lifecycle\LifecycleGuard;
@@ -45,6 +48,7 @@ class InterviewService
         private readonly InformationFormGate $informationForms,
         private readonly InterviewRatingService $ratings,
         private readonly RequisitionOpenings $openings,
+        private readonly RecipientResolver $reachable,
     ) {}
 
     /**
@@ -80,9 +84,8 @@ class InterviewService
             throw new DomainException('An interviewer and a scheduled date/time are required to schedule an interview.');
         }
 
-        // Phase 8.6 (D8.6-009): a new interview goes to someone on the active interviewer list.
-        if (! Interviewer::isActiveInterviewer((int) $data['interviewer_id'])) {
-            throw new DomainException('The interviewer must be on the active interviewer list (Templates & Setup → Interviewers).');
+        if (($blocker = $this->interviewerBlocker((int) $data['interviewer_id'])) !== null) {
+            throw new DomainException($blocker);
         }
 
         $interview = DB::transaction(function () use ($application, $data, $mode, $actor): Interview {
@@ -125,9 +128,27 @@ class InterviewService
             'info',
             "interview-scheduled-{$interview->id}",
             $actor,
+            isTheirs: true,
         );
 
         return $interview;
+    }
+
+    /**
+     * Why this employee cannot be given an interview, or null: a new interview goes to someone on the active interviewer
+     * list (Phase 8.6, D8.6-009) who can sign in. Only the interviewer gives the feedback (owner, 2026-12-21), so without
+     * a login they would neither be told of the interview nor could the candidate ever go on. Names nobody: the Copilot
+     * passes it to the AI provider.
+     */
+    public function interviewerBlocker(int $employeeId): ?string
+    {
+        if (! Interviewer::isActiveInterviewer($employeeId)) {
+            return 'The interviewer must be on the active interviewer list (Templates & Setup → Interviewers).';
+        }
+
+        return $this->reachable->isReachable(Employee::query()->find($employeeId))
+            ? null
+            : 'This interviewer cannot sign in to RMS, so they could not be told about the interview or give its feedback. Invite them under Administration → Users first, or choose another interviewer.';
     }
 
     /**
@@ -143,6 +164,7 @@ class InterviewService
             $this->ensureNotTerminal($interview, 'reschedule');
             $previousInterviewerId = $interview->interviewer_id;
             $wasSoon = $interview->isSoon();
+            $this->ensureMayBeGivenTo($interview, $changes['interviewer_id'] ?? null);
 
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 ...array_filter(array_intersect_key($changes, array_flip(['interviewer_id', 'mode', 'location', 'meeting_link'])), fn ($value) => $value !== null),
@@ -150,6 +172,7 @@ class InterviewService
                 'status' => InterviewStatus::Rescheduled,
                 'remarks' => $this->appendRemarks($interview, 'Rescheduled', $remarks, $actor),
             ])->save());
+            $interview->unsetRelation('interviewer');
 
             InterviewRescheduled::dispatch($interview, $actor, now()->getTimestamp());
         });
@@ -162,23 +185,77 @@ class InterviewService
             "interview-rescheduled-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
             $actor,
             alsoByEmail: $wasSoon || $interview->isSoon(),
+            isTheirs: true,
         );
 
         if ($previousInterviewerId !== null && (int) $previousInterviewerId !== (int) $interview->interviewer_id) {
-            $this->notices->tell(
-                [Employee::query()->find($previousInterviewerId)?->user],
-                'Interviews',
-                'Interview given to someone else',
-                "You no longer interview {$interview->candidateApplication->candidate->full_name}. The interview was moved and given to another interviewer.",
-                'info',
-                $interview,
-                "interview-released-{$interview->id}-{$interview->scheduled_at->getTimestamp()}",
-                $actor?->user?->id,
-                alsoByEmail: $wasSoon,
-            );
+            $this->tellPreviousInterviewer($interview, (int) $previousInterviewerId, 'The interview was moved and given to another interviewer.', $actor, $wasSoon);
         }
 
         return $interview;
+    }
+
+    /**
+     * Gives an interview to somebody else and leaves its time and place as they are. For an interviewer who cannot make it,
+     * and for one who cannot give the feedback the candidate is waiting for: nobody else may give it for them.
+     */
+    public function changeInterviewer(Interview $interview, int $interviewerId, ?string $remarks = null, ?Employee $actor = null): Interview
+    {
+        $previousInterviewerId = null;
+
+        DB::transaction(function () use ($interview, $interviewerId, $remarks, $actor, &$previousInterviewerId): void {
+            $this->lockFresh($interview);
+            $this->ensureNotTerminal($interview, 'change the interviewer of');
+
+            if ($interviewerId === (int) $interview->interviewer_id) {
+                throw new DomainException('This interview already belongs to that interviewer. Choose somebody else, or a new time.');
+            }
+
+            $this->ensureMayBeGivenTo($interview, $interviewerId);
+            $previousInterviewerId = $interview->interviewer_id;
+
+            LifecycleGuard::allow(fn () => $interview->forceFill([
+                'interviewer_id' => $interviewerId,
+                'remarks' => $this->appendRemarks($interview, 'Interviewer changed', $remarks, $actor),
+            ])->save());
+            $interview->unsetRelation('interviewer');
+
+            InterviewerChanged::dispatch($interview->id);
+        });
+
+        $isOver = $interview->scheduled_at->isPast();
+        $round = "round {$interview->round_number} with {$interview->candidateApplication->candidate->full_name}, {$interview->scheduled_at->format('d M Y, h:i A')}";
+
+        $this->notifyParticipants(
+            $interview,
+            'Interviewer changed',
+            "{$interview->interviewer?->fullName()} is now the interviewer of {$round}.".($isOver ? '' : $this->whereabouts($interview)),
+            'warning',
+            "interviewer-changed-{$interview->id}-{$interviewerId}-{$interview->updated_at?->getTimestamp()}",
+            $actor,
+            isTheirs: true,
+        );
+
+        if ($previousInterviewerId !== null) {
+            $this->tellPreviousInterviewer($interview, (int) $previousInterviewerId, 'The interview was given to another interviewer.', $actor, $interview->isSoon());
+        }
+
+        return $interview;
+    }
+
+    private function tellPreviousInterviewer(Interview $interview, int $previousInterviewerId, string $why, ?Employee $actor, bool $alsoByEmail): void
+    {
+        $this->notices->tell(
+            [Employee::query()->find($previousInterviewerId)?->user],
+            'Interviews',
+            'Interview given to someone else',
+            "You no longer interview {$interview->candidateApplication->candidate->full_name}. {$why}",
+            'info',
+            $interview,
+            "interview-released-{$interview->id}-{$interview->interviewer_id}-{$interview->scheduled_at->getTimestamp()}",
+            $actor?->user?->id,
+            alsoByEmail: $alsoByEmail,
+        );
     }
 
     /**
@@ -413,6 +490,25 @@ class InterviewService
         }
     }
 
+    /**
+     * Whether an interview may change hands: the new interviewer has to be able to take it, and feedback once given stays
+     * with the person who gave it.
+     */
+    private function ensureMayBeGivenTo(Interview $interview, int|string|null $interviewerId): void
+    {
+        if ($interviewerId === null || (int) $interviewerId === (int) $interview->interviewer_id) {
+            return;
+        }
+
+        if ($interview->feedback()->exists()) {
+            throw new DomainException('The interviewer has already given their feedback, so this interview cannot be given to somebody else.');
+        }
+
+        if (($blocker = $this->interviewerBlocker((int) $interviewerId)) !== null) {
+            throw new DomainException($blocker);
+        }
+    }
+
     private function appendRemarks(Interview $interview, string $prefix, ?string $remarks, ?Employee $actor): ?string
     {
         if (blank($remarks)) {
@@ -427,27 +523,39 @@ class InterviewService
     /**
      * Tells the interviewer and the recruiter, once when they are the same person, and not the one who made the change.
      * By email too when the interview is today or tomorrow: otherwise somebody may turn up for nothing, or not at all.
+     *
+     * @param  bool  $isTheirs  the interviewer has this interview to take, and so its feedback to give
      */
-    private function notifyParticipants(Interview $interview, string $title, string $body, string $color, string $key, ?Employee $actor, bool $tellRecruiter = true, ?bool $alsoByEmail = null): void
+    private function notifyParticipants(Interview $interview, string $title, string $body, string $color, string $key, ?Employee $actor, bool $tellRecruiter = true, ?bool $alsoByEmail = null, bool $isTheirs = false): void
     {
-        $this->notices->tell(
-            [
-                $interview->interviewer?->user,
-                $tellRecruiter ? $interview->candidateApplication->recruiter?->user : null,
-            ],
+        $tell = fn (?User $person, string $text) => $this->notices->tell(
+            [$person],
             'Interviews',
             $title,
-            $body,
+            $text,
             $color,
             $interview,
             $key,
             $actor?->user?->id,
             alsoByEmail: $alsoByEmail ?? $interview->isSoon(),
         );
+
+        $tell($interview->interviewer?->user, $body.($isTheirs ? $this->feedbackDuty($interview) : ''));
+
+        if ($tellRecruiter) {
+            $tell($interview->candidateApplication->recruiter?->user, $body);
+        }
+    }
+
+    private function feedbackDuty(Interview $interview): string
+    {
+        return $interview->scheduled_at->isPast()
+            ? ' Please open it and add your feedback: only you can give it.'
+            : ' When it is over, open it and add your feedback: only you can give it.';
     }
 
     /**
-     * How and where, in the notice itself: an interviewer who does not manage interviews cannot open the record.
+     * How and where, in the notice itself: the interviewer needs it without opening the interview.
      */
     private function whereabouts(Interview $interview): string
     {

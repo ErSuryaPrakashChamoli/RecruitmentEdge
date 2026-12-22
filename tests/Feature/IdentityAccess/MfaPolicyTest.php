@@ -1,7 +1,11 @@
 <?php
 
+use App\Filament\Pages\AccessReview;
 use App\Filament\Pages\SecurityPolicy;
+use App\Filament\Resources\Users\MfaStatus;
+use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\AuditLog;
+use App\Models\Role;
 use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Identity\MfaService;
@@ -87,3 +91,38 @@ test('the policy of a tenant the person no longer belongs to never follows them'
 
     expect(app(MfaService::class)->isRequiredFor(User::query()->find($this->world->personE->id)))->toBeFalse();
 });
+
+test('the lists show for each person whether MFA is required, by whichever tenant requires it', function (string $list): void {
+    $inBeta = function (string $role): User {
+        $person = User::factory()->create()->assignRole('recruiter');
+        IdentityWorld::join($person, $this->world->beta, $role);
+
+        return $person;
+    };
+    $managerThere = $inBeta('manager');
+    TenantContext::current()->run($this->world->beta, fn () => Role::create(['name' => 'auditor'])->givePermissionTo('audit.view'));
+    $auditorThere = $inBeta('auditor');
+    $grantedThere = $inBeta('recruiter');
+    TenantContext::current()->run($this->world->beta, fn () => $grantedThere->givePermissionTo('audit.view'));
+    $recruiterInBoth = $inBeta('recruiter');
+    $enrolled = $inBeta('manager');
+    $enrolled->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+    $managerHere = User::factory()->create()->assignRole('manager');
+
+    $this->actingAs($this->world->adminA);
+
+    Livewire::test($list)
+        ->assertTableColumnStateSet('mfa', MfaStatus::PENDING, $managerThere)
+        ->assertTableColumnStateSet('mfa', MfaStatus::PENDING, $auditorThere)
+        ->assertTableColumnStateSet('mfa', MfaStatus::PENDING, $grantedThere)
+        ->assertTableColumnStateSet('mfa', MfaStatus::PENDING, $managerHere)
+        ->assertTableColumnStateSet('mfa', MfaStatus::ENABLED, $enrolled)
+        ->assertTableColumnStateSet('mfa', MfaStatus::OPTIONAL, $recruiterInBoth)
+        ->assertTableColumnStateSet('mfa', MfaStatus::OPTIONAL, $this->world->personB);
+
+    mfaPolicyRequireInBeta($this->world);
+
+    Livewire::test($list)
+        ->assertTableColumnStateSet('mfa', MfaStatus::PENDING, $recruiterInBoth)
+        ->assertTableColumnStateSet('mfa', MfaStatus::OPTIONAL, $this->world->personB);
+})->with([ListUsers::class, AccessReview::class]);

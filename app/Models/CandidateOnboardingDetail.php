@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * link or by the recruiter, handed over to HumIQ. Encrypted and hidden. Written only by CandidateOnboardingService, which
  * audits which sections changed, never the values — hence no Auditable trait.
  */
-#[Fillable(['candidate_id', 'details_encrypted', 'requested_at', 'requested_by', 'submitted_at'])]
+#[Fillable(['candidate_id', 'details_encrypted', 'requested_at', 'requested_by', 'reminded_at', 'submitted_at', 'correction_note', 'details_verified_at', 'details_verified_by'])]
 #[Hidden(['details_encrypted'])]
 class CandidateOnboardingDetail extends Model
 {
@@ -27,7 +27,9 @@ class CandidateOnboardingDetail extends Model
         return [
             'details_encrypted' => 'encrypted:array',
             'requested_at' => 'datetime',
+            'reminded_at' => 'datetime',
             'submitted_at' => 'datetime',
+            'details_verified_at' => 'datetime',
         ];
     }
 
@@ -53,5 +55,13 @@ class CandidateOnboardingDetail extends Model
     public function requestedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'requested_by');
+    }
+
+    /**
+     * @return BelongsTo<Employee, $this>
+     */
+    public function detailsVerifiedBy(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'details_verified_by');
     }
 }

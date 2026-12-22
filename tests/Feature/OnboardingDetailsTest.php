@@ -197,7 +197,8 @@ describe('what the candidate fills in', function (): void {
     test('they submit once nothing is missing; the form then closes, the documents count as submitted and the recruiter is told', function (): void {
         $joining = HumiqWorld::readyForHandover();
         $recruiter = User::factory()->create(['employee_id' => $joining->candidateApplication->recruiter_id])->assignRole('recruiter');
-        $joining->update(['documents_status' => DocumentStatus::Pending]);
+        CandidateDocument::query()->where('document_type', DocumentType::AddressProof)->sole()->update(['status' => DocumentStatus::Submitted]);
+        $joining->refresh()->update(['documents_status' => DocumentStatus::Pending]);
         onboardingCandidate($joining);
 
         $this->post(route('portal.preboarding.submit'))->assertSessionHasErrors('preboarding');
@@ -400,8 +401,8 @@ test('a candidate reads and changes only their own details', function (): void {
     $other = HumiqWorld::offer(OfferStatus::Released);
     app(OfferService::class)->moveTo($other, OfferStatus::Accepted, $this->humiq->releaser);
     $candidate = $other->candidateApplication->candidate;
-    CandidateOnboardingDetail::factory()->blank()->requested()->create(['candidate_id' => $candidate->id]);
-    $this->actingAs(CandidatePortalAccount::factory()->create(['candidate_id' => $candidate->id]), 'candidate');
+    // The accepted offer asked them, and opened their access to the portal.
+    $this->actingAs(CandidatePortalAccount::query()->where('candidate_id', $candidate->id)->sole(), 'candidate');
 
     $this->get(route('portal.preboarding.edit', 'address'))->assertOk()->assertDontSee('12 Residency Road');
     $this->put(route('portal.preboarding.update', 'personal'), ['candidate_id' => $joining->candidateApplication->candidate_id, 'personal' => ['nationality' => 'Nepali']])->assertRedirect()->assertSessionHasNoErrors();

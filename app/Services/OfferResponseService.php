@@ -21,6 +21,7 @@ use App\Services\Openings\RequisitionOpenings;
 use Carbon\CarbonImmutable;
 use Closure;
 use DomainException;
+use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
@@ -30,7 +31,10 @@ use Illuminate\Support\Facades\URL;
  * private signed link; the candidate reads it there and accepts or declines, and OfferService::moveTo() does the rest
  * (stage, joining record, alerts), so nobody marks the answer by hand.
  *
- * - The link is the credential and is never shown to staff: an answer through it counts as the candidate's own.
+ * - The emailed link is the credential and is never shown to staff: an answer through it counts as the candidate's own.
+ * - The recruiter can copy a link of their own to send on, for example on WhatsApp (owner, 2026-12-21). Reading works with
+ *   it as it is; an answer also needs a code that is emailed to the candidate, or it would prove nothing. Which of the
+ *   two a link is, is part of its signature, so one cannot be turned into the other.
  * - An answer is to the terms the candidate was shown. release() numbers them; a revision released meanwhile is refused.
  * - Who answered, when, from which address and on which letter is audited. An answer given on paper is still recorded by
  *   staff on the offer, under their own name.
@@ -46,6 +50,7 @@ class OfferResponseService
         private readonly OfferService $offers,
         private readonly OfferLetterIssuanceService $letters,
         private readonly RequisitionOpenings $openings,
+        private readonly CandidateStepUpService $codes,
     ) {}
 
     /**
@@ -54,6 +59,37 @@ class OfferResponseService
      * @throws DomainException when there is nothing to answer, or nowhere to send it
      */
     public function sendLink(Offer $offer): void
+    {
+        $candidate = $this->candidateToAsk($offer);
+
+        Mail::to($candidate->email)->send(new CandidateOfferLink(
+            $candidate->full_name,
+            $this->link($offer),
+            $this->position($offer),
+            $offer->offer_expiry?->format('j F Y'),
+        ));
+
+        AuditLog::record($offer, 'offer_link_sent', null, ['email' => $candidate->email, 'release' => $this->release($offer)]);
+    }
+
+    /**
+     * A link for staff to send on themselves. Every look at it is on record.
+     *
+     * @throws DomainException when there is nothing to answer, or no address the code could go to
+     */
+    public function linkForStaff(Offer $offer): string
+    {
+        $this->candidateToAsk($offer);
+
+        AuditLog::record($offer, 'offer_link_copied', null, ['release' => $this->release($offer)]);
+
+        return $this->link($offer, isCopied: true);
+    }
+
+    /**
+     * @throws DomainException
+     */
+    private function candidateToAsk(Offer $offer): Candidate
     {
         if ($offer->status !== OfferStatus::Released) {
             throw new DomainException("The offer is {$offer->status->label()}: there is nothing for the candidate to answer.");
@@ -69,19 +105,32 @@ class OfferResponseService
             throw new DomainException('The candidate has no email address. Add it to their record, then send the link.');
         }
 
-        Mail::to($candidate->email)->send(new CandidateOfferLink(
-            $candidate->full_name,
-            $this->link($offer),
-            $this->position($offer),
-            $offer->offer_expiry?->format('j F Y'),
-        ));
-
-        AuditLog::record($offer, 'offer_link_sent', null, ['email' => $candidate->email, 'release' => $this->release($offer)]);
+        return $candidate;
     }
 
-    public function link(Offer $offer): string
+    /**
+     * The words that go with a copied link on WhatsApp.
+     */
+    public function message(Offer $offer): string
     {
-        return URL::temporarySignedRoute('portal.offers.show', $this->linkExpiry($offer), ['offer' => $offer->offer_code]);
+        return "Hello {$offer->candidateApplication->candidate->full_name}, this is your offer for {$this->position($offer)} at ".Branding::tenantName().'. Please read it and give your answer here: '.$this->link($offer, isCopied: true);
+    }
+
+    public function link(Offer $offer, bool $isCopied = false): string
+    {
+        return $this->signed('portal.offers.show', $offer, $isCopied);
+    }
+
+    /**
+     * An address of the offer's page, signed for as long as the link works. What belongs to a copied link stays marked.
+     *
+     * @param  array<string, int>  $parameters
+     */
+    public function signed(string $route, Offer $offer, bool $isCopied, array $parameters = []): string
+    {
+        return URL::temporarySignedRoute($route, $this->linkExpiry($offer), [
+            'offer' => $offer->offer_code, ...$parameters, ...($isCopied ? ['copied' => 1] : []),
+        ]);
     }
 
     public function linkExpiry(Offer $offer): CarbonImmutable
@@ -104,6 +153,39 @@ class OfferResponseService
             $this->openings->blocker($offer->candidateApplication, OpeningStep::Accepted) !== null => 'This position has been filled in the meantime. Please contact your recruiter.',
             default => null,
         };
+    }
+
+    /**
+     * Emails the candidate the code that an answer through a copied link needs.
+     *
+     * @throws DomainException in words for the candidate
+     */
+    public function sendCode(Offer $offer): void
+    {
+        if (($blocker = $this->blocker($offer)) !== null) {
+            throw new DomainException($blocker);
+        }
+
+        $candidate = $offer->candidateApplication->candidate;
+
+        if (blank($candidate->email)) {
+            throw new DomainException('We have no email address for you. Please contact your recruiter.');
+        }
+
+        $this->codes->issue($candidate, CandidateStepUpService::OFFER_ANSWER);
+    }
+
+    public function checkCode(Offer $offer, string $code, Session $session): bool
+    {
+        return $this->codes->verify($offer->candidateApplication->candidate, CandidateStepUpService::OFFER_ANSWER, $code, $session);
+    }
+
+    /**
+     * Whether the person at this browser proved to be the candidate with the emailed code.
+     */
+    public function isCandidate(Offer $offer, Session $session): bool
+    {
+        return $this->codes->isSatisfied($offer->candidateApplication->candidate, CandidateStepUpService::OFFER_ANSWER, $session);
     }
 
     /**
@@ -134,15 +216,15 @@ class OfferResponseService
     /**
      * @throws DomainException in words for the candidate
      */
-    public function accept(Offer $offer, int $release): void
+    public function accept(Offer $offer, int $release, bool $isCopied = false): void
     {
-        $this->answer($offer, $release, 'offer_accepted_by_candidate', fn () => $this->offers->moveTo($offer, OfferStatus::Accepted, remarks: 'Accepted by the candidate through the offer link'));
+        $this->answer($offer, $release, $isCopied, 'offer_accepted_by_candidate', fn () => $this->offers->moveTo($offer, OfferStatus::Accepted, remarks: 'Accepted by the candidate through the offer link'));
     }
 
     /**
      * @throws DomainException in words for the candidate
      */
-    public function decline(Offer $offer, int $release, ?string $comment = null): void
+    public function decline(Offer $offer, int $release, ?string $comment = null, bool $isCopied = false): void
     {
         $reason = $this->declineReason();
 
@@ -152,17 +234,17 @@ class OfferResponseService
 
         $remarks = 'Declined by the candidate through the offer link'.(filled($comment) ? ': '.trim($comment) : '');
 
-        $this->answer($offer, $release, 'offer_declined_by_candidate', fn () => $this->offers->moveTo($offer, OfferStatus::Rejected, remarks: $remarks, rejectionReason: $reason));
+        $this->answer($offer, $release, $isCopied, 'offer_declined_by_candidate', fn () => $this->offers->moveTo($offer, OfferStatus::Rejected, remarks: $remarks, rejectionReason: $reason));
     }
 
     /**
      * Decided on the latest committed offer, under the same locks and in the same order as OfferService::moveTo().
      */
-    private function answer(Offer $offer, int $release, string $action, Closure $move): void
+    private function answer(Offer $offer, int $release, bool $isCopied, string $action, Closure $move): void
     {
         $application = $offer->candidateApplication;
 
-        DB::transaction(function () use ($offer, $application, $release, $action, $move): void {
+        DB::transaction(function () use ($offer, $application, $release, $isCopied, $action, $move): void {
             $this->openings->lock($application->requisition_id);
             RowLock::fresh($application);
             RowLock::fresh($offer);
@@ -175,10 +257,10 @@ class OfferResponseService
                 throw new DomainException('This offer was changed after you opened it. Please read it again before you answer.');
             }
 
-            AuditLog::asCandidate($this->candidateActor($offer->candidateApplication), function () use ($offer, $release, $action, $move): void {
+            AuditLog::asCandidate($this->candidateActor($offer->candidateApplication), function () use ($offer, $release, $isCopied, $action, $move): void {
                 $move();
 
-                AuditLog::record($offer, $action, null, ['release' => $release, 'letter_sha256' => $this->letter($offer)?->sha256]);
+                AuditLog::record($offer, $action, null, ['release' => $release, 'proved_by' => $isCopied ? 'emailed code' : 'emailed link', 'letter_sha256' => $this->letter($offer)?->sha256]);
             });
         });
     }

@@ -39,12 +39,13 @@ test('an unconfirmed interview tomorrow is the top recommendation, owned by the 
 test('missing feedback is assigned to the interviewer', function (): void {
     $interviewer = Employee::factory()->create();
     $application = CandidateApplication::factory()->create(['recruiter_id' => $this->recruiter->id, 'last_activity_at' => now()]);
-    Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::Completed, 'result' => null, 'interviewer_id' => $interviewer->id, 'scheduled_at' => now()->subDay()]);
+    Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::Confirmed, 'result' => null, 'interviewer_id' => $interviewer->id, 'scheduled_at' => now()->subDay()]);
 
     $top = $this->service->forApplication($application)->first();
 
     expect($top->type)->toBe(RecruiterActionType::CollectFeedback)
-        ->and($top->owner->id)->toBe($interviewer->id);
+        ->and($top->owner->id)->toBe($interviewer->id)
+        ->and($top->source)->toBe('feedback_pending');
 });
 
 test('a closed application needs nothing', function (): void {

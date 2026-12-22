@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Models\Concerns\BelongsToTenant;
+use App\Services\JoiningVerificationService;
 use Database\Factories\CandidateDocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,9 +15,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * A document belongs to a candidate and, once they reach joining, optionally to that joining
  * record too. Documents added from a joining get candidate_id filled from joining → application →
- * candidate so the candidate's document list is always complete.
+ * candidate so the candidate's document list is always complete. `remarks` are for staff, `rejection_reason` is
+ * read by the candidate; JoiningVerificationService verifies and refuses.
  */
-#[Fillable(['candidate_id', 'candidate_joining_id', 'document_type', 'file_path', 'status', 'verified_by', 'verified_at', 'remarks'])]
+#[Fillable(['candidate_id', 'candidate_joining_id', 'document_type', 'file_path', 'status', 'verified_by', 'verified_at', 'remarks', 'rejection_reason'])]
 class CandidateDocument extends Model
 {
     /** @use HasFactory<CandidateDocumentFactory> */
@@ -45,6 +47,16 @@ class CandidateDocument extends Model
                 $document->candidate_id = $document->candidateJoining?->candidateApplication?->candidate_id;
             }
         });
+
+        static::saving(function (CandidateDocument $document): void {
+            // The candidate reads the reason only for as long as the document is refused.
+            if ($document->status !== DocumentStatus::Rejected) {
+                $document->rejection_reason = null;
+            }
+        });
+
+        static::saved(fn (CandidateDocument $document) => app(JoiningVerificationService::class)->documentChanged($document));
+        static::deleted(fn (CandidateDocument $document) => app(JoiningVerificationService::class)->documentChanged($document));
     }
 
     protected function casts(): array

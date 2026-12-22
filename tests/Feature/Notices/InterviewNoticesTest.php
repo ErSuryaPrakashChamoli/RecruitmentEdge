@@ -65,19 +65,33 @@ test('the interviewer learns when and where they interview; the recruiter who sc
         'location' => 'Meeting room 2',
     ], $this->recruiter->employee);
 
-    expect(bellOf($this->interviewer))->toBe(['Interview scheduled' => 'Interview round 1 with Asha Verma is scheduled for 16 Dec 2026, 03:00 PM. '.InterviewMode::InPerson->label().': Meeting room 2.'])
-        ->and(bellLinkOf($this->interviewer, 'Interview scheduled'))->toBeNull()
+    expect(bellOf($this->interviewer))->toBe(['Interview scheduled' => 'Interview round 1 with Asha Verma is scheduled for 16 Dec 2026, 03:00 PM. '.InterviewMode::InPerson->label().': Meeting room 2. When it is over, open it and add your feedback: only you can give it.'])
+        ->and(bellLinkOf($this->interviewer, 'Interview scheduled'))->toBe(InterviewResource::getUrl('view', ['record' => $this->application->interviews()->sole()]))
         ->and(bellOf($this->recruiter))->toBe([]);
 });
 
 test('an interview moved to somebody else tells both interviewers', function (): void {
     $newInterviewer = staffMember('employee');
+    Interviewer::factory()->create(['employee_id' => $newInterviewer->employee_id]);
 
     $this->interviews->reschedule(noticeInterview(), Carbon::parse('2026-12-17 11:00:00'), null, $this->recruiter->employee, ['interviewer_id' => $newInterviewer->employee_id]);
 
-    expect(bellOf($newInterviewer))->toBe(['Interview rescheduled' => 'The interview for Asha Verma has been rescheduled to 17 Dec 2026, 11:00 AM. '.InterviewMode::VideoCall->label().': https://meet.example.test/asha.'])
+    expect(bellOf($newInterviewer))->toBe(['Interview rescheduled' => 'The interview for Asha Verma has been rescheduled to 17 Dec 2026, 11:00 AM. '.InterviewMode::VideoCall->label().': https://meet.example.test/asha. When it is over, open it and add your feedback: only you can give it.'])
         ->and(bellOf($this->interviewer))->toBe(['Interview given to someone else' => 'You no longer interview Asha Verma. The interview was moved and given to another interviewer.'])
         ->and(bellOf($this->recruiter))->toBe([]);
+});
+
+test('an interview given to somebody else after it was held asks them for the feedback', function (): void {
+    $newInterviewer = staffMember('employee');
+    Interviewer::factory()->create(['employee_id' => $newInterviewer->employee_id]);
+
+    $this->interviews->changeInterviewer(noticeInterview(['scheduled_at' => '2026-12-11 15:00:00']), $newInterviewer->employee_id, null, staffMember('manager')->employee);
+
+    $told = "{$newInterviewer->employee->fullName()} is now the interviewer of round 1 with Asha Verma, 11 Dec 2026, 03:00 PM.";
+
+    expect(bellOf($newInterviewer))->toBe(['Interviewer changed' => $told.' Please open it and add your feedback: only you can give it.'])
+        ->and(bellOf($this->interviewer))->toBe(['Interview given to someone else' => 'You no longer interview Asha Verma. The interview was given to another interviewer.'])
+        ->and(bellOf($this->recruiter))->toBe(['Interviewer changed' => $told]);
 });
 
 test('an interview on hold frees the interviewer and tells them why', function (): void {

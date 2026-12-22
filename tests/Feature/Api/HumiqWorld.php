@@ -31,6 +31,7 @@ use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\OfferService;
 use App\Services\Tenancy\TenantContext;
 use Closure;
+use Database\Factories\CandidateOnboardingDetailFactory;
 use Database\Factories\IntegrationConnectionFactory;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\Client\Request;
@@ -199,8 +200,7 @@ final class HumiqWorld
     /**
      * The hand-over the contract fixtures describe (tests/Fixtures/humiq): Asha Verma's accepted offer
      * OFR-2026-000101 for APP-2026-000101 / REQ-2026-000101, joining confirmed on 13 Dec 2026 and due
-     * on 4 Jan 2027, documents submitted, one verified ID proof — everything RMS's hand-over checks
-     * need, made through factories with fixed values so the payload is the same on every run.
+     * on 4 Jan 2027, documents and details verified — everything RMS's hand-over checks need, made through factories with fixed values so the payload is the same on every run.
      */
     public static function readyForHandover(): CandidateJoining
     {
@@ -224,7 +224,7 @@ final class HumiqWorld
         ]);
         $joining = CandidateJoining::factory()->create([
             'candidate_application_id' => $application->id, 'offer_id' => $offer->id, 'expected_doj' => '2027-01-04',
-            'status' => JoiningStatus::Confirmed, 'confirmed_at' => Carbon::parse('2026-12-13 17:00:00'), 'documents_status' => DocumentStatus::Submitted,
+            'status' => JoiningStatus::Confirmed, 'confirmed_at' => Carbon::parse('2026-12-13 17:00:00'), 'documents_status' => DocumentStatus::Verified,
         ]);
 
         Storage::disk('local')->put('humiq-fixture/id-proof.pdf', "%PDF-1.4 fixture ID proof\n");
@@ -239,17 +239,19 @@ final class HumiqWorld
 
     /**
      * Everything HR needs to onboard the person (contract 1.3): the candidate's details, a shift, and proof of address,
-     * studies and the last job. The files of those proofs are not on the disk, so a hand-over carries only the ID proof.
+     * studies and the last job, all of it verified by the recruiter. The files of those proofs are not on the disk, so a hand-over carries only the ID proof.
      */
     public static function fillOnboarding(CandidateJoining $joining): void
     {
         $candidateId = $joining->candidateApplication->candidate_id;
-        CandidateOnboardingDetail::factory()->create(['candidate_id' => $candidateId]);
+        // An offer accepted for real has asked the candidate already.
+        CandidateOnboardingDetail::query()->firstOrNew(['candidate_id' => $candidateId])
+            ->fill(['details_encrypted' => CandidateOnboardingDetailFactory::complete(), 'details_verified_at' => Carbon::parse('2026-12-13 15:30:00')])->save();
         $joining->update(['shift_id' => Shift::factory()->create(['name' => 'General', 'code' => 'GEN'])->id, 'humiq_position' => ['employee_category' => 'STAFF']]);
 
         foreach ([DocumentType::AddressProof, DocumentType::EducationCertificate, DocumentType::ExperienceLetter] as $type) {
             CandidateDocument::factory()->create(['candidate_id' => $candidateId, 'candidate_joining_id' => $joining->id, 'document_type' => $type,
-                'file_path' => "humiq-fixture/not-stored-{$type->value}.pdf", 'status' => DocumentStatus::Submitted]);
+                'file_path' => "humiq-fixture/not-stored-{$type->value}.pdf", 'status' => DocumentStatus::Verified]);
         }
     }
 
@@ -290,9 +292,9 @@ final class HumiqWorld
     }
 
     /**
-     * A further ID proof for the handed-over person, as anybody adds one in RMS.
+     * A further ID proof for the handed-over person, as anybody adds one in RMS, verified unless said otherwise.
      */
-    public static function uploadIdProof(HumiqHandover $handover, string $content, DocumentStatus $status = DocumentStatus::Submitted): CandidateDocument
+    public static function uploadIdProof(HumiqHandover $handover, string $content, DocumentStatus $status = DocumentStatus::Verified): CandidateDocument
     {
         $path = 'humiq-fixture/id-proof-'.Str::lower(Str::random(8)).'.pdf';
         Storage::disk('local')->put($path, $content);

@@ -98,7 +98,7 @@ That `schedule:work` stops starting runs on SIGTERM and waits for the runs in pr
 | Worker (compose service) | Queues, in priority order | `--timeout` | What runs there |
 |---|---|---|---|
 | `queue` | communications, default | 120 | candidate messages, `SendCandidateCommunications` |
-| `queue-priority` (Phase 8.9) | security, billing, notifications, default | 120 | `security`: password reset, email-change verification and notice, candidate portal links, step-up OTP codes; `billing` (SaaS-7): payment-provider events (`ProcessBillingEvent`), no longer behind AI, documents and webhook volume; `notifications`: in-app and platform alerts, plus the hourly separation and invitation sweeps. Never behind a burst of candidate messages (ED-05). |
+| `queue-priority` (Phase 8.9) | security, billing, notifications, default | 120 | `security`: password reset, email-change verification and notice, candidate portal links, step-up OTP codes; `billing` (SaaS-7): payment-provider events (`ProcessBillingEvent`), no longer behind AI, documents and webhook volume; `notifications`: urgent staff notices by email, plus the hourly separation and invitation sweeps (in-app notices are written at once since 2026-12-21 and need no worker). Never behind a burst of candidate messages (ED-05). |
 | `queue-automation` | automation, default | 120 | automation runs, ownership handoffs |
 | `queue-background` | documents, intelligence, integrations, exports, default | 300 | `documents`: released Word offer letters converted to PDF and interviewer spreadsheets imported (Phase 8.9 — neither request waits for the work); AI, embeddings, Hiring Memory / Outcome capture; calendar and job-board APIs; Filament exports (Phase 8.9, ED-06); `integrations`: webhook deliveries, inbound webhooks (HumIQ's included) and HumIQ outbox events (`DeliverHumiqEvent`, one attempt per job; retries, stalled sends and payload purge come from `integrations:sweep` every five minutes) |
 
@@ -189,7 +189,7 @@ When someone loses access, `ProcessOwnershipHandoffJob` (automation queue) pause
   - a provider paused;
   - `retry_after` not above the worker timeout;
   - (Phase 8.9, where `QUEUE_EXPECT_PROCESSES=true`) a worker whose heartbeat is older than 5 minutes, or a scheduler that has never reported.
-- **These in-app alerts travel on the `notifications` queue of the `queue-priority` worker, and `queue:health-check` runs in the scheduler** — so a dead scheduler or priority worker cannot alert in-app about itself. **An external monitor must poll** `GET /health/live`, `GET /health/ready` (database, cache, storage) and `GET /health/queue` (worker and scheduler heartbeats); which monitor and who it pages is decision D8.9-020 / D-S7-O6 (operations).
+- **In-app notices are written at once and need no worker (2026-12-21), but `queue:health-check` runs in the scheduler**, so a dead scheduler does not raise it. When a client's hourly reminders are late, the next panel page opened there sends them and tells whoever manages the settings, once a day, that background work is not running (`RUN_LATE_REMINDERS`, on by default). That needs somebody to open a page, and emails and candidate messages still wait for the workers. **An external monitor must poll** `GET /health/live`, `GET /health/ready` (database, cache, storage) and `GET /health/queue` (worker and scheduler heartbeats); which monitor and who it pages is decision D8.9-020 / D-S7-O6 (operations).
 - **SaaS-7 — platform events.** Platform-level problems (a silent worker or scheduler, a failed or stale scheduled task, `retry_after` risk) are recorded as critical platform events and **mailed at once** (not through a queue) to `PLATFORM_NOTIFY_EMAIL`. Unset, they reach nobody; `ops:preflight` warns.
 - **SaaS-7 — readiness details:** `GET /health/ready` answers `{"status":"ok"}` or `{"status":"unavailable"}` (503) publicly; with `Authorization: Bearer <QUEUE_HEALTH_TOKEN>` it also names the failing check.
 - **External monitoring:** `GET /health/queue` with `Authorization: Bearer <QUEUE_HEALTH_TOKEN>` returns JSON (queues, failed jobs, stuck counts, heartbeat) — **200** when healthy, **503** when something needs attention. It contains counts and job class names only.
@@ -200,7 +200,7 @@ When someone loses access, `ProcessOwnershipHandoffJob` (automation queue) pause
 
 | Symptom | Likely cause | Check / fix |
 |---|---|---|
-| Nobody receives in-app alerts, password-reset mails or OTP codes | `queue-priority` down, or nothing consumes `security` / `notifications` | `docker compose ps queue-priority`; its `--queue` is `security,billing,notifications,default` |
+| Nobody receives urgent staff emails, password-reset mails or OTP codes | `queue-priority` down, or nothing consumes `security` / `notifications` | `docker compose ps queue-priority`; its `--queue` is `security,billing,notifications,default` |
 | Automation runs stay Pending | `queue-automation` worker down, or the scheduler is not running | Queue health: automation queue age; heartbeat |
 | The same job runs twice | `retry_after` below a job's runtime | `DB_QUEUE_RETRY_AFTER=330`; Queue health alert |
 | Jobs killed mid-run on every deploy | no grace period, or a shell between Docker and the worker | `stop_grace_period: 330s`; the entrypoint uses `exec setpriv` |

@@ -77,7 +77,6 @@ test('a stale copy of an interview cannot cancel or complete it again', function
 
 test('a repeated interview reschedule to the same time alerts the interviewer once', function (): void {
     $interviewer = Interviewer::factory()->create();
-    User::factory()->create(['employee_id' => $interviewer->employee_id]);
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Shortlisted]);
     $interview = app(InterviewService::class)->schedule($application, ['interviewer_id' => $interviewer->employee_id, 'scheduled_at' => now()->addDays(2), 'mode' => 'phone']);
     $newTime = now()->addDays(4)->startOfHour();

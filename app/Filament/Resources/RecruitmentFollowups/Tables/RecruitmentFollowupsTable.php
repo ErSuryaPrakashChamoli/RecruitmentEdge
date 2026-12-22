@@ -49,7 +49,6 @@ class RecruitmentFollowupsTable
                         FollowupStatus::Missed, FollowupStatus::Cancelled => 'danger',
                     }),
             ])
-            ->defaultSort('followup_date')
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(FollowupStatus::cases())->mapWithKeys(fn (FollowupStatus $s) => [$s->value => $s->label()])),

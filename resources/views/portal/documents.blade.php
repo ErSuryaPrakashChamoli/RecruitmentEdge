@@ -21,7 +21,12 @@
     <x-portal.card title="Documents you have shared">
         @forelse ($documents as $document)
             <div class="flex items-center justify-between gap-3 border-b border-line py-2 text-sm last:border-b-0">
-                <span>{{ $document->document_type->label() }}</span>
+                <span>
+                    {{ $document->document_type->label() }}
+                    @if (filled($document->rejection_reason))
+                        <span class="block text-xs text-ink-muted">Please send a new copy: {{ $document->rejection_reason }}</span>
+                    @endif
+                </span>
                 <span class="text-ink-muted">{{ $document->status->label() }} · {{ $document->created_at->format('d M Y') }}</span>
             </div>
         @empty

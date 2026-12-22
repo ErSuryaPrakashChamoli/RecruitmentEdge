@@ -14,7 +14,8 @@ use Throwable;
 
 /**
  * The only code that calls HumIQ. A tenant chooses its HumIQ URL, so every call goes through the SSRF
- * guard (OutboundUrlGuard: https, public addresses only), pinned to the checked address, redirects
+ * guard (OutboundUrlGuard: https, public addresses only, save for the operator's own HumIQ hosts in
+ * humiq.private_hosts), pinned to the checked address, redirects
  * off, short timeouts, at most SafeDestination::MAX_ANSWER_BYTES downloaded and only
  * humiq.delivery.response_bytes of the answer read. Called outside any
  * transaction. Nothing here logs: no key, secret, signature or body ever leaves this class except in
@@ -81,7 +82,7 @@ class HumiqClient
      */
     public function destination(string $url): SafeDestination
     {
-        return self::allowsPrivateNetwork() ? $this->rehearsalDestination($url) : $this->urls->check($url);
+        return self::allowsPrivateNetwork() ? $this->rehearsalDestination($url) : $this->urls->check($url, (array) config('humiq.private_hosts', []));
     }
 
     public function send(IntegrationConnection $connection, string $body, string $idempotencyKey): HumiqResponse

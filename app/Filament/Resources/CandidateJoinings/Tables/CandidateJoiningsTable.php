@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CandidateJoinings\Tables;
 
 use App\Enums\CandidateStage;
+use App\Enums\DocumentationStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\EmployeeStatus;
 use App\Enums\JoiningStatus;
@@ -86,15 +87,27 @@ class CandidateJoiningsTable
                     ->badge()
                     ->formatStateUsing(fn (JoiningStatus $state) => $state->label())
                     ->color(fn (JoiningStatus $state) => $state->color()),
+                TextColumn::make('documentation')
+                    ->label('Documentation')
+                    ->badge()
+                    ->state(fn (CandidateJoining $record): ?DocumentationStatus => $record->documentationStatus())
+                    ->formatStateUsing(fn (DocumentationStatus $state): string => $state->label())
+                    ->color(fn (DocumentationStatus $state): string => $state->color())
+                    ->placeholder('—'),
                 TextColumn::make('documents_status')
+                    ->label('Documents')
                     ->badge()
                     ->formatStateUsing(fn (DocumentStatus $state) => $state->label())
-                    ->color(fn (DocumentStatus $state) => $state->color()),
+                    ->color(fn (DocumentStatus $state) => $state->color())
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
-            ->defaultSort('expected_doj')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['candidateApplication.candidate.onboardingDetail', 'humiqHandover']))
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(JoiningStatus::cases())->mapWithKeys(fn (JoiningStatus $s) => [$s->value => $s->label()])),
+                SelectFilter::make('documentation')
+                    ->options(collect(DocumentationStatus::cases())->mapWithKeys(fn (DocumentationStatus $s) => [$s->value => $s->label()]))
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null) ? $query->whereDocumentation(DocumentationStatus::from($data['value'])) : $query),
                 Filter::make('expected_doj')
                     ->schema([
                         Select::make('range')

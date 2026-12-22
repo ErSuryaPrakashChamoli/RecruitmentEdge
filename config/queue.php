@@ -141,6 +141,12 @@ return [
 
     'expect_processes' => (bool) env('QUEUE_EXPECT_PROCESSES', false),
 
+    /*
+    | Where the scheduler or the queue worker stands still, the next panel page somebody opens sends the
+    | client's reminders after it has been shown (App\Services\Notices\LateReminders). Off in tests.
+    */
+    'late_reminders' => (bool) env('RUN_LATE_REMINDERS', true),
+
     // Phase 8.7 (D8.7-021): bearer token an external monitor presents to GET /health/queue. Empty
     // = only signed-in platform administrators can read it.
     'health_token' => env('QUEUE_HEALTH_TOKEN'),

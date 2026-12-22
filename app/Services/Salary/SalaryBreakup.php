@@ -25,18 +25,23 @@ final readonly class SalaryBreakup
 
     public const string DEDUCTION = 'deduction';
 
+    /** A figure typed for this person that only the formulas read: no pay, so in no table, but HumIQ needs it too. */
+    public const string FIGURE = 'figure';
+
     /** The estimated income tax: beside the deductions, because what is really taken off depends on the person. */
     public const string TAX = 'tax';
 
     /**
-     * @param  array<int, array{group: string, key: string, label: string, monthly: float|null, yearly: float, note: string|null}>  $rows
+     * @param  array<int, array{group: string, key: string, label: string, monthly: float|null, yearly: float, note: string|null, over_ctc?: true}>  $rows  an earning paid on top of the CTC says so
      * @param  float  $wages  of a month under the Labour Codes, over all the pay
-     * @param  float  $esiWages  of a month, over what counts for ESI
+     * @param  float  $esiWages  of a month, over what counts for the ESI limit
      * @param  bool  $variableInCtc  whether the variable pay is part of the CTC; if not it is paid on top of it
      * @param  array<int, string>  $warnings  for the people who make the offer, never for the candidate
      * @param  array<int, string>  $leftOut  statutory items left out for this person
      * @param  array<int, string>  $notGiven  statutory items the pay is agreed without: those left out, and those the structure does not give
      * @param  bool  $taxInLetter  whether the candidate's letter shows the income tax too
+     * @param  string|null  $location  name of the work location the state comes from
+     * @param  float|null  $taxedWages  of a month, what professional tax goes by; null in a breakup from before 2026-12-21
      */
     public function __construct(
         public float $ctc,
@@ -53,6 +58,8 @@ final readonly class SalaryBreakup
         public ?string $structure = null,
         public array $notGiven = [],
         public bool $taxInLetter = false,
+        public ?string $location = null,
+        public ?float $taxedWages = null,
     ) {}
 
     /**
@@ -74,6 +81,7 @@ final readonly class SalaryBreakup
                 'monthly' => $row['monthly'] !== null ? (float) $row['monthly'] : null,
                 'yearly' => (float) $row['yearly'],
                 'note' => $row['note'] ?? null,
+                ...(($row['over_ctc'] ?? false) ? ['over_ctc' => true] : []),
             ], array_values($stored['rows'])),
             wages: (float) $stored['wages'],
             esiWages: (float) ($stored['esi_wages'] ?? $stored['wages']),
@@ -87,6 +95,8 @@ final readonly class SalaryBreakup
             structure: $stored['structure'] ?? null,
             notGiven: $stored['not_given'] ?? $stored['left_out'] ?? [],
             taxInLetter: (bool) ($stored['tax_in_letter'] ?? false),
+            location: $stored['location'] ?? null,
+            taxedWages: isset($stored['taxed_wages']) ? (float) $stored['taxed_wages'] : null,
         );
     }
 
@@ -101,10 +111,12 @@ final readonly class SalaryBreakup
             'ctc' => $this->ctc,
             'variable' => $this->variable,
             'variable_in_ctc' => $this->variableInCtc,
+            'location' => $this->location,
             'state' => $this->state,
             'on' => $this->on,
             'wages' => $this->wages,
             'esi_wages' => $this->esiWages,
+            'taxed_wages' => $this->taxedWages,
             'rows' => $this->rows,
             'left_out' => $this->leftOut,
             'not_given' => $this->notGiven,
@@ -119,7 +131,23 @@ final readonly class SalaryBreakup
     }
 
     /**
-     * @return array<int, array{group: string, key: string, label: string, monthly: float|null, yearly: float, note: string|null}>
+     * @param  string|null  $doubt  why the state may not be the one of the job (IndianStates::doubtAbout)
+     */
+    public function atLocation(string $name, ?string $doubt): self
+    {
+        return self::fromArray([...$this->toArray(), 'location' => $name, 'warnings' => array_values(array_filter([$doubt, ...$this->warnings]))]);
+    }
+
+    /**
+     * @param  array<int, string>  $warnings
+     */
+    public function withWarnings(array $warnings): self
+    {
+        return self::fromArray([...$this->toArray(), 'warnings' => array_values(array_unique([...$this->warnings, ...$warnings]))]);
+    }
+
+    /**
+     * @return array<int, array{group: string, key: string, label: string, monthly: float|null, yearly: float, note: string|null, over_ctc?: true}>
      */
     public function rowsOf(string $group): array
     {
@@ -127,7 +155,7 @@ final readonly class SalaryBreakup
     }
 
     /**
-     * @return array{group: string, key: string, label: string, monthly: float|null, yearly: float, note: string|null}|null
+     * @return array{group: string, key: string, label: string, monthly: float|null, yearly: float, note: string|null, over_ctc?: true}|null
      */
     public function row(string $key): ?array
     {
@@ -151,10 +179,7 @@ final readonly class SalaryBreakup
      */
     public function fixed(): array
     {
-        $company = $this->total(self::COMPANY);
-        $gross = $this->gross();
-
-        return ['monthly' => $gross['monthly'] + $company['monthly'], 'yearly' => round($gross['yearly'] + $company['yearly'], 2)];
+        return self::sum(array_filter($this->rows, fn (array $row): bool => in_array($row['group'], [self::EARNING, self::COMPANY], true) && ! ($row['over_ctc'] ?? false)));
     }
 
     /**
@@ -236,8 +261,15 @@ final readonly class SalaryBreakup
      */
     private function total(string $group): array
     {
-        $rows = $this->rowsOf($group);
+        return self::sum($this->rowsOf($group));
+    }
 
+    /**
+     * @param  array<int, array{monthly: float|null, yearly: float}>  $rows
+     * @return array{monthly: float, yearly: float}
+     */
+    private static function sum(array $rows): array
+    {
         return ['monthly' => (float) array_sum(array_column($rows, 'monthly')), 'yearly' => round((float) array_sum(array_column($rows, 'yearly')), 2)];
     }
 }

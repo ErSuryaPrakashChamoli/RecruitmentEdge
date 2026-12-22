@@ -46,7 +46,6 @@ class EmployeeSeparationsTable
                     ->since()
                     ->sortable(),
             ])
-            ->defaultSort('separation_date', 'desc')
             ->filters([
                 SelectFilter::make('separation_reason')
                     ->label('Reason')

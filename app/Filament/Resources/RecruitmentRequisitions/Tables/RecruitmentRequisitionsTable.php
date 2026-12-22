@@ -30,6 +30,8 @@ class RecruitmentRequisitionsTable
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->withFilledOpeningsCount()->withTakenOpeningsCount()->with('recruiters'))
+            // The newest first; by id, because several can be created in the same second.
+            ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('code')
                     ->weight('semibold')

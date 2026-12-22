@@ -75,6 +75,11 @@ class InterviewSchedulingService
             throw new DomainException("\"{$timezone}\" is not a valid timezone.");
         }
 
+        // The candidate books the interview themselves, so whether this person can take it is asked now.
+        if (($blocker = $this->interviews->interviewerBlocker($interviewer->id)) !== null) {
+            throw new DomainException($blocker);
+        }
+
         $duration = (int) $data['duration_minutes'];
         $count = max(1, (int) ($data['count'] ?? 1));
         $capacity = max(1, (int) ($data['capacity'] ?? 1));
@@ -436,6 +441,11 @@ class InterviewSchedulingService
 
         if (($reason = $locked->unbookableReason()) !== null) {
             throw new DomainException($reason);
+        }
+
+        // Said to the candidate, who cannot do anything about the interviewer.
+        if ($this->interviews->interviewerBlocker($locked->interviewer_id) !== null) {
+            throw new DomainException('This time is no longer available. Please choose another one, or contact your recruiter.');
         }
 
         $locked->forceFill(['booked_count' => $locked->booked_count + 1])->save();

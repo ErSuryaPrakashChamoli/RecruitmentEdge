@@ -7,11 +7,11 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\FollowupStatus;
 use App\Enums\HiringRiskType;
-use App\Enums\InterviewStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\RecruiterActionType;
 use App\Enums\RiskSeverity;
+use App\Enums\SalaryApprovalStatus;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\HiringRisk;
@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -42,11 +43,12 @@ class NextBestActionService
      *
      * @var array<int|string, mixed>
      */
-    public const array RELATIONS = ['candidate:id,full_name', 'recruiter', 'joining', 'interviews.interviewer', 'offers'];
+    public const array RELATIONS = ['candidate:id,full_name', 'recruiter', 'joining', 'interviews.interviewer', 'interviews.feedback', 'offers.salaryApprovals'];
 
     public function __construct(
         private readonly HierarchyService $hierarchy,
         private readonly RecruitmentAnalyticsService $analytics,
+        private readonly SalaryApprovals $salaryApprovals,
     ) {}
 
     /**
@@ -80,13 +82,13 @@ class NextBestActionService
         }
 
         $interviews = $application->interviews;
-        $awaitingFeedback = $interviews->first(fn (Interview $interview) => $interview->status === InterviewStatus::Completed && $interview->result === null);
+        $awaitingFeedback = $interviews->first(fn (Interview $interview): bool => $interview->isAwaitingFeedback());
 
         if ($awaitingFeedback !== null) {
-            $actions[] = new NextBestAction('feedback_pending', ActionPriority::High, RecruiterActionType::CollectFeedback, "Collect feedback and record a result for interview round {$awaitingFeedback->round_number}.", 'The interview is completed but has no result yet.', $awaitingFeedback, $awaitingFeedback->interviewer ?? $recruiter, now(), 'summarize_interview_feedback');
+            $actions[] = new NextBestAction('feedback_pending', ActionPriority::High, RecruiterActionType::CollectFeedback, "Get the interviewer's feedback for interview round {$awaitingFeedback->round_number}, then record its result.", 'The interview time has passed and the interviewer, who alone can give the feedback, has not done so. If it did not take place, mark a no-show or reschedule it.', $awaitingFeedback, $awaitingFeedback->interviewer ?? $recruiter, now(), 'summarize_interview_feedback');
         }
 
-        $unconfirmedPast = $interviews->first(fn (Interview $interview) => $interview->status->awaitsConfirmation() && $interview->scheduled_at?->isPast());
+        $unconfirmedPast = $interviews->first(fn (Interview $interview) => $interview->status->awaitsConfirmation() && $interview->scheduled_at?->isPast() && ! $interview->isAwaitingFeedback());
 
         if ($unconfirmedPast !== null) {
             $actions[] = new NextBestAction('interview_outcome_missing', ActionPriority::High, RecruiterActionType::CollectFeedback, "Update interview round {$unconfirmedPast->round_number}: it was scheduled for {$unconfirmedPast->scheduled_at->toDayDateTimeString()} but never confirmed or completed.", 'Interview time has passed without a confirmation or outcome.', $unconfirmedPast, $recruiter, now(), 'search_interviews');
@@ -104,6 +106,26 @@ class NextBestActionService
         }
 
         $openOffer = $application->offers->first(fn (Offer $offer) => in_array($offer->status, [OfferStatus::Initiated, OfferStatus::Released], true));
+
+        // Where the administrator set who approves salaries, that comes before the release.
+        $unreleased = $application->offers->first(fn (Offer $offer) => $offer->termsAreEditable());
+        $salaryApproval = $unreleased?->latestSalaryApproval()?->status;
+        $isAboutSalary = $unreleased !== null && ($salaryApproval?->holdsTheSalary() || $this->salaryApprovals->areNeeded());
+
+        if ($isAboutSalary) {
+            $openOffer = $openOffer?->is($unreleased) ? null : $openOffer;
+            $evidence = "The salary of offer {$unreleased->offer_code} is ".match ($salaryApproval) {
+                SalaryApprovalStatus::Pending => 'waiting for approval.',
+                SalaryApprovalStatus::Approved => 'approved.',
+                SalaryApprovalStatus::SentBack => 'sent back by an approver.',
+                default => 'not approved yet.',
+            };
+            $actions[] = match ($salaryApproval) {
+                SalaryApprovalStatus::Pending => new NextBestAction('offer_salary_waiting', ActionPriority::Low, RecruiterActionType::InitiateOffer, 'Wait for the approval of the salary.', $evidence, $unreleased, $recruiter, suggestedTool: 'create_followup'),
+                SalaryApprovalStatus::Approved => new NextBestAction('offer_release', ActionPriority::High, RecruiterActionType::InitiateOffer, 'Send the offer to the candidate: its salary is approved.', $evidence, $unreleased, $recruiter, suggestedTool: 'create_followup'),
+                default => new NextBestAction('offer_salary_approval', ActionPriority::High, RecruiterActionType::InitiateOffer, 'Send the salary of the offer for approval.', $evidence, $unreleased, $recruiter, suggestedTool: 'create_followup'),
+            };
+        }
 
         if ($openOffer !== null) {
             $expired = $openOffer->offer_expiry !== null && $openOffer->offer_expiry->toDateString() < MetricPeriod::now()->toDateString();
@@ -134,7 +156,7 @@ class NextBestActionService
             $actions[] = $this->fromRisk($risk, $application, $recruiter);
         }
 
-        $actions[] = $this->stageDefault($application, $upcoming !== null || $openOffer !== null);
+        $actions[] = $this->stageDefault($application, $upcoming !== null || $openOffer !== null || $isAboutSalary);
 
         return collect($actions)
             ->sortBy(fn (NextBestAction $action, int $index) => [$action->priority->rank(), $index])

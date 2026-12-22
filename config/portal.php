@@ -24,10 +24,11 @@ return [
         'issue_window_minutes' => 10,
 
         // Engineering default: how long a verified step-up satisfies a route that requires it, unless
-        // the route passes its own window. No route requires step-up yet (D8.8-001).
+        // the route passes its own window.
         'fresh_for_minutes' => 15,
 
         // Purposes a code can be issued for. A code verifies only the purpose it was issued for.
-        'purposes' => ['sensitive_action'],
+        // offer_answer: accepting or declining an offer opened with a link staff copied (OfferResponseService).
+        'purposes' => ['sensitive_action', 'offer_answer'],
     ],
 ];

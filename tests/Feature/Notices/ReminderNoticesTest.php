@@ -4,9 +4,11 @@ use App\Enums\CandidateStage;
 use App\Enums\InterviewStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\RequisitionStatus;
+use App\Filament\Resources\Interviews\InterviewResource;
 use App\Models\CandidateApplication;
 use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
+use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\InterviewFeedback;
 use App\Models\RecruitmentRequisition;
@@ -80,14 +82,28 @@ test('missing feedback reminds the interviewer for three days and then asks the 
     remindFor(days: 3);
 
     expect(timesTold($this->interviewer, 'Interview feedback pending'))->toBe(3)
-        ->and(bellLinkOf($this->interviewer, 'Interview feedback pending'))->toBeNull()
+        ->and(bellLinkOf($this->interviewer, 'Interview feedback pending'))->toBe(InterviewResource::getUrl('view', ['record' => $interview, 'action' => 'addFeedback']))
         ->and(timesTold($this->recruiter, 'Interview feedback pending'))->toBe(0);
 
     remindFor(days: 10);
 
     expect(timesTold($this->interviewer, 'Interview feedback pending'))->toBe(3)
         ->and(timesTold($this->recruiter, 'Interview feedback pending'))->toBe(1)
-        ->and(bellOf($this->recruiter)['Interview feedback pending'])->toContain("{$this->interviewer->employee->fullName()} has not recorded feedback for {$interview->candidateApplication->candidate->full_name}");
+        ->and(bellOf($this->recruiter)['Interview feedback pending'])->toContain("{$this->interviewer->employee->fullName()} has not given feedback for {$interview->candidateApplication->candidate->full_name}");
+});
+
+test('the recruiter is asked at once to give the interview to somebody else when its interviewer cannot sign in', function (): void {
+    $withoutLogin = Employee::factory()->create();
+    Interview::factory()->create([
+        'candidate_application_id' => CandidateApplication::factory()->create(['recruiter_id' => $this->recruiter->employee_id])->id,
+        'interviewer_id' => $withoutLogin->id,
+        'status' => InterviewStatus::Confirmed,
+        'scheduled_at' => now()->subHours(30),
+    ]);
+
+    remindFor(days: 1);
+
+    expect(bellOf($this->recruiter)['Interview feedback pending'])->toStartWith("{$withoutLogin->fullName()} cannot sign in, so nobody can give the feedback");
 });
 
 test('nobody is reminded of feedback that is in, or of an interview that did not take place', function (InterviewStatus $status, bool $hasFeedback): void {

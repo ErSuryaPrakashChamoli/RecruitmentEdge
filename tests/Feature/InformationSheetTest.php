@@ -281,6 +281,8 @@ describe('a filled form', function (): void {
         'an Aadhaar number starting with 1' => [['aadhaar' => '1234 1234 1234'], 'aadhaar', 'Enter the 12 digits of your Aadhaar card.'],
         'two digits of the Aadhaar number swapped' => [['aadhaar' => '9999 4015 7058'], 'aadhaar', 'This is not a valid Aadhaar number. Please check every digit.'],
         'a short mobile number' => [['mobile' => '98100'], 'mobile', 'Enter a 10-digit mobile number.'],
+        'a reference\'s mobile number with a digit too many' => [['references.0.mobile' => '97172347345'], 'references.0.mobile', 'Enter a 10-digit mobile number.'],
+        'a digit too many that looks like a number from abroad' => [['references.0.mobile' => '94712345678'], 'references.0.mobile', 'Enter a 10-digit mobile number.'],
         'the same number twice' => [['alternate_mobile' => '9810000011'], 'alternate_mobile', 'Enter a number other than your own, or leave this empty.'],
         'a date that does not exist' => [['dob' => ['d' => '31', 'm' => '2', 'y' => '1996']], 'date_of_birth', 'Please check your date of birth.'],
         'a job that ended before it began' => [['jobs.0.to' => ['m' => '1', 'y' => '2021']], 'jobs.0.to', 'The end cannot be before the start.'],

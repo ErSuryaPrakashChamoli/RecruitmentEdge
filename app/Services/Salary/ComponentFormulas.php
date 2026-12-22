@@ -3,7 +3,7 @@
 namespace App\Services\Salary;
 
 use App\Enums\SalaryCalculation;
-use App\Enums\SalaryComponentType;
+use App\Enums\SalaryCount;
 
 /**
  * The formula each component of a salary structure runs, for the amount of a month, written as HumIQ's structure builder
@@ -14,7 +14,7 @@ final class ComponentFormulas
 {
     /**
      * @param  array<string, mixed>  $component
-     * @param  array<string, array<string, mixed>>  $parts  what the CTC is made of, by key: the monthly components and the benefits
+     * @param  array<string, array<string, mixed>>  $parts  every component but the variable pay, by key
      * @param  array<string, array<string, mixed>>  $statutory  SalaryStructure::$statutory
      * @return string|null null where the amount is typed for each person
      */
@@ -27,7 +27,7 @@ final class ComponentFormulas
             SalaryCalculation::PercentOfCtc => "ctc_monthly * {$value} / 100",
             SalaryCalculation::PercentOfFixedCtc => "round((ctc_annual - variable_target_annual) / 12, 2) * {$value} / 100",
             SalaryCalculation::PercentOfGross => "gross_monthly * {$value} / 100",
-            SalaryCalculation::PercentOfBasic, SalaryCalculation::PercentOfComponents => self::sum(SalaryStructureDefinition::takenFrom($component, self::earnings($parts)))." * {$value} / 100",
+            SalaryCalculation::PercentOfBasic, SalaryCalculation::PercentOfComponents => self::sum(SalaryStructureDefinition::takenFrom($component, $parts))." * {$value} / 100",
             SalaryCalculation::Fixed => $value,
             SalaryCalculation::Formula => trim((string) $component['formula']),
             SalaryCalculation::PerOffer => null,
@@ -39,7 +39,8 @@ final class ComponentFormulas
 
     /**
      * What is left of the CTC after every other part of it and the company's shares. The gratuity, the PF
-     * charges and the company's welfare fund come off this amount afterwards (SalaryMonth), as in HumIQ.
+     * charges and the company's welfare fund come off this amount afterwards (SalaryMonth), as in HumIQ, and
+     * so does the statutory bonus. Where the company's PF is over the CTC, pf_employer is 0.
      *
      * @param  array<string, mixed>  $component
      * @param  array<string, array<string, mixed>>  $parts
@@ -47,24 +48,15 @@ final class ComponentFormulas
      */
     private static function rest(array $component, array $parts, array $statutory): string
     {
-        $earnings = self::earnings($parts);
+        $isForEsi = fn (array $part): bool => SalaryStructureDefinition::countsFor($part, SalaryCount::InsuranceContributions) || SalaryStructureDefinition::countsFor($part, SalaryCount::InsuranceLimit);
 
         return 'max(0, '.implode(' - ', [
             'ctc_monthly',
-            ...array_values(array_diff(array_keys($parts), [$component['key']])),
-            ...(array_any($earnings, SalaryStructureDefinition::countsForPf(...)) ? ['pf_employer'] : []),
-            ...(array_any($earnings, SalaryStructureDefinition::countsForEsi(...)) ? ['esi_employer'] : []),
+            ...SalaryStructureDefinition::restOf($component, $parts),
+            ...(array_any($parts, SalaryStructureDefinition::countsForPf(...)) ? ['pf_employer'] : []),
+            ...(array_any($parts, $isForEsi) ? ['esi_employer'] : []),
             ...(SalaryStructureDefinition::variableIsInsideCtc($statutory) ? ['variable_target_annual / 12'] : []),
         ]).')';
-    }
-
-    /**
-     * @param  array<string, array<string, mixed>>  $parts
-     * @return array<string, array<string, mixed>>
-     */
-    private static function earnings(array $parts): array
-    {
-        return array_filter($parts, fn (array $part): bool => $part['type'] === SalaryComponentType::Earning->value);
     }
 
     /**

@@ -8,6 +8,8 @@ use App\Enums\InterviewStatus;
 use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Resources\Interviews\InterviewResource;
+use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Models\CandidateJoining;
 use App\Models\CandidateStageHistory;
 use App\Models\Interview;
@@ -76,7 +78,9 @@ class DailySummary
     {
         $seesCandidates = $user->can('candidates.viewAny');
         $visibleIds = $this->hierarchy->visibleEmployeeIdsFor($user);
-        $pending = $seesCandidates ? $this->actionCenter->pendingWork($user) : collect();
+        // Without candidates of their own, people read of what only they can do: the feedback they owe, the salaries they approve.
+        $pending = $this->actionCenter->pendingWork($user)
+            ->when(! $seesCandidates, fn (Collection $items): Collection => $items->whereIn('key', [RecruitmentActionCenterService::FEEDBACK_TO_GIVE, RecruitmentActionCenterService::SALARIES_TO_APPROVE]));
         $decisions = $pending->whereIn('key', RecruitmentActionCenterService::DECISIONS);
         $late = $pending->whereNotIn('key', [...RecruitmentActionCenterService::DECISIONS, ...self::NOT_LATE]);
 
@@ -97,7 +101,12 @@ class DailySummary
             'Your summary for '.$now->format('l, d M'),
             implode(' ', $parts),
             'info',
-            $seesCandidates ? Dashboard::getUrl() : null,
+            match (true) {
+                $seesCandidates => Dashboard::getUrl(),
+                $decisions->contains('key', RecruitmentActionCenterService::SALARIES_TO_APPROVE) => SalaryApprovalResource::getUrl(),
+                $user->can('viewAny', Interview::class) => InterviewResource::getUrl(),
+                default => null,
+            },
             $key,
             $decisions->isNotEmpty() ? ActionPriority::High : ActionPriority::Low,
         );

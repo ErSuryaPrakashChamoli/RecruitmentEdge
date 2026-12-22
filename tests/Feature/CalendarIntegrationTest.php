@@ -163,6 +163,7 @@ test('publishing slots over the interviewer\'s busy calendar time is refused', f
     Carbon::setTestNow('2026-09-25 09:00:00');
     Http::fake(['www.googleapis.com/calendar/v3/freeBusy' => Http::response(['calendars' => ['primary' => ['busy' => [['start' => '2026-10-01T10:15:00Z', 'end' => '2026-10-01T11:00:00Z']]]]])]);
     $connection = CalendarConnection::factory()->create();
+    Interviewer::factory()->create(['employee_id' => $connection->employee_id]);
 
     app(InterviewSchedulingService::class)->createSlots($connection->employee, ['starts_at' => '2026-10-01 10:00', 'timezone' => 'UTC', 'duration_minutes' => 30, 'mode' => 'video_call']);
 })->throws(DomainException::class, 'calendar is busy');

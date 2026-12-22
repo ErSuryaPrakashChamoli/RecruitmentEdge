@@ -42,7 +42,8 @@ test('a user can load a saved view, restoring its filter state', function (): vo
 
     Livewire::test(ListCandidateApplications::class)
         ->callAction(TestAction::make('loadTableView'), data: ['view_id' => $view->id])
-        ->assertSet('tableFilters', ['status' => ['value' => 'rejected']])
+        ->assertSet('tableFilters.status.value', 'rejected')
+        ->assertSet('tableDeferredFilters.status.value', 'rejected')
         ->assertSet('tableSearch', 'Jane');
 });
 

@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\DocumentationStatus;
 use App\Enums\DocumentStatus;
+use App\Enums\HumiqHandoverStatus;
 use App\Enums\JoiningStatus;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
@@ -11,6 +13,8 @@ use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonImmutable;
 use Database\Factories\CandidateJoiningFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -68,6 +72,70 @@ class CandidateJoining extends Model
     }
 
     /**
+     * Whether the person is still expected to join.
+     */
+    public function isToCome(): bool
+    {
+        return in_array($this->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true);
+    }
+
+    /**
+     * How far the candidate's details and documents have come, or null once there is nothing left to collect. The same
+     * rules as whereDocumentation(), which finds them in the database.
+     */
+    public function documentationStatus(): ?DocumentationStatus
+    {
+        $handover = $this->humiqHandover;
+        $isHandedOver = $handover !== null && $handover->status !== HumiqHandoverStatus::Rejected && $handover->action_by !== 'sender';
+
+        if ($isHandedOver && ($this->isToCome() || $this->status === JoiningStatus::Joined)) {
+            return DocumentationStatus::HandedOver;
+        }
+
+        if (! $this->isToCome()) {
+            return null;
+        }
+
+        $detail = $this->candidateApplication?->candidate?->onboardingDetail;
+
+        return match (true) {
+            $detail?->details_verified_at !== null && $this->documents_status === DocumentStatus::Verified => DocumentationStatus::Verified,
+            $detail?->submitted_at !== null => DocumentationStatus::ToVerify,
+            $detail?->requested_at !== null => DocumentationStatus::Waiting,
+            default => DocumentationStatus::NotAsked,
+        };
+    }
+
+    /**
+     * @param  Builder<CandidateJoining>  $query
+     */
+    #[Scope]
+    protected function whereDocumentation(Builder $query, DocumentationStatus $status): void
+    {
+        $handedOver = fn (Builder $handover): Builder => $handover->where('status', '!=', HumiqHandoverStatus::Rejected)
+            ->where(fn (Builder $either) => $either->whereNull('action_by')->orWhere('action_by', '!=', 'sender'));
+
+        if ($status === DocumentationStatus::HandedOver) {
+            $query->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed, JoiningStatus::Joined])->whereHas('humiqHandover', $handedOver);
+
+            return;
+        }
+
+        $detail = 'candidateApplication.candidate.onboardingDetail';
+        $verified = fn (Builder $joining): Builder => $joining->where('documents_status', DocumentStatus::Verified)
+            ->whereHas($detail, fn (Builder $details) => $details->whereNotNull('details_verified_at'));
+
+        $query->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed])->whereDoesntHave('humiqHandover', $handedOver);
+
+        match ($status) {
+            DocumentationStatus::Verified => $query->where($verified),
+            DocumentationStatus::ToVerify => $query->whereNot($verified)->whereHas($detail, fn (Builder $details) => $details->whereNotNull('submitted_at')),
+            DocumentationStatus::Waiting => $query->whereNot($verified)->whereHas($detail, fn (Builder $details) => $details->whereNull('submitted_at')->whereNotNull('requested_at')),
+            DocumentationStatus::NotAsked => $query->whereNot($verified)->whereDoesntHave($detail, fn (Builder $details) => $details->whereNotNull('submitted_at')->orWhereNotNull('requested_at')),
+        };
+    }
+
+    /**
      * Section 17's traffic-light risk indicator, driven by the configurable
      * `joining_risk_followup_days` setting rather than a hard-coded threshold: green, yellow, red,
      * or closed (a cancelled joining).
@@ -110,6 +178,16 @@ class CandidateJoining extends Model
     public function candidateApplication(): BelongsTo
     {
         return $this->belongsTo(CandidateApplication::class);
+    }
+
+    /**
+     * The hand-over of this application to HumIQ; the last one, had the connection been replaced.
+     *
+     * @return HasOne<HumiqHandover, $this>
+     */
+    public function humiqHandover(): HasOne
+    {
+        return $this->hasOne(HumiqHandover::class, 'candidate_application_id', 'candidate_application_id')->latestOfMany();
     }
 
     /**

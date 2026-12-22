@@ -1,15 +1,16 @@
 @use('App\Services\Salary\SalaryFormula')
 {{-- What a formula in a salary structure can use. $components (array<string, string>) key => name of the
-     monthly ones, $pay (SalaryFormula::PAY) the pay figures known for this component. --}}
+     others, $pay (SalaryFormula::PAY) the pay figures known for this component. --}}
 <div class="space-y-6 text-sm text-gray-950 dark:text-white">
     <p class="text-gray-500 dark:text-gray-400">
         A formula gives the amount of a month, for variable pay the amount of a year. Use numbers, + − * / and brackets, the names below and the functions. Write text in quotes, as in "MH". For a percentage multiply and divide: basic * 40 / 100.
     </p>
 
     @foreach (array_filter([
-        'Your monthly components' => array_map(fn (string $name): array => [$name, null], $components),
+        'Your components' => array_map(fn (string $name): array => [$name, null], $components),
         'Pay' => $pay,
         'About the position' => SalaryFormula::POSITION,
+        'About the month and the service' => SalaryFormula::MONTH,
         'Functions' => collect(SalaryFormula::FUNCTIONS)->mapWithKeys(fn (array $function): array => [$function[0] => [$function[1], $function[2]]])->all(),
     ]) as $heading => $entries)
         <section>

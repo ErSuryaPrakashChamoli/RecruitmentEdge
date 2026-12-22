@@ -13,6 +13,7 @@ use App\Models\OfferLetter;
 use App\Models\OfferLetterConversion;
 use App\Models\OfferLetterTemplate;
 use App\Models\OfferLetterTemplateVersion;
+use App\Models\SigningAuthority;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
@@ -62,6 +63,7 @@ class PrivateFileController extends Controller
         ['model' => OfferLetterConversion::class, 'column' => 'document_path', 'authorize' => 'offer'],
         ['model' => OfferLetterTemplate::class, 'column' => 'file_path'],
         ['model' => OfferLetterTemplateVersion::class, 'column' => 'file_path', 'authorize' => 'template'],
+        ['model' => SigningAuthority::class, 'column' => 'signature_path'],
         ['model' => Import::class, 'column' => 'file_path', 'authorize' => 'user'],
         // SaaS-5 (S1-06): a colleague's photo (an avatar) — any member of the tenant.
         ['model' => Employee::class, 'column' => 'photo_path', 'authorize' => 'member'],

@@ -4,6 +4,7 @@ namespace App\Services\TemplateLibrary;
 
 use App\Enums\CandidateStage;
 use App\Enums\CommunicationChannel;
+use App\Enums\OfferLetterDesign;
 use App\Enums\OfferLetterTemplateFormat;
 use App\Enums\RequisitionStatus;
 use App\Enums\TemplateLibraryCategory;
@@ -29,7 +30,6 @@ use App\Services\StageConfigurationService;
 use App\Services\Tenancy\TenantCache;
 use Closure;
 use DomainException;
-use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -164,9 +164,7 @@ class TemplateLibraryService
                 'subject' => $channel->supportsSubject() ? $this->renderer->preview($template['subject']) : null,
                 'body' => $this->renderer->preview($this->bodyFor($template, $channel)),
             ], $template['channels'])],
-            TemplateLibraryCategory::OfferLetters => ['kind' => 'letter', 'html' => RichContentRenderer::make($template['body'])
-                ->mergeTags(array_map(fn (string $label): string => "[{$label}]", OfferLetterRenderer::MERGE_TAGS))
-                ->toHtml()],
+            TemplateLibraryCategory::OfferLetters => ['kind' => 'letter', 'html' => OfferLetterRenderer::example($template['body'])],
             TemplateLibraryCategory::Pipelines => ['kind' => 'stages', 'stages' => collect($template['stages'])->map(fn (?int $hours, string $code): array => [
                 'name' => TemplateLibraryCatalog::EXTRA_STAGES[$code]['name'] ?? CandidateStage::from($code)->label(),
                 'hours' => $hours ?? TemplateLibraryCatalog::EXTRA_STAGES[$code]['sla_hours'] ?? null,
@@ -251,6 +249,9 @@ class TemplateLibraryService
                     'name' => $template['name'],
                     'format' => OfferLetterTemplateFormat::RichText,
                     'body' => $template['body'],
+                    'design' => $template['design'] ?? OfferLetterDesign::Plain,
+                    'footer' => $template['footer'] ?? null,
+                    'company_signatures' => 1,
                     'is_active' => true,
                     'is_default' => false,
                     'created_by' => $actor?->id,

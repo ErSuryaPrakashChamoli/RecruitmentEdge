@@ -20,6 +20,9 @@ use Throwable;
  */
 class WordToPdfConverter
 {
+    /** Dots of a screen in an inch, which is also how a picture without a size of its own is shown. */
+    private const int SCREEN_DOTS = 96;
+
     public function convert(string $docxPath): string
     {
         return $this->convertWithLibreOffice($docxPath) ?? $this->convertWithPhpWord($docxPath);
@@ -99,7 +102,7 @@ class WordToPdfConverter
         try {
             /** @var PDF $writer */
             $writer = IOFactory::createWriter(IOFactory::load($docxPath), 'PDF');
-            $writer->getRenderer()->setEditCallback($this->withCurrencySignFont(...));
+            $writer->getRenderer()->setEditCallback(fn (string $html): string => $this->withPicturesInTheirSize($this->withCurrencySignFont($html)));
             $writer->save($pdfPath);
 
             return (string) file_get_contents($pdfPath);
@@ -117,5 +120,22 @@ class WordToPdfConverter
     private function withCurrencySignFont(string $html): string
     {
         return (string) preg_replace("/font-family:\s*([^;}\"]+)/i", "font-family: $1, serif, 'DejaVu Sans'", $html);
+    }
+
+    /**
+     * PhpWord forgets how large a picture is in the letter. One that says how many of its dots make an inch, as the
+     * signatures do (SignaturePicture), is shown in that size; the others stay as they are.
+     */
+    private function withPicturesInTheirSize(string $html): string
+    {
+        return preg_replace_callback('/(<img border="0" style=")[^"]*(" src="data:image\/png;base64,([^"]++)")/', function (array $found): string {
+            $picture = @imagecreatefromstring((string) base64_decode($found[3]));
+            $dots = $picture !== false ? imageresolution($picture)[0] : self::SCREEN_DOTS;
+            $size = fn (int $side): string => round($side * self::SCREEN_DOTS / $dots).'px';
+
+            return $dots > self::SCREEN_DOTS
+                ? "{$found[1]}width: {$size(imagesx($picture))}; height: {$size(imagesy($picture))};{$found[2]}"
+                : $found[0];
+        }, $html) ?? $html;
     }
 }

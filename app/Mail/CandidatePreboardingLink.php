@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Asks a selected candidate for the details the HR team needs before they join (CandidateOnboardingService::request()).
+ * Asks a selected candidate for the details the HR team needs before they join (CandidateOnboardingService::request()),
+ * reminds them of it, or tells them what to correct.
  * Queued and encrypted like CandidatePortalLink: without a password yet, the link is the signed one that sets it.
  */
 class CandidatePreboardingLink extends Mailable implements ShouldBeEncrypted, ShouldQueue
@@ -30,11 +31,16 @@ class CandidatePreboardingLink extends Mailable implements ShouldBeEncrypted, Sh
 
     public readonly string $organisationName;
 
+    /**
+     * @param  list<string>  $corrections  what the recruiter asked to put right, in their words
+     */
     public function __construct(
         public readonly string $candidateName,
         public readonly string $url,
         public readonly bool $hasPassword,
         public readonly ?string $joiningDate,
+        public readonly array $corrections = [],
+        public readonly bool $isReminder = false,
     ) {
         $this->onQueue('security');
         $this->organisationName = Branding::tenantName();
@@ -42,7 +48,11 @@ class CandidatePreboardingLink extends Mailable implements ShouldBeEncrypted, Sh
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Before you join {$this->organisationName}: please fill in your details");
+        $subject = $this->corrections !== []
+            ? "Before you join {$this->organisationName}: please correct your details"
+            : "Before you join {$this->organisationName}: please fill in your details";
+
+        return new Envelope(subject: ($this->isReminder ? 'Reminder: ' : '').$subject);
     }
 
     public function content(): Content

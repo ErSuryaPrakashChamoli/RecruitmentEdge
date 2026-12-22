@@ -8,9 +8,11 @@ use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTab
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
+use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Filament\Resources\RecruitmentFollowups\Tables\RecruitmentFollowupsTable;
 use App\Models\CandidateApplication;
@@ -18,6 +20,7 @@ use App\Models\CandidateJoining;
 use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruitmentFollowup;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use Filament\Actions\Action;
 use Illuminate\Database\Eloquent\Model;
 
@@ -53,6 +56,9 @@ class CandidateActions
      */
     public static function all(): array
     {
+        // Whoever manages an offer releases it once its salary is approved, where the administrator set who approves.
+        $salariesAreApproved = app(SalaryApprovals::class)->areNeeded();
+
         return [
             ...self::entries('application', [
                 [CandidateApplicationsTable::advanceStageAction(), 'Move to next stage', 'advance progress shortlist screening pipeline stage', 'pipeline.transition'],
@@ -83,8 +89,13 @@ class CandidateActions
                 [InterviewsTable::cancelAction(), 'Cancel interview', 'call off', 'interviews.manage'],
             ]),
             ...self::entries('offer', [
-                [OffersTable::releaseAction(), 'Release offer', 'send approve issue offer letter', 'offers.release'],
+                ...($salariesAreApproved ? [
+                    [SalaryApprovalActions::send(), 'Send salary for approval', 'approve ctc breakup salary manager offer hierarchy levels', 'offers.manage'],
+                    [SalaryApprovalActions::takeBack(), 'Take salary back from approval', 'change approved salary cancel approval ctc', 'offers.manage'],
+                ] : []),
+                [OffersTable::releaseAction(), 'Release offer', 'send approve issue offer letter', $salariesAreApproved ? 'offers.manage' : 'offers.release'],
                 [OffersTable::sendOfferLinkAction(), 'Send offer link again', 'resend email candidate accept decline answer', 'offers.manage'],
+                [OffersTable::copyOfferLinkAction(), 'Copy offer link', 'share whatsapp url candidate accept decline', 'offers.manage'],
                 [OffersTable::changeStatusAction(), 'Update offer status', 'change accepted rejected declined negotiation', 'offers.manage'],
                 [OffersTable::chooseOfferLetterAction(), 'Choose offer letter', 'select template format', 'offers.manage'],
                 [OffersTable::customizeOfferLetterAction(), 'Edit offer letter', 'customize customise wording template', 'offer-letters.manage'],
@@ -94,6 +105,7 @@ class CandidateActions
             ...self::entries('joining', [
                 [CandidateJoiningsTable::onboardingDetailsAction(), 'Onboarding details', 'kyc pan aadhaar passport national id family address education experience shift manager employment joining', 'joining.confirm'],
                 [RequestPreboardingAction::make(), 'Send preboarding link', 'ask candidate joining form details documents kyc email', 'joining.confirm'],
+                [VerifyJoiningDetailsAction::make(), 'Verify joining details', 'check approve kyc onboarding preboarding documentation', 'joining.confirm'],
                 [CandidateJoiningsTable::confirmAction()->requiresConfirmation(), 'Confirm joining', 'joining date doj confirmed', 'joining.confirm'],
                 [CandidateJoiningsTable::markJoinedAction(), 'Mark candidate as joined', 'onboard joined doj', 'joining.confirm'],
                 [CandidateJoiningsTable::markDocumentsCompletedAction(), 'Mark documents completed', 'verified papers joining', 'joining.confirm'],

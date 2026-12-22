@@ -29,6 +29,7 @@ use App\Models\User;
 use App\Services\Automation\AutomationRuleService;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Notices\DailySummary;
+use App\Services\Notices\LateReminders;
 use App\Services\Notices\StaffAudience;
 use App\Services\NotificationDispatchService;
 use App\Services\PerformanceEngine;
@@ -51,7 +52,7 @@ use Throwable;
  * A situation that lasts is told once, when it begins: its key names the record and the date or stage it is about, not
  * today. What is still open after that is counted each working morning in one daily summary (DailySummary). Only what
  * runs out within days (an offer about to expire, an interview without feedback) is repeated daily. Scheduled hourly in
- * routes/console.php.
+ * routes/console.php; where that does not run, LateReminders runs it.
  */
 #[Signature('notifications:dispatch-alerts')]
 #[Description('Scan for SLA breaches, ageing vacancies, requisitions past their closing date, due follow-ups, upcoming interviews/joinings, expiring offers, and underperformance, and raise persistent notifications for them')]
@@ -75,6 +76,7 @@ class DispatchRecruitmentAlerts extends Command
         AutomationRuleService $automationRules,
         StaffAudience $audience,
         DailySummary $dailySummary,
+        LateReminders $lateReminders,
     ): int {
         $checks = [
             'vacancy_ageing' => fn () => $this->checkVacancyAgeing($notifications, $analytics),
@@ -85,7 +87,7 @@ class DispatchRecruitmentAlerts extends Command
             'followups_due' => fn () => $this->checkFollowupsDue($notifications),
             'interviews_tomorrow' => fn () => $this->checkInterviewsTomorrow($notifications),
             'unconfirmed_interviews' => fn () => $this->checkUnconfirmedInterviews($notifications),
-            'interview_feedback_pending' => fn () => $this->checkInterviewFeedbackPending($notifications),
+            'interview_feedback_pending' => fn () => $this->checkInterviewFeedbackPending($notifications, $audience),
             'offers_nearing_expiry' => fn () => $this->checkOffersNearingExpiry($notifications),
             'joining_tomorrow' => fn () => $this->checkJoiningTomorrow($notifications),
             'joining_reminder' => fn () => $this->checkJoiningReminder($notifications),
@@ -117,6 +119,7 @@ class DispatchRecruitmentAlerts extends Command
             }
         }
 
+        $lateReminders->recordRun();
         $this->info("Dispatched {$sent} recruitment alert(s).");
 
         return self::SUCCESS;
@@ -341,7 +344,7 @@ class DispatchRecruitmentAlerts extends Command
                     'Interview tomorrow',
                     "Interview with {$interview->candidateApplication->candidate->full_name} at {$interview->scheduled_at->format('h:i A')} tomorrow.",
                     'info',
-                    $recipient->can('update', $interview) ? InterviewResource::getUrl('edit', ['record' => $interview]) : null,
+                    $recipient->can('view', $interview) ? InterviewResource::getUrl('view', ['record' => $interview]) : null,
                     "interview-tomorrow-{$interview->id}-".MetricPeriod::now()->toDateString(),
                 );
                 $count++;
@@ -382,10 +385,11 @@ class DispatchRecruitmentAlerts extends Command
 
     /**
      * Reminds the interviewer on each of the first days after the threshold, then asks the recruiter once to go after the
-     * feedback: nobody can move the candidate on without it. An interviewer without a login cannot be reminded, so there
-     * the recruiter is asked at once. Anything older is only counted in the daily summary.
+     * feedback: nobody but the interviewer can give it, and the candidate cannot go on without it. An interviewer who
+     * cannot sign in will never give it, so there the recruiter is asked at once to give the interview to somebody else.
+     * Anything older is only counted in the daily summary.
      */
-    private function checkInterviewFeedbackPending(NotificationDispatchService $notifications): int
+    private function checkInterviewFeedbackPending(NotificationDispatchService $notifications, StaffAudience $audience): int
     {
         $thresholdHours = (int) RecruitmentSetting::get('notification_feedback_pending_hours', 24);
         $remindUntil = now()->subHours($thresholdHours)->subDays(self::FEEDBACK_REMINDER_DAYS);
@@ -403,18 +407,25 @@ class DispatchRecruitmentAlerts extends Command
             $name = $interview->candidateApplication->candidate->full_name;
             $heldOn = $interview->scheduled_at->format('d M Y, h:i A');
             $interviewer = $interview->interviewer?->user;
-            $isInterviewersTurn = $interviewer !== null && $interview->scheduled_at->greaterThan($remindUntil);
+            $canGiveIt = $interviewer !== null && $audience->isHere($interviewer);
+            $isInterviewersTurn = $canGiveIt && $interview->scheduled_at->greaterThan($remindUntil);
             $recipient = $isInterviewersTurn ? $interviewer : $interview->candidateApplication->recruiter?->user;
 
             $notifications->alert(
                 $recipient,
                 'Interviews',
                 'Interview feedback pending',
-                $isInterviewersTurn
-                    ? "Please record your feedback for {$name}, interviewed on {$heldOn}."
-                    : "{$interview->interviewer?->fullName()} has not recorded feedback for {$name}, interviewed on {$heldOn}. Ask for it, or record it for them: the candidate cannot go on without it.",
+                match (true) {
+                    $isInterviewersTurn => "Please add your feedback for {$name}, interviewed on {$heldOn}. Only you can give it, and the candidate cannot go on without it.",
+                    $canGiveIt => "{$interview->interviewer?->fullName()} has not given feedback for {$name}, interviewed on {$heldOn}. Only they can give it: ask them, or give the interview to somebody else with \"Reschedule\". The candidate cannot go on without it.",
+                    default => "{$interview->interviewer?->fullName()} cannot sign in, so nobody can give the feedback for {$name}, interviewed on {$heldOn}. Give the interview to somebody else with \"Reschedule\": the candidate cannot go on without it.",
+                },
                 'warning',
-                $recipient?->can('update', $interview) ? InterviewResource::getUrl('edit', ['record' => $interview]) : null,
+                match (true) {
+                    $isInterviewersTurn => InterviewResource::getUrl('view', ['record' => $interview, 'action' => 'addFeedback']),
+                    (bool) $recipient?->can('view', $interview) => InterviewResource::getUrl('view', ['record' => $interview]),
+                    default => null,
+                },
                 "feedback-pending-{$interview->id}-".($isInterviewersTurn ? MetricPeriod::now()->toDateString() : 'recruiter'),
             );
             $count++;

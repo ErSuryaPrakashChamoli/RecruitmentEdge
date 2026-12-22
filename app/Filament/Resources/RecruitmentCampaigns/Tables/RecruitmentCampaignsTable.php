@@ -15,7 +15,6 @@ class RecruitmentCampaignsTable
     {
         return $table
             ->modifyQueryUsing(fn ($query) => $query->with('owner')->withCount('applications')->withSum('costs', 'amount'))
-            ->defaultSort('starts_on', 'desc')
             ->columns([
                 TextColumn::make('name')->searchable()->sortable()->description(fn (RecruitmentCampaign $record) => $record->code),
                 TextColumn::make('status')->badge()->formatStateUsing(fn (CampaignStatus $state) => $state->label())->color(fn (CampaignStatus $state) => $state->color()),

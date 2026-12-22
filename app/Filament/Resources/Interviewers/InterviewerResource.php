@@ -35,7 +35,7 @@ class InterviewerResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with('employee.designation');
+        return parent::getEloquentQuery()->with('employee.designation', 'employee.user');
     }
 
     public static function form(Schema $schema): Schema
@@ -76,6 +76,11 @@ class InterviewerResource extends Resource
                     ->formatStateUsing(MasterDataLabel::for('employee.designation'))
                     ->label('Designation')
                     ->placeholder('—'),
+                IconColumn::make('can_sign_in')
+                    ->label('Has a login')
+                    ->boolean()
+                    ->state(fn (Interviewer $record): bool => $record->employee->user !== null)
+                    ->tooltip(fn (Interviewer $record): ?string => $record->employee->user === null ? 'Cannot be given an interview: only the interviewer can give its feedback. Invite them under Administration → Users.' : null),
                 IconColumn::make('is_active')
                     ->label('Active')
                     ->boolean(),

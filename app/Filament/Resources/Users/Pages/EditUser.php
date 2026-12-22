@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Pages;
 
 use App\Filament\Resources\Users\Actions\UserAccessActions;
+use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use App\Services\Identity\AuthorityGuard;
@@ -38,7 +39,7 @@ class EditUser extends EditRecord
         /** @var User $user */
         $user = $this->getRecord();
 
-        return [...$data, 'roles' => $user->roles()->pluck('roles.id')->map(fn ($id) => (string) $id)->all()];
+        return [...$data, ...UserForm::membershipState($user)];
     }
 
     /**

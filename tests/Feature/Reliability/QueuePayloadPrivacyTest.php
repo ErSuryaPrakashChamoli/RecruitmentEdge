@@ -78,15 +78,15 @@ test('password-reset and email-change notices never put their token URLs in the 
         ->and(str_contains($payloads, 'new.address@example.test'))->toBeFalse();
 });
 
-test('in-app alerts are encrypted on the notifications queue and a duplicate alert is claimed once', function (): void {
+test('an in-app alert is written at once, leaves nothing in the queue, and a duplicate is claimed once', function (): void {
     $user = User::factory()->create();
     $alerts = app(NotificationDispatchService::class);
 
     $alerts->alert($user, 'Offers', 'Candidate Priya Sharma accepted', 'Priya Sharma accepted OFR-9', dedupeKey: 'offer-accepted-9');
     $alerts->alert($user, 'Offers', 'Candidate Priya Sharma accepted', 'Priya Sharma accepted OFR-9', dedupeKey: 'offer-accepted-9');
 
-    expect(DB::table('jobs')->where('queue', 'notifications')->count())->toBe(1)
-        ->and(str_contains(queuedPayloads(), 'Priya Sharma'))->toBeFalse();
+    expect($user->notifications()->count())->toBe(1)
+        ->and(DB::table('jobs')->count())->toBe(0);
 });
 
 arch('every domain event stores model identifiers, not whole models, when queued')

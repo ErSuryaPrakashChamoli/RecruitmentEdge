@@ -17,6 +17,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rules\Password;
 
 /**
@@ -116,21 +117,40 @@ class UserForm
     }
 
     /**
+     * What the form shows of the person's membership in this organisation. The employee link and the
+     * roles are not columns of the login, so Filament's own fill leaves both blank — and saving a
+     * blank employee removes the link. Every page that fills this form adds these.
+     *
+     * @return array{employee_id: int|null, roles: list<string>}
+     */
+    public static function membershipState(User $user): array
+    {
+        return [
+            'employee_id' => $user->employee_id,
+            'roles' => $user->roles()->pluck('roles.id')->map(fn ($id): string => (string) $id)->values()->all(),
+        ];
+    }
+
+    /**
+     * The employees a login may be linked to. The one it is linked to now always comes first,
+     * whatever became of that employee since, so an unrelated change can still be saved.
+     *
      * @return array<int, string>
      */
     public static function employeeOptions(?User $record): array
     {
         $actor = auth()->user();
         $visible = $actor instanceof User ? app(HierarchyService::class)->visibleEmployeeIdsFor($actor) : collect();
+        $current = $record?->employee_id === null ? null : Employee::withTrashed()->find($record->employee_id);
 
         return Employee::query()
-            ->where(fn (Builder $query) => $query
-                ->where(fn (Builder $linkable) => $linkable->where('status', EmployeeStatus::Active->value)->whereDoesntHave('user'))
-                ->when($record?->employee_id !== null, fn (Builder $current) => $current->orWhere('id', $record->employee_id)))
+            ->where('status', EmployeeStatus::Active->value)
+            ->whereDoesntHave('user')
             ->when($visible !== null, fn (Builder $query) => $query->whereIn('id', $visible))
             ->orderBy('first_name')
             ->limit(500)
             ->get()
+            ->when($current !== null, fn (Collection $employees) => $employees->prepend($current))
             ->mapWithKeys(fn (Employee $employee) => [$employee->id => $employee->fullName().' ('.$employee->employee_code.')'])
             ->all();
     }

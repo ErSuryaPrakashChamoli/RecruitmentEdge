@@ -33,6 +33,8 @@ Schedule::command('tenants:dispatch offers:expire-lapsed')->dailyAt('00:15')->wi
 Schedule::command('tenants:dispatch interview-slots:expire')->hourly()->withoutOverlapping(55)->onOneServer();
 Schedule::command('tenants:dispatch jobs:sync-distributions')->dailyAt('01:00')->withoutOverlapping(60)->onOneServer();
 Schedule::command('tenants:dispatch communications:send-reminders')->hourly()->withoutOverlapping(55)->onOneServer();
+// Joining details a candidate has not submitted: hourly, as the task itself waits for the client's own morning.
+Schedule::command('tenants:dispatch joinings:remind-details')->hourly()->withoutOverlapping(55)->onOneServer();
 Schedule::command('tenants:dispatch recruitment:automation:dispatch')->everyFifteenMinutes()->withoutOverlapping(14)->onOneServer();
 Schedule::command('tenants:dispatch recruitment:automation:process')->everyFiveMinutes()->withoutOverlapping(10)->onOneServer();
 Schedule::command('tenants:dispatch recruitment:automation:cleanup')->dailyAt('02:00')->withoutOverlapping(60)->onOneServer();

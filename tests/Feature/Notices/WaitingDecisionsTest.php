@@ -1,10 +1,12 @@
 <?php
 
 use App\Enums\IncentiveCalculationStatus;
+use App\Enums\InterviewStatus;
 use App\Enums\OfferStatus;
 use App\Enums\RequisitionStatus;
 use App\Filament\Pages\NotificationCenter;
 use App\Models\CandidateApplication;
+use App\Models\Interview;
 use App\Models\Offer;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Models\RecruitmentRequisition;
@@ -51,6 +53,17 @@ test('the pending work of each person counts only what they may decide themselve
         ->and(decisionsWaitingFor($manager))->toBe(['offers_to_release' => 1])
         ->and(decisionsWaitingFor($recruiter))->toBe([])
         ->and(decisionsWaitingFor($head))->toMatchArray(['offers_to_release' => 1, 'incentives_to_approve' => 1]);
+});
+
+test('an interviewer is shown the feedback they owe, and the recruiter that they wait for it', function (): void {
+    $recruiter = staffMember('recruiter');
+    $interviewer = staffMember('employee');
+    $application = CandidateApplication::factory()->create(['recruiter_id' => $recruiter->employee_id]);
+    Interview::factory()->create(['candidate_application_id' => $application->id, 'interviewer_id' => $interviewer->employee_id, 'status' => InterviewStatus::Confirmed, 'scheduled_at' => now()->subDay()]);
+
+    expect(decisionsWaitingFor($interviewer))->toBe([RecruitmentActionCenterService::FEEDBACK_TO_GIVE => 1])
+        ->and(decisionsWaitingFor($recruiter))->toBe([])
+        ->and(app(RecruitmentActionCenterService::class)->pendingWork($recruiter)->firstWhere('key', 'interview_feedback_pending')['count'])->toBe(1);
 });
 
 test('the notification center can be narrowed to one of the person\'s own categories', function (): void {

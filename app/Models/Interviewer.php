@@ -56,7 +56,8 @@ class Interviewer extends Model
     }
 
     /**
-     * Active interviewers keyed by employee id, for the interviewer dropdown.
+     * Active interviewers keyed by employee id, for the interviewer dropdown. Whoever has no login says so: they cannot be
+     * given an interview (InterviewService::interviewerBlocker()).
      *
      * @param  int|null  $alsoIncludeEmployeeId  An interview's current interviewer, kept selectable after being removed from the list.
      * @return array<int, string>
@@ -64,14 +65,14 @@ class Interviewer extends Model
     public static function selectOptions(?int $alsoIncludeEmployeeId = null): array
     {
         return Employee::query()
-            ->with('designation')
+            ->with('designation', 'user')
             ->where(fn (Builder $query) => $query
                 ->whereIn('id', static::query()->where('is_active', true)->select('employee_id'))
                 ->when($alsoIncludeEmployeeId, fn (Builder $query, int $employeeId) => $query->orWhere('id', $employeeId)))
             ->orderBy('first_name')
             ->orderBy('last_name')
             ->get()
-            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => static::optionLabel($employee)])
+            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => static::optionLabel($employee).($employee->user === null ? ' (no login yet)' : '')])
             ->all();
     }
 

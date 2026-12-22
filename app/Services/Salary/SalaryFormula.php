@@ -10,11 +10,14 @@ use RuntimeException;
 /**
  * What a formula in a salary structure can use, in one place for the check of a structure, the calculation and the guide on
  * the screen. The names are HumIQ's (FormulaVariables), so a formula reads the same in both. Besides these a formula uses
- * the other monthly components by their key (basic, house_rent_allowance).
+ * the other components by their key (basic, house_rent_allowance).
  */
 final class SalaryFormula
 {
-    public const int LONGEST = 500;
+    public const int LONGEST = 2000;
+
+    /** The names a component that takes the rest of the CTC works from. */
+    public const array OF_THE_CTC = ['ctc_annual', 'ctc_monthly', 'gross_monthly'];
 
     /**
      * Name => what it is and an example.
@@ -24,11 +27,26 @@ final class SalaryFormula
     public const array PAY = [
         'ctc_annual' => ['The CTC of a year', 'ctc_annual / 12'],
         'ctc_monthly' => ['A twelfth of the CTC', 'ctc_monthly * 50 / 100'],
-        'gross_monthly' => ['The gross pay of a month: a twelfth of the CTC less the company\'s PF, ESI and welfare fund, and less the gratuity where it is part of the CTC', 'min(basic * 0.50, gross_monthly - basic)'],
+        'gross_monthly' => ['The gross pay of a month: a twelfth of the CTC less all the company pays out of it: ESI and the welfare fund, and PF, gratuity and the statutory bonus where they are part of the CTC', 'min(basic * 0.50, gross_monthly - basic)'],
         'variable_target_annual' => ['The variable pay of a year, 0 when there is none', 'if(variable_target_annual > 0, 0, 2000)'],
-        'pf_employer' => ['The company\'s PF of a month', 'max(0, ctc_monthly - basic - pf_employer)'],
+        'pf_employer' => ['The company\'s PF of a month where it is part of the CTC, else 0', 'max(0, ctc_monthly - basic - pf_employer)'],
         'esi_employer' => ['The company\'s ESI of a month, 0 above the limit of wages', 'max(0, ctc_monthly - basic - esi_employer)'],
         'gratuity_ctc' => ['The gratuity of a month where it is part of the CTC, else 0', 'max(0, ctc_monthly - basic - gratuity_ctc)'],
+    ];
+
+    /**
+     * About the month and the person, as numbers. An offer is for a full month at the start of the service, so it always has
+     * the value given here; the payroll in HumIQ puts in the real one.
+     *
+     * @var array<string, array{0: string, 1: string, 2: float}> name => what it is, an example, the value on an offer
+     */
+    public const array MONTH = [
+        'days_in_period' => ['Days in the month; 30 on an offer', 'basic / days_in_period', 30],
+        'paid_days' => ['Days paid in the month; 30 on an offer', 'if(paid_days >= 20, 1500, 0)', 30],
+        'lop_days' => ['Days lost without pay; 0 on an offer', 'if(lop_days == 0, 2000, 0)', 0],
+        'overtime_hours' => ['Overtime in hours; 0 on an offer', 'overtime_hours * basic / 26 / 8 * 2', 0],
+        'overtime_minutes' => ['Overtime in minutes; 0 on an offer', 'overtime_minutes / 60 * 250', 0],
+        'years_of_service' => ['Years since joining; 0 on an offer', 'slab(years_of_service, 2, 0, 5, 1000, 2000)', 0],
     ];
 
     /**
@@ -43,6 +61,19 @@ final class SalaryFormula
         'location' => ['Code of the work location', 'if(location == "HO", 1500, 0)'],
         'work_city' => ['City of the work location', 'if(work_city == "Mumbai", 3000, 1500)'],
         'work_state' => ['State of the work location; in India its code, as MH or KA', 'if(work_state == "KA", 500, 0)'],
+        'company' => ['Code of the company in HumIQ', 'if(company == "DEMO", 1000, 0)'],
+        'grade' => ['Code of the grade in HumIQ', 'lookup(grade, "G1", 1600, "G2", 2400, 3200)'],
+        'level' => ['Code of the level in HumIQ', 'if(level == "L3", 3000, 0)'],
+    ];
+
+    /**
+     * Names HumIQ's formulas have that nothing on an offer can answer.
+     *
+     * @var array<string, string>
+     */
+    private const array ONLY_IN_HUMIQ = [
+        'grade_rank' => 'the rank of the grade, which HumIQ does not tell. Use grade instead',
+        'employee_category' => 'the employee category, which is chosen only at the joining',
     ];
 
     /**
@@ -75,7 +106,7 @@ final class SalaryFormula
      */
     public static function reserved(): array
     {
-        return [...array_keys(self::PAY), ...array_keys(self::POSITION), ...array_keys(FormulaEngine::FUNCTIONS)];
+        return [...array_keys(self::PAY), ...array_keys(self::MONTH), ...array_keys(self::POSITION), ...array_keys(self::ONLY_IN_HUMIQ), ...array_keys(FormulaEngine::FUNCTIONS)];
     }
 
     /**
@@ -89,7 +120,7 @@ final class SalaryFormula
         return match (true) {
             $type === SalaryComponentType::Variable => $addsUp ? [] : ['ctc_annual', 'ctc_monthly'],
             ! $addsUp => array_keys(self::PAY),
-            $type === SalaryComponentType::Earning => ['variable_target_annual'],
+            $type->isPaidMonthly() => ['variable_target_annual'],
             default => ['gross_monthly', 'variable_target_annual'],
         };
     }
@@ -106,6 +137,17 @@ final class SalaryFormula
     }
 
     /**
+     * What MONTH and POSITION come to on an offer.
+     *
+     * @param  array<string, string|null>  $position
+     * @return array<string, float|string>
+     */
+    public static function onAnOffer(array $position): array
+    {
+        return [...array_map(fn (array $entry): float => (float) $entry[2], self::MONTH), ...self::position($position)];
+    }
+
+    /**
      * Everything a formula names.
      *
      * @return array<int, string>
@@ -117,11 +159,11 @@ final class SalaryFormula
 
     /**
      * @param  array<string, mixed>  $component
-     * @param  array<int, string>  $monthly  keys of the structure's monthly components
+     * @param  array<int, string>  $components  keys of the structure's components, without the variable pay
      *
      * @throws DomainException when the formula cannot be read or names something it cannot use
      */
-    public static function check(array $component, array $monthly, bool $addsUp): void
+    public static function check(array $component, array $components, bool $addsUp): void
     {
         $formula = (string) $component['formula'];
         $type = SalaryComponentType::from($component['type']);
@@ -140,12 +182,13 @@ final class SalaryFormula
             throw new DomainException("{$component['name']}: {$e->getMessage()}");
         }
 
-        $usable = [...self::payFor($type, $addsUp), ...array_keys(self::POSITION), ...($type === SalaryComponentType::Variable ? [] : $monthly)];
+        $usable = [...self::payFor($type, $addsUp), ...array_keys(self::MONTH), ...array_keys(self::POSITION), ...($type === SalaryComponentType::Variable ? [] : $components)];
 
         foreach (self::names($formula) as $name) {
             if (! in_array($name, $usable, true)) {
                 throw new DomainException(match (true) {
-                    ! isset(self::PAY[$name]) && ! in_array($name, $monthly, true) => "{$component['name']}: there is no \"{$name}\" a formula can use.",
+                    isset(self::ONLY_IN_HUMIQ[$name]) => "{$component['name']}: a formula cannot use \"{$name}\", ".self::ONLY_IN_HUMIQ[$name].'.',
+                    ! isset(self::PAY[$name]) && ! in_array($name, $components, true) => "{$component['name']}: there is no \"{$name}\" a formula can use.",
                     $type === SalaryComponentType::Variable => "{$component['name']}: variable pay is worked out before the monthly pay, so its formula cannot use \"{$name}\".",
                     default => "{$component['name']}: this structure adds the CTC up, so a formula cannot use \"{$name}\".",
                 });

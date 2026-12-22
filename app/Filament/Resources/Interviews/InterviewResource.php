@@ -50,6 +50,11 @@ class InterviewResource extends Resource
         /** @var User $user */
         $user = Filament::auth()->user();
 
+        // Somebody who only interviews sees their own interviews, not those of the people below them.
+        if (! $user->can('interviews.manage')) {
+            return $query->where('interviewer_id', $user->employee_id ?? 0);
+        }
+
         $visibleIds = app(HierarchyService::class)->visibleEmployeeIdsFor($user);
 
         if ($visibleIds === null) {

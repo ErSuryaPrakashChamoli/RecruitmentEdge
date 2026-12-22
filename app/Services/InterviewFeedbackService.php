@@ -15,28 +15,29 @@ use Illuminate\Support\Facades\DB;
 /**
  * Phase 8.3: the only writer of interview feedback.
  *
- * - Attribution is fixed: feedback always belongs to the interview's assigned interviewer. It may
- *   be submitted by that interviewer, or on their behalf by a hiring/HR user who can manage the
- *   interview (interviews.manage within scope) — the submitter is recorded either way.
+ * - Only the interviewer the interview is assigned to gives and corrects its feedback (owner, 2026-12-21): not the
+ *   recruiter who scheduled it, a manager or an administrator. When the interviewer cannot, the interview is given to
+ *   somebody else first (InterviewService::changeInterviewer()).
  * - Feedback is submitted while the interview is still open; completing the interview (the round's
  *   decision) locks it.
  * - A correction never edits the original: it adds a new version with a reason, the original stays
  *   as history, and the correction inherits the lock.
- *
  * - Every factor of the interview's round type must be rated; the round's rating is worked out from them and their
  *   weightage, never typed. The factors are copied onto the feedback, and a correction is rated on the same ones.
+ * - The interviewer of the final round may propose the candidate's net pay for a month: a reference for HR, which no offer
+ *   is worked out from (owner, 2026-12-21).
  *
- * Audit rows carry ids, the recommendation and the rating — never the feedback text.
+ * Audit rows carry ids, the recommendation and the rating — never the feedback text or the proposed pay.
  */
 class InterviewFeedbackService
 {
     /**
-     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, ratings: array<string, mixed>}  $data
+     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, ratings: array<string, mixed>, proposed_net_salary?: float|int|string|null}  $data
      */
     public function submit(Interview $interview, array $data, User $actor): InterviewFeedback
     {
         if (! $this->canSubmit($actor, $interview)) {
-            throw new DomainException('Only the assigned interviewer, or someone who manages this interview, can record its feedback.');
+            throw new DomainException('Only the assigned interviewer can give the feedback of this interview.');
         }
 
         if ($interview->status->isTerminal()) {
@@ -51,7 +52,7 @@ class InterviewFeedbackService
             $scorecard = $interview->ratingScorecard();
 
             $feedback = InterviewFeedback::query()->create([
-                ...$this->content($data, $scorecard->snapshot()),
+                ...$this->content($data, $scorecard->snapshot(), $interview),
                 'scorecard_id' => $scorecard->id,
                 'interview_id' => $interview->id,
                 'interviewer_id' => $interview->interviewer_id,
@@ -69,14 +70,14 @@ class InterviewFeedbackService
     }
 
     /**
-     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, ratings: array<string, mixed>}  $data
+     * @param  array{recommendation: FeedbackRecommendation|string, feedback: string, ratings: array<string, mixed>, proposed_net_salary?: float|int|string|null}  $data
      */
     public function correct(InterviewFeedback $feedback, array $data, string $reason, User $actor): InterviewFeedback
     {
         $reason = trim($reason);
 
         if (! $this->canCorrect($actor, $feedback)) {
-            throw new DomainException('You are not allowed to correct this feedback.');
+            throw new DomainException('Only the interviewer who gave this feedback can correct it.');
         }
 
         if ($reason === '') {
@@ -93,7 +94,7 @@ class InterviewFeedbackService
             $current->update(['is_current' => false]);
 
             $correction = InterviewFeedback::query()->create([
-                ...$this->content($data, $current->scorecardSnapshot()),
+                ...$this->content($data, $current->scorecardSnapshot(), $current->interview),
                 'scorecard_id' => $current->scorecard_id,
                 'interview_id' => $current->interview_id,
                 'interviewer_id' => $current->interviewer_id,
@@ -127,13 +128,14 @@ class InterviewFeedbackService
 
     public function canSubmit(User $user, Interview $interview): bool
     {
-        return ($user->employee_id !== null && (int) $user->employee_id === (int) $interview->interviewer_id)
-            || $user->can('update', $interview);
+        return $interview->isInterviewer($user);
     }
 
     public function canCorrect(User $user, InterviewFeedback $feedback): bool
     {
-        return $feedback->is_current && $user->can('update', $feedback->interview);
+        return $feedback->is_current
+            && $user->employee_id !== null
+            && (int) $user->employee_id === (int) $feedback->interviewer_id;
     }
 
     /**
@@ -141,7 +143,7 @@ class InterviewFeedbackService
      * @param  array{factors: list<array{key: string, name: string, weight: int}>}  $snapshot
      * @return array<string, mixed>
      */
-    private function content(array $data, array $snapshot): array
+    private function content(array $data, array $snapshot, Interview $interview): array
     {
         $recommendation = $data['recommendation'] instanceof FeedbackRecommendation ? $data['recommendation'] : FeedbackRecommendation::tryFrom((string) ($data['recommendation'] ?? ''));
 
@@ -159,9 +161,29 @@ class InterviewFeedbackService
         return [
             'recommendation' => $recommendation,
             'feedback' => trim((string) $data['feedback']),
+            'proposed_net_salary' => $this->proposedPay($data['proposed_net_salary'] ?? null, $interview),
             'ratings' => $ratings,
             'scorecard_snapshot' => $snapshot,
         ];
+    }
+
+    private function proposedPay(mixed $amount, Interview $interview): ?float
+    {
+        if (blank($amount)) {
+            return null;
+        }
+
+        if (! $interview->isFinalRound()) {
+            throw new DomainException('The net pay can only be proposed with the feedback of the final round.');
+        }
+
+        [$least, $most] = ClientCurrency::monthlyPayRange();
+
+        if (! is_numeric($amount) || $amount < $least || $amount > $most) {
+            throw new DomainException('Enter the proposed net pay for one month, between '.ClientCurrency::format($least, 0).' and '.ClientCurrency::format($most, 0).'.');
+        }
+
+        return round((float) $amount, 2);
     }
 
     /**

@@ -16,6 +16,7 @@ use App\Filament\Support\RecentPages;
 use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnforceStaffAccess;
 use App\Http\Middleware\EnsureStaffMfa;
+use App\Http\Middleware\RunLateReminders;
 use App\Http\Middleware\SetTenantContextFromPanel;
 use App\Http\Middleware\SetWorkingTenantContext;
 use App\Http\Middleware\UseCandidateSessionContext;
@@ -70,6 +71,8 @@ class AdminPanelProvider extends PanelProvider
             // into the TenantContext that models, roles, jobs and caches enforce on their own.
             ->tenant(Tenant::class, slugAttribute: 'slug', ownershipRelationship: 'tenant')
             ->tenantMiddleware([SetTenantContextFromPanel::class], isPersistent: true)
+            // Reminders still go out where the server's scheduler or queue worker stands still. Page loads only.
+            ->tenantMiddleware([RunLateReminders::class])
             // The organisation is shown in the top bar (components.organisation), not in a box over the menu.
             ->tenantMenu(false)
             // SaaS-2: the switcher lists only tenants the person may enter (User::getTenants); the

@@ -19,7 +19,6 @@ class CandidatePortalAccountsTable
     {
         return $table
             ->modifyQueryUsing(fn ($query) => $query->with('candidate'))
-            ->defaultSort('invited_at', 'desc')
             ->columns([
                 TextColumn::make('candidate.full_name')->label('Candidate')->searchable(),
                 TextColumn::make('email')->searchable(),

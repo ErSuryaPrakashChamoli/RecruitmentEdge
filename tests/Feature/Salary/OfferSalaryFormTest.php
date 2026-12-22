@@ -106,6 +106,21 @@ test('whoever makes the offer is told who does not owe the welfare fund of the s
         ->assertSee('Not due from managers, nor from supervisors paid more than');
 });
 
+test('a job in Noida gets the statutory items of Uttar Pradesh, all given until somebody leaves one out', function (): void {
+    $noida = Location::factory()->create(['name' => 'Noida', 'city' => 'Noida', 'state' => 'Uttar Pradesh', 'country' => 'India']);
+    $this->application->requisition->update(['location_id' => $noida->id]);
+
+    Livewire::withQueryParams(['application' => $this->application->id])
+        ->test(CreateOffer::class)
+        ->fillForm(['offered_ctc' => 250000])
+        ->assertSee('Standard · Noida, Uttar Pradesh')
+        ->assertDontSee(['Karnataka', 'is left out', 'Professional tax', 'Labour welfare fund'])
+        ->assertSee(['PF, own share', 'ESI, own share'])
+        ->assertFormSet(['salary_options.given.pf' => true, 'salary_options.given.esi' => true, 'salary_options.given.gratuity' => true])
+        ->fillForm(['location_id' => $this->bengaluru->id])
+        ->assertSee(['Karnataka', 'Labour welfare fund']);
+});
+
 test('without a salary structure only an administrator is pointed to setting one up', function (): void {
     $this->structure->update(['is_default' => false, 'is_active' => false]);
 
@@ -156,3 +171,31 @@ test('the letter for this person can be chosen on the offer', function (): void 
 
     expect(Offer::query()->sole()->offer_letter_template_id)->toBe($letter->id);
 });
+
+test('a figure for the formulas is asked for on the offer, without a rupee sign', function (): void {
+    $this->structure->update(['components' => [
+        ['name' => 'Basic', 'type' => 'earning', 'category' => 'basic', 'calculation' => 'percent_of_ctc', 'value' => 50],
+        ['name' => 'Km a month', 'type' => 'input'],
+        ['name' => 'Travel', 'type' => 'reimbursement', 'calculation' => 'formula', 'formula' => 'km_a_month * 8.5'],
+        ['name' => 'Special allowance', 'type' => 'earning', 'calculation' => 'balance'],
+    ]]);
+
+    Livewire::test(CreateOffer::class)
+        ->fillForm(offerFormWith($this->application->id, $this->bengaluru->id))
+        ->assertSee('Km a month, for the formulas')
+        ->assertFormFieldExists('salary_options.amounts.km_a_month', fn ($field): bool => $field->getPrefixLabel() === null)
+        ->assertSee('Km a month is typed on each offer and is not yet')
+        ->set('data.salary_options.amounts.km_a_month', '400')
+        ->assertDontSee('Km a month is typed on each offer and is not yet')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Offer::query()->sole()->breakup()->row('travel')['monthly'])->toEqual(3400);
+});
+
+test('only where a state lets older people off is their age asked for', function (string $state, int $ctc, bool $isAsked): void {
+    $place = Location::factory()->create(['city' => 'Somewhere', 'state' => $state, 'country' => 'India']);
+    $page = Livewire::test(CreateOffer::class)->fillForm([...offerFormWith($this->application->id, $place->id), 'offered_ctc' => $ctc]);
+
+    $isAsked ? $page->assertFormFieldVisible('salary_options.above_exempt_age')->assertSee('Older than 60: no professional tax on this pay') : $page->assertFormFieldHidden('salary_options.above_exempt_age');
+})->with(['Assam, a small income' => ['Assam', 420000, true], 'Assam, a larger one' => ['Assam', 900000, false], 'Karnataka' => ['Karnataka', 420000, false]]);

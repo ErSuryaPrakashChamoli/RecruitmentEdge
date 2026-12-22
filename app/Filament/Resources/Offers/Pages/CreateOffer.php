@@ -4,12 +4,16 @@ namespace App\Filament\Resources\Offers\Pages;
 
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
+use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\Offers\Schemas\OfferForm;
 use App\Models\CandidateApplication;
 use App\Services\OfferService;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use App\Services\SequenceCodeGenerator;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 
@@ -55,12 +59,45 @@ class CreateOffer extends CreateRecord
 
     /**
      * Routed through OfferService: the offer starts as Initiated, with its status history, and the application's stage
-     * follows it.
+     * follows it. Where salaries are approved first, it stays a draft and its salary goes to the first level.
      *
      * @param  array<string, mixed>  $data
      */
     protected function handleRecordCreation(array $data): Model
     {
-        return self::guarded('Offer could not be created', fn () => app(OfferService::class)->raise($data, Filament::auth()->user()?->employee));
+        $note = $data[OfferForm::APPROVAL_NOTE] ?? null;
+        unset($data[OfferForm::APPROVAL_NOTE]);
+
+        return self::guarded('Offer could not be created', fn () => $this->needsApproval()
+            ? app(OfferService::class)->propose($data, Filament::auth()->user(), $note)
+            : app(OfferService::class)->raise($data, Filament::auth()->user()?->employee));
+    }
+
+    protected function getCreateFormAction(): Action
+    {
+        return parent::getCreateFormAction()->label(fn (): string => $this->needsApproval() ? 'Send salary for approval' : 'Create');
+    }
+
+    protected function getCreateAnotherFormAction(): Action
+    {
+        $action = parent::getCreateAnotherFormAction();
+
+        return $this->needsApproval() ? $action->label('Send & create another') : $action;
+    }
+
+    protected function getCreatedNotification(): ?Notification
+    {
+        if (! $this->needsApproval()) {
+            return parent::getCreatedNotification();
+        }
+
+        SalaryApprovalActions::said($this->getRecord());
+
+        return null;
+    }
+
+    private function needsApproval(): bool
+    {
+        return app(SalaryApprovals::class)->areNeeded();
     }
 }

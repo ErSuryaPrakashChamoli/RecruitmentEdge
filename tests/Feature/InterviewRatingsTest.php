@@ -64,7 +64,7 @@ function interviewRatingPassMark(int $percent): void
  */
 function ratedInterview(InterviewScorecard $scorecard, array $ratings, array $attributes = []): Interview
 {
-    $interview = Interview::factory()->create(['candidate_application_id' => test()->application->id, 'scorecard_id' => $scorecard->id, ...$attributes]);
+    $interview = Interview::factory()->create(['candidate_application_id' => test()->application->id, 'interviewer_id' => test()->admin->employee_id, 'scorecard_id' => $scorecard->id, ...$attributes]);
     app(InterviewFeedbackService::class)->submit($interview, ['recommendation' => 'recommend', 'feedback' => 'Notes', 'ratings' => $ratings], test()->admin);
 
     return $interview->fresh();
@@ -379,7 +379,7 @@ test('a round\'s own minimum holds although the other rounds lift the final rati
 });
 
 test('the feedback form asks for the factors of the interview\'s round type and works the rating out', function (): void {
-    $interview = Interview::factory()->create(['candidate_application_id' => $this->application->id, 'scorecard_id' => $this->hrRound->id]);
+    $interview = Interview::factory()->create(['candidate_application_id' => $this->application->id, 'interviewer_id' => $this->admin->employee_id, 'scorecard_id' => $this->hrRound->id]);
 
     Livewire::test(ListInterviews::class)
         ->mountAction(TestAction::make('addFeedback')->table($interview))

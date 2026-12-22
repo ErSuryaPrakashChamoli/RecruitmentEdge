@@ -58,7 +58,6 @@ class AutomationEscalationResource extends Resource
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['rule:id,name', 'recipientEmployee:id,first_name,last_name', 'execution.candidateApplication.candidate:id,full_name']))
-            ->defaultSort('due_at', 'desc')
             ->columns([
                 TextColumn::make('rule.name')->label('Rule')->searchable()->wrap(),
                 TextColumn::make('execution.candidateApplication.candidate.full_name')->label('Candidate')->placeholder('—'),

@@ -14,6 +14,8 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * - the host — a name or a literal address — must resolve, and EVERY address must be public: no
  *   loopback, private, link-local (cloud metadata), carrier-grade NAT, multicast, reserved,
  *   documentation, IPv6 unique-local/link-local, or IPv4-mapped/NAT64 forms of any of them;
+ * - one exception, given by the caller from the operator's settings and never by a tenant: a host name
+ *   in $ownHosts may also resolve to OWN_NETWORK_RANGES (HumIQ beside RMS on the same network);
  * - the caller connects to the checked address only (SafeDestination::pin), with redirects off, so
  *   neither a redirect nor a changed DNS answer (rebinding) can reach an internal address.
  */
@@ -30,11 +32,21 @@ class OutboundUrlGuard
         'fc00::/7', 'fe80::/10', 'ff00::/8',
     ];
 
+    /**
+     * Where a host the operator named may be: private and loopback addresses, never link-local (cloud metadata).
+     */
+    private const array OWN_NETWORK_RANGES = ['10.0.0.0/8', '127.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+
     private const string HOST_NAME = '/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/';
 
     public function __construct(private readonly HostResolver $resolver) {}
 
-    public function check(string $url): SafeDestination
+    /**
+     * @param  list<string>  $ownHosts  exact host names, in small letters, the operator runs on a private network
+     *
+     * @throws UnsafeDestination
+     */
+    public function check(string $url, array $ownHosts = []): SafeDestination
     {
         // Whitespace, control characters and backslashes are where URL parsers disagree.
         if (preg_match('/[\s\x00-\x1f\x7f\\\\]/', trim($url)) === 1) {
@@ -72,8 +84,10 @@ class OutboundUrlGuard
             throw new UnsafeDestination('The host name does not resolve.');
         }
 
+        $isOwnHost = ! $literal && in_array($host, $ownHosts, true);
+
         foreach ($addresses as $address) {
-            if (! self::isPublic($address)) {
+            if (! self::isPublic($address) && ! ($isOwnHost && IpUtils::checkIp($address, self::OWN_NETWORK_RANGES))) {
                 throw new UnsafeDestination('The URL points to a private or reserved network address.');
             }
         }

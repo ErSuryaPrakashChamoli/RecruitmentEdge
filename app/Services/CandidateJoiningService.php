@@ -103,6 +103,13 @@ class CandidateJoiningService
         $expectedDoj = $offer->expected_joining_date ?? $offer->offer_date->copy()->addWeeks(2);
 
         if ($existing === null) {
+            $onboarding = app(CandidateOnboardingService::class);
+            $candidateId = (int) $offer->candidateApplication->candidate_id;
+
+            if ($onboarding->openJoining($candidateId) === null) {
+                $onboarding->startAgain($candidateId);
+            }
+
             return CandidateJoining::query()->create([
                 'candidate_application_id' => $offer->candidate_application_id,
                 'offer_id' => $offer->id,

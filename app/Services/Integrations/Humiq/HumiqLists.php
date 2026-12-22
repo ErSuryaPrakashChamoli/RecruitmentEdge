@@ -2,6 +2,7 @@
 
 namespace App\Services\Integrations\Humiq;
 
+use App\Models\Tenant;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -144,6 +145,20 @@ final readonly class HumiqLists
     public function entry(string $list, ?string $code, ?string $company = null): ?array
     {
         return blank($code) ? null : array_find($this->entries($list, $company), fn (array $entry): bool => (string) $entry['code'] === $code);
+    }
+
+    /**
+     * The company somebody joins: the one chosen, else the only one, else the one named like the organisation.
+     */
+    public function company(?string $chosen, Tenant $tenant): ?string
+    {
+        $companies = $this->entries('company');
+
+        return match (true) {
+            $this->entry('company', $chosen) !== null => $chosen,
+            count($companies) === 1 => (string) $companies[0]['code'],
+            default => $this->match('company', '', $tenant->legal_name) ?? $this->match('company', '', $tenant->name),
+        };
     }
 
     public function name(string $list, ?string $code): ?string

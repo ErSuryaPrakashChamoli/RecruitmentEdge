@@ -2,19 +2,20 @@
 
 namespace App\Policies;
 
+use App\Models\Interview;
 use App\Models\InterviewFeedback;
 use App\Models\User;
 use App\Services\InterviewFeedbackService;
 
 /**
  * Phase 8.3: feedback follows its interview's visibility. It is never edited or deleted in place —
- * submission and correction go through InterviewFeedbackService.
+ * submission and correction go through InterviewFeedbackService, and only the assigned interviewer may do either.
  */
 class InterviewFeedbackPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->can('interviews.manage');
+        return $user->can('viewAny', Interview::class);
     }
 
     public function view(User $user, InterviewFeedback $feedback): bool
