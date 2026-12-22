@@ -2,7 +2,9 @@
 
 use App\Events\UserRoleChanged;
 use App\Filament\Resources\Roles\Pages\EditRole;
+use App\Filament\Resources\Roles\Schemas\RoleForm;
 use App\Filament\Resources\Users\Pages\EditUser;
+use App\Filament\Support\PermissionGuide;
 use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\Role;
@@ -188,7 +190,7 @@ test('a tampered permission list on a protected role is refused by the service',
     $before = $chroRole->permissions()->count();
 
     Livewire::test(EditRole::class, ['record' => $chroRole->getRouteKey()])
-        ->set('data.permissions', [])
+        ->set('data.'.RoleForm::PERMISSIONS, array_fill_keys(array_keys(PermissionGuide::AREAS), []))
         ->call('save');
 
     expect($chroRole->fresh()->permissions()->count())->toBe($before);

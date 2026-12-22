@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Resources\Roles\Pages\EditRole;
+use App\Filament\Resources\Roles\Schemas\RoleForm;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\CandidateJoining;
@@ -113,7 +114,7 @@ test('changing role permissions through the Roles resource writes an audit log w
     $role->syncPermissions(['audit.view']);
 
     Livewire::test(EditRole::class, ['record' => $role->getRouteKey()])
-        ->fillForm(['permissions' => [Permission::findByName('reports.export', 'web')->id]])
+        ->fillForm([RoleForm::PERMISSIONS => ['access' => [], 'performance' => [(string) Permission::findByName('reports.export', 'web')->id]]])
         ->call('save')
         ->assertHasNoFormErrors();
 
