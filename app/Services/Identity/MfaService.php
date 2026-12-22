@@ -178,6 +178,50 @@ class MfaService
         // belongs to this tenant alone can have it reset here.
         $this->authority->assertCanManageCredentials($actor, $target, 'users.access.manage', 'You cannot change your own access.');
 
+        $this->clearAuthenticator($target);
+
+        $this->sessions->revokeAll($target, reason: 'mfa_reset');
+        AuditLog::record($target, 'mfa_reset_by_admin', null, ['by_user_id' => $actor->id]);
+        Log::info('identity.mfa_reset_by_admin', ['user_id' => $target->id, 'actor_id' => $actor->id]);
+    }
+
+    /**
+     * Whoever runs the server clears someone's MFA (identity:reset-mfa), for when nobody who
+     * could use resetFor() can sign in, such as the only CHRO having lost the phone. MFA belongs
+     * to the identity, so this acts for every tenant at once, outside any tenant, and is audited
+     * in each tenant the person is an active member of, with the reason. Returns false, changing
+     * nothing, when the person has no authenticator to clear.
+     */
+    public function resetFromServer(User $target, string $reason): bool
+    {
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw new DomainException('A reason is required.');
+        }
+
+        if (! $this->isEnabledFor($target)) {
+            return false;
+        }
+
+        TenantContext::current()->runWithoutTenant(function () use ($target, $reason): void {
+            $this->clearAuthenticator($target);
+
+            $this->sessions->revokeAll($target, reason: 'mfa_reset');
+            AuditLog::record($target, 'mfa_reset_from_server', null, null, mb_substr($reason, 0, 255));
+            Log::notice('identity.mfa_reset_from_server', ['user_id' => $target->id]);
+        });
+
+        return true;
+    }
+
+    /**
+     * Removes the secret and the recovery codes by a plain save, not saveAppAuthenticationSecret(),
+     * so secretChanged() neither refuses it for a role that requires MFA nor audits it as the
+     * person's own choice. $resetting stays set meanwhile, as resetFor() has always done.
+     */
+    private function clearAuthenticator(User $target): void
+    {
         self::$resetting = true;
 
         try {
@@ -185,9 +229,5 @@ class MfaService
         } finally {
             self::$resetting = false;
         }
-
-        $this->sessions->revokeAll($target, reason: 'mfa_reset');
-        AuditLog::record($target, 'mfa_reset_by_admin', null, ['by_user_id' => $actor->id]);
-        Log::info('identity.mfa_reset_by_admin', ['user_id' => $target->id, 'actor_id' => $actor->id]);
     }
 }
