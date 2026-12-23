@@ -26,6 +26,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class OfferLetterTemplateForm
@@ -154,7 +155,7 @@ class OfferLetterTemplateForm
                     ->required(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::RichText)
                     ->columnSpanFull(),
                 OfferLetterTemplateActions::wordFileUpload('file_path')
-                    ->helperText('Write the letter in Word using placeholders: '.OfferLetterTemplateActions::placeholderList().'. Later, use "Download Word File" to edit it and "Upload New Version" to replace it.')
+                    ->helperText(fn (): Htmlable => OfferLetterTemplateActions::withGuideLink('Write the letter in Word with placeholders such as ${candidate_name}; the %s lists every one. Later, use "Download Word File" to edit it and "Upload New Version" to replace it.'))
                     ->visible(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::Word)
                     ->required(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::Word)
                     ->columnSpanFull(),
