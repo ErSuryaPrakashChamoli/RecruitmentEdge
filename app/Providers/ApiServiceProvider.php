@@ -9,6 +9,7 @@ use App\Http\Middleware\Api\AuthenticateApiCredential;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\CandidateDocument;
+use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Services\Api\ApiPrincipal;
 use App\Services\Integrations\Connections\HumiqConnection;
@@ -106,6 +107,7 @@ class ApiServiceProvider extends ServiceProvider
         // The new copy of a file HumIQ sent back. Looking for it never stops the upload itself.
         Candidate::updated(fn (Candidate $candidate) => $inTenant((int) $candidate->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->candidateSaved($candidate))));
         CandidateDocument::saved(fn (CandidateDocument $document) => $inTenant((int) $document->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->documentSaved($document))));
+        CandidateInformationSheet::saved(fn (CandidateInformationSheet $sheet) => $inTenant((int) $sheet->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->informationSheetSaved($sheet))));
     }
 
     /**

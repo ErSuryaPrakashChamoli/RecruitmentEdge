@@ -54,10 +54,11 @@ return [
     'documents' => [
         // Signed document links expire after this many hours (never more than 24).
         'link_hours' => (int) env('HUMIQ_DOCUMENT_LINK_HOURS', 24),
-        // Candidate document types handed over with an offer (DocumentType values); the offer letter and
-        // the résumé are always included. Salary slips and bank details are never handed over, even if
-        // listed (HumiqDocuments::NEVER_HANDED_OVER); "other" is left out because an unclassified upload
-        // may be either.
+        // Candidate document types handed over with an offer (DocumentType values); the offer letter,
+        // the résumé and the photo on the latest information form (type `photo`) are always included.
+        // Salary slips and bank details are never handed over, even if listed
+        // (HumiqDocuments::NEVER_HANDED_OVER); "other" is left out because an unclassified upload may
+        // be either.
         'types' => ['id_proof', 'photo_id', 'address_proof', 'education_certificate', 'experience_letter', 'relieving_letter'],
     ],
 

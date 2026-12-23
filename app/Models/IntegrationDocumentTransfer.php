@@ -37,6 +37,11 @@ class IntegrationDocumentTransfer extends Model
 
     public const string SOURCE_RESUME = 'resume';
 
+    /**
+     * The photo on the candidate's latest information form (owner, 2026-12-23: HumIQ shows it beside the employee's name).
+     */
+    public const string SOURCE_INFORMATION_SHEET_PHOTO = 'information_sheet_photo';
+
     protected function casts(): array
     {
         return [

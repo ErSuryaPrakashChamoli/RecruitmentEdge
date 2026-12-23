@@ -2,10 +2,12 @@
 
 use App\Enums\HumiqHandoverStatus;
 use App\Enums\JoiningStatus;
+use App\Events\HandoverDocumentUploaded;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
 use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
 use App\Filament\Resources\Candidates\Pages\ViewCandidate;
 use App\Models\AuditLog;
+use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\HumiqHandover;
 use App\Models\User;
@@ -13,6 +15,8 @@ use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\RecruitmentActionCenterService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Feature\Api\HumiqWorld;
 
@@ -85,6 +89,28 @@ test('with two copies to replace, one new file leaves the other open', function 
     HumiqWorld::uploadIdProof($handover, "%PDF-1.4 new front\n");
 
     expect(app(HumiqCorrections::class)->open((int) $joining->candidate_application_id)->map->isReplaced->all())->toBe([true, false]);
+});
+
+test('a photo HumIQ sends back is replaced by the one the candidate sends again on the information form', function (): void {
+    Event::fake([HandoverDocumentUploaded::class]);
+    $joining = HumiqWorld::readyForHandover();
+    $candidateId = (int) $joining->candidateApplication->candidate_id;
+    Storage::disk('local')->put('information-sheets/blurred.jpg', 'blurred photo');
+    $sheet = CandidateInformationSheet::factory()->received()->create(['candidate_id' => $candidateId, 'photo_path' => 'information-sheets/blurred.jpg']);
+    app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin);
+    HumiqWorld::postFixture($this->humiq->connection, 'document.correction_requested', [
+        'id' => 'dlv_photo', 'data.document' => ['sha256' => hash('sha256', 'blurred photo')], 'data.correction' => 'The face is not clear.',
+    ])->assertStatus(202);
+    $open = fn () => app(HumiqCorrections::class)->open((int) $joining->candidate_application_id);
+
+    expect($open()->sole()->isReplaced)->toBeFalse()
+        ->and($open()->sole()->line())->toBe('Photo (photo.jpg): The face is not clear. Upload a new copy.');
+
+    Storage::disk('local')->put('information-sheets/clear.jpg', 'clear photo');
+    $sheet->update(['photo_path' => 'information-sheets/clear.jpg']);
+
+    expect($open()->sole()->isReplaced)->toBeTrue();
+    Event::assertDispatched(HandoverDocumentUploaded::class, fn (HandoverDocumentUploaded $event): bool => $event->candidateId === $candidateId);
 });
 
 test('nothing is asked for any more once the hand-over is closed', function (): void {
