@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\OfferLetterTemplates\Pages;
 
 use App\Enums\OfferLetterTemplateFormat;
+use App\Filament\Resources\OfferLetterTemplates\Actions\OfferLetterTemplateActions;
 use App\Filament\Resources\OfferLetterTemplates\OfferLetterTemplateResource;
 use App\Models\OfferLetterTemplate;
 use App\Services\WordToPdfConverter;
@@ -28,6 +29,7 @@ class ListOfferLetterTemplates extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            OfferLetterTemplateActions::placeholderGuide(),
             CreateAction::make(),
         ];
     }

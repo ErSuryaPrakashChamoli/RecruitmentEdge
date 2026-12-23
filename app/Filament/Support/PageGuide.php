@@ -430,7 +430,7 @@ class PageGuide
             ],
             OfferLetterTemplateResource::class => [
                 'purpose' => 'The design and wording of your offer letters.',
-                'steps' => ['Start from the standard letter, add a ready one such as the "Full Employment Offer Letter" from the Template Library, or upload your own Word file.', 'Fill in the usual details once: probation, notice, working days. Say how many people sign, and who.', 'Keep the fields in ${…}; they are filled in for each offer.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
+                'steps' => ['Start from the standard letter, add a ready one such as the "Full Employment Offer Letter" from the Template Library, or upload your own Word file.', 'Fill in the usual details once: probation, notice, working days. Say how many people sign, and who.', 'Keep the fields in ${…}; they are filled in for each offer. The "Placeholder guide" button lists every one, sorted into words, tables and pictures, and can be downloaded.', 'Say which positions get it. An offer takes the right letter by itself, and another one can be chosen for one person.'],
                 'next' => OfferResource::class,
             ],
             SigningAuthorityResource::class => [
