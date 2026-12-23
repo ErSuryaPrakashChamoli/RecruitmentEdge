@@ -213,7 +213,7 @@ class CandidateJoining extends Model
     }
 
     /**
-     * The manager chosen for this hire; null: the requisition's (managerOnJoining()).
+     * The manager chosen for this hire; null: the offer's, else the requisition's (managerOnJoining()).
      *
      * @return BelongsTo<Employee, $this>
      */
@@ -224,14 +224,14 @@ class CandidateJoining extends Model
 
     public function workingShift(): ?Shift
     {
-        return $this->shift ?? $this->candidateApplication?->requisition?->workShift;
+        return $this->shift ?? $this->offer?->shift ?? $this->candidateApplication?->requisition?->workShift;
     }
 
     public function managerOnJoining(): ?Employee
     {
         $requisition = $this->candidateApplication?->requisition;
 
-        return $this->reportingManager ?? $requisition?->reportingManager ?? $requisition?->hiringManager;
+        return $this->reportingManager ?? $this->offer?->reportingManager ?? $requisition?->reportingManager ?? $requisition?->hiringManager;
     }
 
     /**

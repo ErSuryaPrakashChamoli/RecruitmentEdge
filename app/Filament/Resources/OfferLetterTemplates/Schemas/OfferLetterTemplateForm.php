@@ -4,20 +4,29 @@ namespace App\Filament\Resources\OfferLetterTemplates\Schemas;
 
 use App\Enums\OfferLetterDesign;
 use App\Enums\OfferLetterTemplateFormat;
+use App\Enums\OfferLetterType;
 use App\Filament\Resources\OfferLetterTemplates\Actions\OfferLetterTemplateActions;
 use App\Filament\Support\LetterDetailFields;
 use App\Filament\Support\PositionFields;
 use App\Models\OfferLetterTemplate;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
+use App\Services\LetterLogo;
 use App\Services\OfferLetterDetails;
 use App\Services\OfferLetterRenderer;
+use App\Services\Tenancy\TenantStorage;
+use Closure;
+use DomainException;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class OfferLetterTemplateForm
 {
@@ -35,7 +44,8 @@ class OfferLetterTemplateForm
                             ->maxLength(255),
                         Toggle::make('is_default')
                             ->label('Default template')
-                            ->helperText('For every offer whose position has no letter of its own. Only one template can be the default.')
+                            ->helperText('For every employment offer whose position has no letter of its own. Only one template can be the default.')
+                            ->visible(fn (Get $get): bool => OfferLetterType::of($get('letter_type')) === OfferLetterType::Employment)
                             ->inline(false),
                         Toggle::make('is_active')
                             ->label('Active')
@@ -45,6 +55,23 @@ class OfferLetterTemplateForm
                                 ? 'The standard offer letter is always active and cannot be deleted.'
                                 : null)
                             ->inline(false),
+                        Radio::make('letter_type')
+                            ->label('Letter type')
+                            ->options(OfferLetterType::options())
+                            ->descriptions(OfferLetterType::descriptions())
+                            ->default(OfferLetterType::Employment->value)
+                            ->disabled(fn (?OfferLetterTemplate $record): bool => (bool) $record?->is_system)
+                            ->helperText('The recruiter chooses the type first, then a letter of that type.')
+                            ->required()
+                            ->live()
+                            ->columnSpan(2),
+                        Select::make('humiq_company_code')
+                            ->label('Usually issued by')
+                            ->options(fn (): array => app(HumiqCatalogues::class)->lists()?->options('company') ?? [])
+                            ->visible(fn (): bool => (app(HumiqCatalogues::class)->lists()?->entries('company') ?? []) !== [])
+                            ->placeholder('Chosen on each offer')
+                            ->helperText('The company from HumIQ\'s list whose name the letter carries. The recruiter can choose another one for a person.')
+                            ->searchable(),
                         Radio::make('format')
                             ->label('Maintained as')
                             ->options(collect(OfferLetterTemplateFormat::cases())->mapWithKeys(fn (OfferLetterTemplateFormat $format) => [$format->value => $format->label()]))
@@ -57,6 +84,7 @@ class OfferLetterTemplateForm
                             ->label('Add the salary breakup')
                             ->helperText('As an annexure on a page of its own. Not added when the letter has the "Salary breakup" or "Annexure A" tag.')
                             ->default(true)
+                            ->visible(fn (Get $get): bool => OfferLetterType::of($get('letter_type')) === OfferLetterType::Employment)
                             ->inline(false),
                     ]),
                 PositionFields::section('Who gets this letter', 'letter'),
@@ -80,20 +108,43 @@ class OfferLetterTemplateForm
                 Section::make('How it looks')
                     ->columns(['default' => 1, 'md' => 2])
                     ->columnSpanFull()
-                    ->visible(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::RichText)
                     ->schema([
+                        FileUpload::make('logo_path')
+                            ->label('Company logo')
+                            ->helperText('A PNG, JPEG or WebP picture. It stands where the letter has the "Company logo" tag, or else at the top of the first page. In the letterhead design it is in the header of every page.')
+                            ->disk('local')
+                            ->visibility('private')
+                            ->directory(fn (): string => TenantStorage::path(OfferLetterTemplate::LOGO_AREA))
+                            ->acceptedFileTypes(LetterLogo::MIMES)
+                            ->maxSize(LetterLogo::MAX_KB)
+                            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                                if ($value instanceof TemporaryUploadedFile) {
+                                    try {
+                                        LetterLogo::prepare((string) $value->getRealPath());
+                                    } catch (DomainException $problem) {
+                                        $fail($problem->getMessage());
+                                    }
+                                }
+                            })
+                            ->saveUploadedFileUsing(fn (TemporaryUploadedFile $file): string => LetterLogo::store((string) $file->getRealPath())),
+                        Toggle::make('watermark')
+                            ->label('Watermark')
+                            ->helperText('The company\'s name and "CONFIDENTIAL", light grey and slanting, again and again across every page.')
+                            ->default(true)
+                            ->inline(false),
                         Radio::make('design')
-                            ->hiddenLabel()
+                            ->label('Design')
+                            ->visible(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::RichText)
                             ->options(collect(OfferLetterDesign::cases())->mapWithKeys(fn (OfferLetterDesign $design) => [$design->value => $design->label()]))
                             ->descriptions(collect(OfferLetterDesign::cases())->mapWithKeys(fn (OfferLetterDesign $design) => [$design->value => $design->description()]))
                             ->default(OfferLetterDesign::Plain->value)
-                            ->required()
+                            ->required(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::RichText)
                             ->live(),
                         TextInput::make('footer')
                             ->label('Footer')
                             ->placeholder('e.g. your tagline, or "Confidential"')
                             ->maxLength(150)
-                            ->visible(fn (Get $get): bool => in_array($get('design'), [OfferLetterDesign::Letterhead, OfferLetterDesign::Letterhead->value], true)),
+                            ->visible(fn (Get $get): bool => self::format($get) === OfferLetterTemplateFormat::RichText && in_array($get('design'), [OfferLetterDesign::Letterhead, OfferLetterDesign::Letterhead->value], true)),
                     ]),
                 RichEditor::make('body')
                     ->label('Letter')

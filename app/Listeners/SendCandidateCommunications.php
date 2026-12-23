@@ -119,7 +119,10 @@ class SendCandidateCommunications implements ShouldBeEncrypted, ShouldQueue
 
         $this->communications->sendAutomatic('offer_released', new MessageContext($application->candidate, $application, offer: $event->offer), "offer.released:{$event->offer->id}");
 
-        $this->sendOfferLink($event->offer);
+        // The recruiter may send the link themselves, copied from the offer.
+        if ($event->emailLink) {
+            $this->sendOfferLink($event->offer);
+        }
     }
 
     /**
@@ -129,7 +132,7 @@ class SendCandidateCommunications implements ShouldBeEncrypted, ShouldQueue
     {
         $offer = Offer::query()->find($event->offerId);
 
-        if ($offer?->status === OfferStatus::Released) {
+        if ($offer?->status === OfferStatus::Released && $event->emailLink) {
             $this->sendOfferLink($offer);
         }
     }

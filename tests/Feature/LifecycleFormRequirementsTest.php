@@ -38,7 +38,7 @@ test('a requisition\'s ranges must run upwards', function (): void {
         ->assertHasFormErrors(['experience_max' => 'gte', 'salary_max' => 'gte']);
 });
 
-test('an offer needs its designation, location, CTC, validity and expected joining date', function (): void {
+test('an offer needs its designation, department, location, employment type, CTC, validity, expected joining date and the tick that it was checked', function (): void {
     $selected = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected]);
 
     Livewire::test(CreateOffer::class)
@@ -46,12 +46,17 @@ test('an offer needs its designation, location, CTC, validity and expected joini
             'candidate_application_id' => $selected->id,
             'offer_date' => now()->toDateString(),
             'designation_id' => null,
+            'department_id' => null,
             'location_id' => null,
+            'employment_type' => null,
         ])
         ->call('create')
         ->assertHasFormErrors([
             'designation_id' => 'required',
+            'department_id' => 'required',
             'location_id' => 'required',
+            'employment_type' => 'required',
+            'details_checked' => 'accepted',
             'offered_ctc' => 'required',
             'offer_expiry' => 'required',
             'expected_joining_date' => 'required',

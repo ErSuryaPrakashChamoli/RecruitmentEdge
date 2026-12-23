@@ -116,6 +116,7 @@ class CandidateJoiningService
                 'offer_id' => $offer->id,
                 'expected_doj' => $expectedDoj,
                 'created_by' => $offer->created_by,
+                ...$offer->only(Offer::HAND_OVER),
             ]);
         }
 
@@ -124,7 +125,9 @@ class CandidateJoiningService
         }
 
         if ((int) $existing->offer_id !== $offer->id) {
-            LifecycleGuard::allow(fn () => $existing->forceFill(['offer_id' => $offer->id, 'expected_doj' => $expectedDoj])->save());
+            // What the joining has chosen itself stays; only what it has not is taken from the new offer.
+            $handOver = array_filter($offer->only(Offer::HAND_OVER), fn (mixed $value, string $column): bool => filled($value) && blank($existing->getAttribute($column)), ARRAY_FILTER_USE_BOTH);
+            LifecycleGuard::allow(fn () => $existing->forceFill(['offer_id' => $offer->id, 'expected_doj' => $expectedDoj, ...$handOver])->save());
         }
 
         return $existing;

@@ -2,11 +2,14 @@
 
 namespace App\Filament\Support;
 
+use App\Enums\OfferLetterType;
 use App\Filament\Resources\Offers\Schemas\OfferCompensationFields;
 use App\Filament\Resources\SigningAuthorities\SigningAuthorityResource;
+use App\Models\Employee;
 use App\Models\Location;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
+use App\Models\Shift;
 use App\Models\SigningAuthority;
 use App\Services\OfferLetterDetails;
 use App\Services\OfferPosition;
@@ -41,10 +44,10 @@ class LetterDetailFields
     {
         return array_map(
             fn (string $key): Field => self::field($key)->placeholder(match ($key) {
-                'working_hours' => 'The shift on the requisition',
+                'working_hours' => 'The shift on the offer',
                 'reporting_place' => 'The work location',
                 default => OfferLetterDetails::FIELDS[$key]['example'] ?? null,
-            }),
+            })->visible(fn (Get $get): bool => OfferLetterDetails::isFor($key, OfferLetterType::of($get('letter_type')))),
             array_values(array_diff(array_keys(OfferLetterDetails::FIELDS), OfferLetterDetails::PERSONAL, OfferLetterDetails::signatures())),
         );
     }
@@ -156,13 +159,14 @@ class LetterDetailFields
     }
 
     /**
-     * What the letter says when the field stays empty. The address is the candidate's own, so it is not shown here.
+     * What the letter says when the field stays empty. The address from the candidate's information form is shown too, so
+     * that it is checked before the letter goes out (owner, 2026-12-23).
      */
     private static function placeholder(string $key, ?string $automatic): ?string
     {
         return match (true) {
             $automatic === null => OfferLetterDetails::FIELDS[$key]['example'] ?? (isset(OfferLetterDetails::FIELDS[$key]['signs']) ? 'Choose who signs' : null),
-            $key === 'candidate_address' => 'From the candidate\'s information form',
+            $key === 'candidate_address' => "From the information form: {$automatic}",
             // A list shows its placeholder like a choice, so it says what it is.
             $key === 'work_arrangement', isset(OfferLetterDetails::FIELDS[$key]['signs']) => "Usual: {$automatic}",
             isset(OfferLetterDetails::FIELDS[$key]['unit']) => (string) (int) $automatic,
@@ -177,18 +181,22 @@ class LetterDetailFields
     {
         self::$worked ??= new WeakMap;
         $offer = $record instanceof Offer ? $record : null;
-        $form = [$get('offer_letter_template_id'), $offer === null ? $get('candidate_application_id') : null, $get('designation_id'), $get('location_id')];
+        $position = OfferCompensationFields::positionTerms($get, $record);
+        $form = [$get('offer_letter_template_id'), $offer === null ? $get('candidate_application_id') : null, $position['designation_id'] ?? null, $position['location_id'] ?? null, $position['department_id'] ?? null, $position['employment_type'] ?? null, OfferLetterType::of($get('letter_type'))->value, $get('reporting_manager_id'), $get('shift_id')];
         $key = json_encode($form);
         $worked = self::$worked[$livewire] ?? [];
 
         if (! isset($worked[$key])) {
             $application = OfferCompensationFields::application($get, $record);
             $chosen = filled($form[0]) ? OfferLetterTemplate::query()->where('is_active', true)->find($form[0]) : null;
-            $template = $chosen ?? OfferLetterTemplate::for(OfferPosition::forTerms($application, $form[2], $form[3]));
+            $type = OfferLetterType::of($form[6]);
+            $template = $chosen ?? OfferLetterTemplate::for(OfferPosition::forTerms($application, $position), $type);
             $location = filled($form[3]) ? Location::withTrashed()->find($form[3]) : null;
+            $manager = filled($form[7]) ? Employee::query()->find($form[7]) : null;
+            $shift = filled($form[8]) ? Shift::query()->find($form[8]) : null;
             $details = app(OfferLetterDetails::class);
 
-            $worked[$key] = $details->automatic($details->usedBy($template, $offer?->offer_letter_body), $template, $application, $location);
+            $worked[$key] = $details->automatic($details->usedBy($template, $offer?->offer_letter_body), $template, $application, $location, $manager, $shift);
             self::$worked[$livewire] = $worked;
         }
 

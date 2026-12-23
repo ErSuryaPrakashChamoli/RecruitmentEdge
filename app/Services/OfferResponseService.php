@@ -7,24 +7,30 @@ use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Enums\RejectionCategory;
+use App\Jobs\MakeSignedOfferLetterJob;
 use App\Mail\CandidateOfferLink;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\CandidatePortalAccount;
 use App\Models\Offer;
+use App\Models\OfferAcceptance;
 use App\Models\OfferLetter;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Openings\RequisitionOpenings;
+use App\Services\Tenancy\TenantStorage;
 use Carbon\CarbonImmutable;
 use Closure;
 use DomainException;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * The candidate's own answer to an offer (owner, 2026-12-19; decision D8.10-016). A released offer is emailed as a
@@ -38,6 +44,9 @@ use Illuminate\Support\Facades\URL;
  * - An answer is to the terms the candidate was shown. release() numbers them; a revision released meanwhile is refused.
  * - Who answered, when, from which address and on which letter is audited. An answer given on paper is still recorded by
  *   staff on the offer, under their own name.
+ * - To accept, the candidate opens the letter, ticks that they agree to its terms and signs with their finger or mouse
+ *   (owner, 2026-12-23). Their signature is kept with the acceptance (OfferAcceptance) and put in their place to sign in
+ *   a copy of the letter they read (OfferLetterIssuanceService::makeSignedLetter()).
  */
 class OfferResponseService
 {
@@ -45,6 +54,11 @@ class OfferResponseService
      * How long the link works for an offer without a last date.
      */
     public const int VALID_DAYS = 30;
+
+    /**
+     * What the candidate ticks before they sign; kept with their acceptance as it was worded.
+     */
+    public const string CONSENT = 'I have read the offer letter and I agree to all the terms and conditions in it. I am ready to go ahead.';
 
     public function __construct(
         private readonly OfferService $offers,
@@ -214,11 +228,84 @@ class OfferResponseService
     }
 
     /**
+     * The candidate accepts the letter they read and signs it.
+     *
+     * @param  string  $signature  the file of the picture they drew
+     *
      * @throws DomainException in words for the candidate
      */
-    public function accept(Offer $offer, int $release, bool $isCopied = false): void
+    public function accept(Offer $offer, int $release, string $signature, bool $isCopied = false, ?string $ipAddress = null, ?string $userAgent = null): void
     {
-        $this->answer($offer, $release, $isCopied, 'offer_accepted_by_candidate', fn () => $this->offers->moveTo($offer, OfferStatus::Accepted, remarks: 'Accepted by the candidate through the offer link'));
+        $picture = $this->signaturePicture($signature);
+        $path = TenantStorage::path(OfferAcceptance::DIRECTORY)."/{$offer->id}/".Str::uuid().'.png';
+        $acceptance = null;
+
+        Storage::disk('local')->put($path, $picture);
+
+        try {
+            $this->answer($offer, $release, $isCopied, 'offer_accepted_by_candidate', function () use ($offer, $path, $picture, $isCopied, $ipAddress, $userAgent, &$acceptance): void {
+                // The letter of the terms in force, once the offer may still be answered: the one the candidate read.
+                $letter = $this->letter($offer)
+                    ?? throw new DomainException('Your offer letter is still being prepared. Please open this page again in a few minutes, then sign it.');
+
+                $this->offers->moveTo($offer, OfferStatus::Accepted, remarks: 'Accepted and signed by the candidate through the offer link');
+
+                $acceptance = OfferAcceptance::query()->create([
+                    'offer_id' => $offer->id,
+                    'offer_letter_id' => $letter->id,
+                    'revision' => $letter->revision,
+                    'consent' => self::CONSENT,
+                    'signature_path' => $path,
+                    'signature_sha256' => hash('sha256', $picture),
+                    'proved_by' => $isCopied ? 'emailed code' : 'emailed link',
+                    'ip_address' => $ipAddress,
+                    'user_agent' => $userAgent !== null ? mb_substr($userAgent, 0, 500) : null,
+                    'signed_at' => now(),
+                    'signed_letter_status' => OfferAcceptance::PENDING,
+                ]);
+
+                if (self::isWord($letter)) {
+                    MakeSignedOfferLetterJob::dispatch($acceptance->id)->afterCommit();
+                }
+            }, ['signature_sha256' => hash('sha256', $picture)]);
+        } catch (Throwable $e) {
+            Storage::disk('local')->delete($path);
+
+            throw $e;
+        }
+
+        // A DomPDF letter is signed at once, so the candidate can take it with them; should that fail, it is tried again later.
+        if ($acceptance instanceof OfferAcceptance && ! self::isWord($acceptance->letter)) {
+            rescue(fn () => $this->letters->makeSignedLetter($acceptance), fn () => MakeSignedOfferLetterJob::dispatch($acceptance->id));
+        }
+    }
+
+    /**
+     * The candidate's acceptance of the terms in force, once they have signed it.
+     */
+    public function acceptanceOf(Offer $offer): ?OfferAcceptance
+    {
+        return OfferAcceptance::query()->where('offer_id', $offer->id)->latest('id')->first();
+    }
+
+    /**
+     * A Word letter is signed on the documents queue, as it is converted to PDF there.
+     */
+    private static function isWord(OfferLetter $letter): bool
+    {
+        return str_ends_with((string) $letter->signable_path, '.docx');
+    }
+
+    /**
+     * @throws DomainException in words for the candidate
+     */
+    private function signaturePicture(string $file): string
+    {
+        try {
+            return SignaturePicture::prepare($file);
+        } catch (DomainException) {
+            throw new DomainException('Please sign in the box, then send it again.');
+        }
     }
 
     /**
@@ -239,12 +326,14 @@ class OfferResponseService
 
     /**
      * Decided on the latest committed offer, under the same locks and in the same order as OfferService::moveTo().
+     *
+     * @param  array<string, string>  $audited  more for the audit log
      */
-    private function answer(Offer $offer, int $release, bool $isCopied, string $action, Closure $move): void
+    private function answer(Offer $offer, int $release, bool $isCopied, string $action, Closure $move, array $audited = []): void
     {
         $application = $offer->candidateApplication;
 
-        DB::transaction(function () use ($offer, $application, $release, $isCopied, $action, $move): void {
+        DB::transaction(function () use ($offer, $application, $release, $isCopied, $action, $move, $audited): void {
             $this->openings->lock($application->requisition_id);
             RowLock::fresh($application);
             RowLock::fresh($offer);
@@ -257,10 +346,10 @@ class OfferResponseService
                 throw new DomainException('This offer was changed after you opened it. Please read it again before you answer.');
             }
 
-            AuditLog::asCandidate($this->candidateActor($offer->candidateApplication), function () use ($offer, $release, $isCopied, $action, $move): void {
+            AuditLog::asCandidate($this->candidateActor($offer->candidateApplication), function () use ($offer, $release, $isCopied, $action, $move, $audited): void {
                 $move();
 
-                AuditLog::record($offer, $action, null, ['release' => $release, 'proved_by' => $isCopied ? 'emailed code' : 'emailed link', 'letter_sha256' => $this->letter($offer)?->sha256]);
+                AuditLog::record($offer, $action, null, ['release' => $release, 'proved_by' => $isCopied ? 'emailed code' : 'emailed link', 'letter_sha256' => $this->letter($offer)?->sha256, ...$audited]);
             });
         });
     }

@@ -29,13 +29,30 @@
             tr.headings th { background: #12294b; color: #ffffff; width: auto; }
             table.facts td { border: 0; background: #f1f4f9; }
             .page-header { position: fixed; top: -44px; left: 0; right: 0; padding-bottom: 7px; border-bottom: 1px solid #c9a24b; text-align: right; font-size: 11px; font-weight: bold; color: #12294b; text-transform: uppercase; }
+            .page-header.with-logo { top: -54px; }
+            .page-header table { margin: 0; }
+            .page-header td { border: 0; padding: 0; background: none; vertical-align: bottom; }
             .page-footer { position: fixed; bottom: -32px; left: 0; right: 0; text-align: center; font-size: 9px; color: #6b7280; }
         @endif
     </style>
 </head>
 <body>
+    @if (filled($watermark ?? null))
+        {!! \App\Services\LetterWatermark::html($watermark) !!}
+    @endif
     @if ($letterhead)
-        <div class="page-header">{{ \App\Services\Branding::tenantLegalName() }}</div>
+        @if (filled($logo ?? null))
+            <div class="page-header with-logo">
+                <table>
+                    <tr>
+                        <td style="text-align: left;">{!! \App\Services\LetterLogo::html($logo, 36) !!}</td>
+                        <td style="text-align: right;">{{ \App\Services\Branding::tenantLegalName() }}</td>
+                    </tr>
+                </table>
+            </div>
+        @else
+            <div class="page-header">{{ \App\Services\Branding::tenantLegalName() }}</div>
+        @endif
         <div class="page-footer">{{ $footer }}</div>
     @endif
     {{-- Sanitized by RichContentRenderer::toHtml() in OfferLetterRenderer. --}}

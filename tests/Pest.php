@@ -251,3 +251,31 @@ function bellLinkOf(User $user, string $title): ?string
 {
     return $user->fresh()->notifications()->where('data->title', 'like', "%] {$title}")->firstOrFail()->data['actions'][0]['url'] ?? null;
 }
+
+/**
+ * A signature drawn in the box on the offer page, as the page sends it: a PNG in a data URL.
+ */
+function drawnSignature(): string
+{
+    $picture = imagecreatetruecolor(600, 200);
+    imagefill($picture, 0, 0, (int) imagecolorallocate($picture, 255, 255, 255));
+    imagesetthickness($picture, 6);
+    imageline($picture, 40, 150, 300, 50, (int) imagecolorallocate($picture, 11, 31, 68));
+    imageline($picture, 300, 50, 560, 140, (int) imagecolorallocate($picture, 11, 31, 68));
+
+    ob_start();
+    imagepng($picture);
+
+    return 'data:image/png;base64,'.base64_encode((string) ob_get_clean());
+}
+
+/**
+ * The same signature as a file, as OfferResponseService::accept() takes it.
+ */
+function drawnSignatureFile(): string
+{
+    $file = (string) tempnam(sys_get_temp_dir(), 'drawn-signature-');
+    file_put_contents($file, base64_decode(substr(drawnSignature(), strlen('data:image/png;base64,'))));
+
+    return $file;
+}

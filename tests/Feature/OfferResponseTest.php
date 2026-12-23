@@ -29,6 +29,7 @@ use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
+    $this->withoutVite();
     Mail::fake();
 
     $this->manager = Employee::factory()->create();
@@ -66,11 +67,29 @@ function offerAnswerUrl(Offer $offer): string
     return html_entity_decode($form[1]);
 }
 
+/**
+ * The candidate opens the letter in this browser, as they must before they sign it.
+ */
+function readOfferLetter(Offer $offer, bool $isCopied = false): void
+{
+    test()->get(offerResponses()->signed('portal.offers.letter', $offer, $isCopied))->assertOk();
+}
+
+/**
+ * What the page sends when the candidate ticks the consent and signs.
+ *
+ * @return array<string, string>
+ */
+function signedAcceptance(): array
+{
+    return ['answer' => 'accept', 'agree' => '1', 'signature' => drawnSignature()];
+}
+
 test('releasing an offer emails the candidate a link that shows it', function (): void {
     $offer = releasedOffer();
 
     Mail::assertQueued(CandidateOfferLink::class, function (CandidateOfferLink $mail) use ($offer): bool {
-        $this->get($mail->url)->assertOk()->assertSee($offer->offer_code)->assertSee('Accept the offer');
+        $this->get($mail->url)->assertOk()->assertSee($offer->offer_code)->assertSee('Sign and accept the offer');
 
         return $mail->hasTo('rahul@example.test');
     });
@@ -87,8 +106,9 @@ test('an offer can be released for a candidate without an email address', functi
 
 test('accepting moves the candidate to Offer Accepted and records who answered', function (): void {
     $offer = releasedOffer();
+    readOfferLetter($offer);
 
-    $this->post(offerAnswerUrl($offer), ['answer' => 'accept', 'agree' => '1'])->assertSessionHas('status');
+    $this->post(offerAnswerUrl($offer), signedAcceptance())->assertSessionHas('status');
 
     $audit = AuditLog::query()->where('action', 'offer_accepted_by_candidate')->sole();
 
@@ -100,13 +120,15 @@ test('accepting moves the candidate to Offer Accepted and records who answered',
         ->and($audit->user_id)->toBeNull()
         ->and($audit->getAttribute('changes')['letter_sha256'])->toBe(offerResponses()->letter($offer)->sha256);
 
-    $this->get(offerResponses()->link($offer->fresh()))->assertOk()->assertSee('You have already accepted this offer.')->assertDontSee('Accept the offer');
+    $this->get(offerResponses()->link($offer->fresh()))->assertOk()->assertSee('You have already accepted this offer.')->assertDontSee('Sign and accept the offer');
 });
 
 test('accepting needs the box to be ticked', function (): void {
     $offer = releasedOffer();
 
-    $this->post(offerAnswerUrl($offer), ['answer' => 'accept'])->assertSessionHasErrors('agree');
+    readOfferLetter($offer);
+
+    $this->post(offerAnswerUrl($offer), ['answer' => 'accept', 'signature' => drawnSignature()])->assertSessionHasErrors('agree');
 
     expect($offer->fresh()->status)->toBe(OfferStatus::Released);
 });
@@ -129,24 +151,26 @@ test('an answer to terms that were revised meanwhile is refused', function (): v
 
     $revision = app(OfferService::class)->requestRevision($offer, ['expected_joining_date' => MetricPeriod::now()->addDays(40)->toDateString()], 'Later start', $this->user);
     app(OfferService::class)->releaseRevision($revision, $this->user);
+    readOfferLetter($offer->fresh());
 
     // The release in the body must not stand in for the signed one.
-    $this->post($oldPage, ['answer' => 'accept', 'agree' => '1', 'release' => 2])->assertSessionHasErrors('answer');
+    $this->post($oldPage, [...signedAcceptance(), 'release' => 2])->assertSessionHasErrors(['answer' => 'This offer was changed after you opened it. Please read it again before you answer.']);
     expect($offer->fresh()->status)->toBe(OfferStatus::Released);
 
     Mail::assertQueued(CandidateOfferLink::class, 2);
 
-    $this->post(offerAnswerUrl($offer->fresh()), ['answer' => 'accept', 'agree' => '1']);
+    $this->post(offerAnswerUrl($offer->fresh()), signedAcceptance());
     expect($offer->fresh()->status)->toBe(OfferStatus::Accepted);
 });
 
 test('an offer that was withdrawn shows no terms and takes no answer', function (): void {
     $offer = releasedOffer();
     $page = offerAnswerUrl($offer);
+    readOfferLetter($offer);
     app(OfferService::class)->moveTo($offer, OfferStatus::Withdrawn, $this->manager);
 
     $this->get(offerResponses()->link($offer))->assertOk()->assertSee('no longer open')->assertDontSee('Salary per year');
-    $this->post($page, ['answer' => 'accept', 'agree' => '1'])->assertSessionHasErrors('answer');
+    $this->post($page, signedAcceptance())->assertSessionHasErrors('answer');
 
     expect($offer->fresh()->status)->toBe(OfferStatus::Withdrawn);
 });
@@ -159,8 +183,8 @@ test('the link stops working after the last date of the offer', function (): voi
     $this->travelTo(MetricPeriod::now()->addDays(8));
 
     $this->get($link)->assertStatus(410)->assertDontSee('Rahul Verma')->assertDontSee('Salary per year');
-    $this->post($page, ['answer' => 'accept', 'agree' => '1'])->assertNotFound();
-    expect(fn () => offerResponses()->accept($offer, 1))->toThrow(DomainException::class, 'no longer open')
+    $this->post($page, signedAcceptance())->assertNotFound();
+    expect(fn () => offerResponses()->accept($offer, 1, drawnSignatureFile()))->toThrow(DomainException::class, 'no longer open')
         ->and(fn () => offerResponses()->sendLink($offer))->toThrow(DomainException::class, 'last date');
 });
 
@@ -170,7 +194,7 @@ test('nothing opens without the signature, and a link opens its own offer only',
 
     $this->get(route('portal.offers.show', ['offer' => $offer->offer_code]))->assertNotFound();
     $this->get(route('portal.offers.letter', ['offer' => $offer->offer_code]))->assertNotFound();
-    $this->post(route('portal.offers.answer', ['offer' => $offer->offer_code, 'release' => 1]), ['answer' => 'accept', 'agree' => '1'])->assertNotFound();
+    $this->post(route('portal.offers.answer', ['offer' => $offer->offer_code, 'release' => 1]), signedAcceptance())->assertNotFound();
     $this->get(str_replace($offer->offer_code, $other->offer_code, offerResponses()->link($offer)))->assertNotFound();
 
     expect($offer->fresh()->status)->toBe(OfferStatus::Released);
@@ -200,9 +224,9 @@ test('a link that staff copied shows the offer, but takes no answer without the 
     $offer = releasedOffer();
 
     $this->get(offerResponses()->linkForStaff($offer))->assertOk()->assertSee($offer->offer_code)->assertSee('Email me the code')
-        ->assertDontSee('rahul@example.test')->assertDontSee('Accept the offer');
+        ->assertDontSee('rahul@example.test')->assertDontSee('Sign and accept the offer');
 
-    $this->post(offerResponses()->signed('portal.offers.answer', $offer, isCopied: true, parameters: ['release' => 1]), ['answer' => 'accept', 'agree' => '1'])
+    $this->post(offerResponses()->signed('portal.offers.answer', $offer, isCopied: true, parameters: ['release' => 1]), signedAcceptance())
         ->assertSessionHasErrors('code');
 
     expect($offer->fresh()->status)->toBe(OfferStatus::Released);
@@ -217,11 +241,12 @@ test('with the emailed code the candidate answers through a copied link', functi
     $code = Mail::queued(CandidateStepUpCode::class, fn (CandidateStepUpCode $mail): bool => $mail->hasTo('rahul@example.test'))->sole()->code;
 
     $this->post($check, ['code' => $code === '000000' ? '111111' : '000000'])->assertSessionHasErrors('code');
-    $this->get($link)->assertDontSee('Accept the offer');
+    $this->get($link)->assertDontSee('Sign and accept the offer');
 
     $this->post($check, ['code' => $code])->assertSessionHasNoErrors();
-    preg_match('/<form method="POST" action="([^"]+)"/', (string) $this->get($link)->assertSee('Accept the offer')->getContent(), $form);
-    $this->post(html_entity_decode($form[1]), ['answer' => 'accept', 'agree' => '1'])->assertSessionHasNoErrors();
+    readOfferLetter($offer, isCopied: true);
+    preg_match('/<form method="POST" action="([^"]+)"/', (string) $this->get($link)->assertSee('Sign and accept the offer')->getContent(), $form);
+    $this->post(html_entity_decode($form[1]), signedAcceptance())->assertSessionHasNoErrors();
 
     expect($offer->fresh()->status)->toBe(OfferStatus::Accepted)
         ->and(AuditLog::query()->where('action', 'offer_accepted_by_candidate')->sole()->getAttribute('changes')['proved_by'])->toBe('emailed code');
@@ -235,7 +260,7 @@ test('the code of one candidate does not open the answer of another offer', func
     $code = Mail::queued(CandidateStepUpCode::class)->sole()->code;
     $this->post(offerResponses()->signed('portal.offers.code.check', $offer, isCopied: true), ['code' => $code])->assertSessionHasNoErrors();
 
-    $this->post(offerResponses()->signed('portal.offers.answer', $other, isCopied: true, parameters: ['release' => 0]), ['answer' => 'accept', 'agree' => '1'])
+    $this->post(offerResponses()->signed('portal.offers.answer', $other, isCopied: true, parameters: ['release' => 0]), signedAcceptance())
         ->assertSessionHasErrors('code');
 
     expect($other->fresh()->status)->toBe(OfferStatus::Released);
@@ -246,7 +271,7 @@ test('a copied link cannot be passed off as the emailed one', function (): void 
     $answer = offerResponses()->signed('portal.offers.answer', $offer, isCopied: true, parameters: ['release' => 1]);
 
     expect($answer)->toContain('copied=1&');
-    $this->post(str_replace('copied=1&', '', $answer), ['answer' => 'accept', 'agree' => '1'])->assertNotFound();
+    $this->post(str_replace('copied=1&', '', $answer), signedAcceptance())->assertNotFound();
 
     expect($offer->fresh()->status)->toBe(OfferStatus::Released);
 });

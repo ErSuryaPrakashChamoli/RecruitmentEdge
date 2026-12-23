@@ -220,7 +220,7 @@ describe('where more candidates than openings were selected before the rule', fu
         $answers = app(OfferResponseService::class);
 
         expect($answers->blocker($late))->toBe('This position has been filled in the meantime. Please contact your recruiter.')
-            ->and(fn () => $answers->accept($late, $answers->release($late)))->toThrow(DomainException::class, 'This position has been filled')
+            ->and(fn () => $answers->accept($late, $answers->release($late), drawnSignatureFile()))->toThrow(DomainException::class, 'This position has been filled')
             ->and($late->fresh()->status)->toBe(OfferStatus::Released);
     });
 });

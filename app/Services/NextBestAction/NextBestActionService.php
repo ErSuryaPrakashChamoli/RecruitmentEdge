@@ -110,7 +110,7 @@ class NextBestActionService
         // Where the administrator set who approves salaries, that comes before the release.
         $unreleased = $application->offers->first(fn (Offer $offer) => $offer->termsAreEditable());
         $salaryApproval = $unreleased?->latestSalaryApproval()?->status;
-        $isAboutSalary = $unreleased !== null && ($salaryApproval?->holdsTheSalary() || $this->salaryApprovals->areNeeded());
+        $isAboutSalary = $unreleased !== null && ($salaryApproval?->holdsTheSalary() || $this->salaryApprovals->areNeededFor($unreleased));
 
         if ($isAboutSalary) {
             $openOffer = $openOffer?->is($unreleased) ? null : $openOffer;

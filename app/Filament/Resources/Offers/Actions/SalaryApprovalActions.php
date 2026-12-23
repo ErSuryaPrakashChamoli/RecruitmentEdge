@@ -108,7 +108,7 @@ final class SalaryApprovalActions
     {
         return $offer->termsAreEditable()
             && ! ($offer->latestSalaryApproval()?->status->holdsTheSalary() ?? false)
-            && app(SalaryApprovals::class)->areNeeded();
+            && app(SalaryApprovals::class)->areNeededFor($offer);
     }
 
     public static function said(Offer $offer): void

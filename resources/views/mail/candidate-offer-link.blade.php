@@ -1,10 +1,10 @@
 <x-mail::message>
 # Hello {{ $candidateName }},
 
-Congratulations! {{ $organisationName }} is pleased to offer you the position of {{ $position }}. Please read your offer, then accept or decline it on the same page.
+Congratulations! {{ $organisationName }} is pleased to offer you the position of {{ $position }}. Please open your offer letter and read it. To accept it, tick that you agree to its terms and sign it on the same page, with your finger or mouse. You can also decline it there.
 
 <x-mail::button :url="$url">
-Read and answer your offer
+Read and sign your offer
 </x-mail::button>
 
 @if ($lastDate !== null)

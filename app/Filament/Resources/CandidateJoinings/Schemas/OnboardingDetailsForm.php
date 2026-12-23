@@ -46,9 +46,9 @@ class OnboardingDetailsForm
                 ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                 ->schema([
                     TextEntry::make('designation')->state(fn (CandidateJoining $record): ?string => $record->offer?->designation?->name ?? $record->candidateApplication?->requisition?->designation?->name)->placeholder('—'),
-                    TextEntry::make('department')->state(fn (CandidateJoining $record): ?string => $record->candidateApplication?->requisition?->department?->name)->placeholder('—'),
+                    TextEntry::make('department')->state(fn (CandidateJoining $record): ?string => ($record->offer?->offeredDepartment() ?? $record->candidateApplication?->requisition?->department)?->name)->placeholder('—'),
                     TextEntry::make('location')->state(fn (CandidateJoining $record): ?string => $record->offer?->location?->name ?? $record->candidateApplication?->requisition?->location?->name)->placeholder('—'),
-                    TextEntry::make('employment_type')->state(fn (CandidateJoining $record): ?string => $record->candidateApplication?->requisition?->employment_type?->label())->placeholder('—'),
+                    TextEntry::make('employment_type')->state(fn (CandidateJoining $record): ?string => ($record->offer?->offeredEmploymentType() ?? $record->candidateApplication?->requisition?->employment_type)?->label())->placeholder('—'),
                     TextEntry::make('joining_date')->state(fn (CandidateJoining $record): ?string => $record->expected_doj?->format('d M Y'))->placeholder('—'),
                     Select::make('reporting_manager_id')->label('Reporting manager')
                         ->options(fn (): array => Employee::query()->where('status', EmployeeStatus::Active->value)->orderBy('first_name')->get()

@@ -13,6 +13,7 @@ use App\Models\Offer;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferResponseService;
 use App\Services\OfferService;
 use App\Services\StageTransitionService;
@@ -93,7 +94,10 @@ test('the recruiter and the manager are told how the candidate answered, in one 
         ->and(bellOf($this->chro))->toBe([]);
 })->with([
     'accepted' => [
-        fn (OfferResponseService $responses, Offer $offer) => $responses->accept($offer, $responses->release($offer)),
+        function (OfferResponseService $responses, Offer $offer): void {
+            app(OfferLetterIssuanceService::class)->issue($offer);
+            $responses->accept($offer, $responses->release($offer), drawnSignatureFile());
+        },
         ['Offer accepted' => 'Asha Verma has accepted the offer for REQ-1 (Sales Executive).'],
     ],
     'declined, with a comment' => [

@@ -49,6 +49,7 @@ final class TenantSchema
         'code_sequences',
         'communication_template_versions',
         'communication_templates',
+        'consultant_categories',
         'departments',
         'designations',
         'employee_hierarchy',
@@ -82,6 +83,8 @@ final class TenantSchema
         // The email (SMTP) check: an administrator's connection tests and test emails, and the client's mail errors.
         'mail_checks',
         'notifications',
+        // The candidate's signed acceptance of an offer and the copy of the letter with their signature.
+        'offer_acceptances',
         'offer_letter_conversions',
         'offer_letter_template_versions',
         'offer_letter_templates',
@@ -451,6 +454,8 @@ final class TenantSchema
             'issued_by' => 'employees',
         ],
         'offer_revisions' => [
+            'consultant_category_id' => 'consultant_categories',
+            'department_id' => 'departments',
             'designation_id' => 'designations',
             'location_id' => 'locations',
             'offer_letter_template_id' => 'offer_letter_templates',
@@ -460,11 +465,15 @@ final class TenantSchema
             'changed_by' => 'employees',
         ],
         'offers' => [
+            'consultant_category_id' => 'consultant_categories',
             'created_by' => 'employees',
+            'department_id' => 'departments',
             'designation_id' => 'designations',
             'location_id' => 'locations',
             'offer_letter_template_id' => 'offer_letter_templates',
+            'reporting_manager_id' => 'employees',
             'salary_structure_id' => 'salary_structures',
+            'shift_id' => 'shifts',
         ],
         'outcome_insights' => [
             'designation_id' => 'designations',
@@ -764,6 +773,10 @@ final class TenantSchema
         ],
         'joining_asset_requests' => [
             'candidate_joining_id' => 'candidate_joinings',
+        ],
+        'offer_acceptances' => [
+            'offer_id' => 'offers',
+            'offer_letter_id' => 'offer_letters',
         ],
         'offer_letter_conversions' => [
             'offer_id' => 'offers',

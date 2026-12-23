@@ -15,5 +15,8 @@ class OfferReleased implements ShouldDispatchAfterCommit
 {
     use Dispatchable, SerializesModels;
 
-    public function __construct(public readonly Offer $offer) {}
+    /**
+     * @param  bool  $emailLink  false when whoever released it sends the candidate the link themselves
+     */
+    public function __construct(public readonly Offer $offer, public readonly bool $emailLink = true) {}
 }

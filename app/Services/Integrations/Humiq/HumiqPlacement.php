@@ -19,8 +19,9 @@ use Illuminate\Support\Carbon;
  *
  * The company is the one chosen on the offer, else the only one, else the one named like the organisation. The salary
  * structure is the one chosen on the offer, else the only one that applies, else the one the administrator linked to the
- * RMS structure the offer's breakup was made with. The shift is the joining's, else the
- * requisition's; the employee category, team, cost centre and the like are chosen on the joining.
+ * RMS structure the offer's breakup was made with. The shift is the joining's, else the offer's, else the requisition's;
+ * the employee category, team, cost centre and the like are chosen on the offer and carried to the joining, where they can
+ * still be changed. A consultant is hired as a consultant, and has no salary structure.
  */
 final readonly class HumiqPlacement
 {
@@ -39,6 +40,7 @@ final readonly class HumiqPlacement
         public ?string $structure,
         private string $currency,
         private string $joiningDate,
+        private bool $salaried = true,
     ) {}
 
     /**
@@ -53,12 +55,12 @@ final readonly class HumiqPlacement
         $codes = $company !== null ? ['company' => $company] : [];
         $unmatched = [];
         $gone = [];
-        $type = $requisition?->employment_type;
+        $type = $offer->offeredEmploymentType();
         $values = [
             'location' => $offer->location ?? $requisition?->location,
-            'department' => $requisition?->department,
+            'department' => $offer->offeredDepartment(),
             'designation' => $offer->designation ?? $requisition?->designation,
-            'shift' => $joining?->shift ?? $requisition?->workShift,
+            'shift' => $joining?->shift ?? $offer->shift ?? $requisition?->workShift,
         ];
         $shiftCode = $values['shift']?->code;
         $values = [...array_map(fn ($record): ?array => $record !== null ? ['value' => (string) $record->getKey(), 'name' => (string) $record->name] : null, $values),
@@ -74,7 +76,7 @@ final readonly class HumiqPlacement
             }
         }
 
-        $chosenOnJoining = array_intersect_key((array) $joining?->humiq_position, HumiqLists::ON_JOINING);
+        $chosenOnJoining = array_intersect_key((array) ($joining?->humiq_position ?? $offer->humiq_position), HumiqLists::ON_JOINING);
 
         foreach (['grade' => $offer->humiq_grade_code, 'level' => $offer->humiq_level_code, ...$chosenOnJoining] as $list => $chosen) {
             if ($lists->entry($list, $chosen, $company) !== null) {
@@ -86,6 +88,11 @@ final readonly class HumiqPlacement
 
         $currency = $tenant->currency ?: 'INR';
         $date = $joiningDate ?? $offer->expected_joining_date?->toDateString() ?? MetricPeriod::now()->toDateString();
+
+        if ($offer->isConsultant()) {
+            return new self($lists, $codes, $unmatched, $gone, [], null, $currency, $date, salaried: false);
+        }
+
         $structures = $lists->structureOptions($codes, $currency, $date);
         $only = count($structures) === 1 ? (string) array_key_first($structures) : null;
         $linked = count($structures) > 1 ? self::linkedStructure($offer) : null;
@@ -170,6 +177,10 @@ final readonly class HumiqPlacement
 
     public function structureProblem(): ?string
     {
+        if (! $this->salaried) {
+            return null;
+        }
+
         if ($this->structure !== null) {
             return $this->lists->structureProblem($this->structure, $this->codes, $this->currency, $this->joiningDate);
         }

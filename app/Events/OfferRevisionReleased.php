@@ -19,5 +19,6 @@ class OfferRevisionReleased implements ShouldDispatchAfterCommit
         public readonly int $revisionId,
         public readonly int $revision,
         public readonly ?int $actorUserId,
+        public readonly bool $emailLink = true,
     ) {}
 }

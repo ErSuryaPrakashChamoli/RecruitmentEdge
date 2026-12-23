@@ -85,7 +85,7 @@ class EmployeeConversionService
             }
 
             $placement = [
-                'department_id' => $requisition->department_id,
+                'department_id' => $offer?->department_id ?? $requisition->department_id,
                 'designation_id' => $offer?->designation_id ?? $requisition->designation_id,
                 'location_id' => $offer?->location_id ?? $requisition->location_id,
                 'date_of_joining' => $joining->actual_doj ?? $joining->expected_doj,

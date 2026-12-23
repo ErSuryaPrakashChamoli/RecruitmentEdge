@@ -5,12 +5,14 @@ namespace App\Filament\Resources\Offers\Pages;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Resources\Offers\OfferResource;
+use App\Filament\Resources\Offers\Schemas\OfferForm;
 use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Models\Offer;
 use App\Services\OfferService;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 class EditOffer extends EditRecord
 {
@@ -29,9 +31,31 @@ class EditOffer extends EditRecord
             OffersTable::customizeOfferLetterAction(),
             OffersTable::resetOfferLetterAction(),
             OffersTable::downloadOfferLetterAction(),
+            OffersTable::downloadSignedLetterAction(),
             SalaryApprovalActions::open(),
             SalaryApprovalActions::takeBack(),
             DeleteAction::make(),
+        ];
+    }
+
+    /**
+     * The candidate as RMS has them now, to be checked. An offer made before it had a department and employment type of its
+     * own shows the requisition's.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        /** @var Offer $offer */
+        $offer = $this->getRecord();
+        $requisition = $offer->candidateApplication?->requisition;
+
+        return [
+            ...$data,
+            ...OfferForm::candidateDefaults($offer->candidateApplication),
+            'department_id' => $data['department_id'] ?? $requisition?->department_id,
+            'employment_type' => $data['employment_type'] ?? $requisition?->employment_type?->value,
         ];
     }
 
@@ -45,6 +69,15 @@ class EditOffer extends EditRecord
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        return static::guarded('Not saved', fn (): Model => app(OfferService::class)->updateTerms($record, $data, auth()->user()));
+        $candidate = OfferForm::candidateDetailsIn($data);
+        $data = array_diff_key($data, OfferForm::CANDIDATE);
+
+        return static::guarded('Not saved', fn (): Model => DB::transaction(function () use ($record, $data, $candidate): Model {
+            if ($candidate !== []) {
+                app(OfferService::class)->correctCandidate($record->candidateApplication, $candidate, auth()->user());
+            }
+
+            return app(OfferService::class)->updateTerms($record, $data, auth()->user());
+        }));
     }
 }

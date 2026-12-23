@@ -6,6 +6,7 @@ use App\Filament\Resources\Offers\OfferResource;
 use App\Jobs\ConvertOfferLetterJob;
 use App\Models\AuditLog;
 use App\Models\Offer;
+use App\Models\OfferAcceptance;
 use App\Models\OfferLetter;
 use App\Models\OfferLetterConversion;
 use App\Models\OfferLetterTemplate;
@@ -28,6 +29,9 @@ use Throwable;
  *
  * Offers released before Phase 8.6 have no stored letter: their download is regenerated from the
  * current data and marked as such (never back-filled).
+ *
+ * Every letter is also kept with the candidate's place to sign still open (signable_path), and the copy the candidate
+ * signs is made from it (makeSignedLetter(), owner 2026-12-23): it is the letter they read, with their signature.
  */
 class OfferLetterIssuanceService
 {
@@ -76,10 +80,12 @@ class OfferLetterIssuanceService
             return null;
         }
 
-        $pdf = $this->renderer->pdf($offer, signed: true);
+        ['pdf' => $pdf, 'signable' => $signable] = $this->renderer->issuable($offer);
         $path = TenantStorage::path(OfferLetter::DIRECTORY)."/{$offer->id}/".($revision?->revision ?? 1).'-'.Str::uuid().'.pdf';
+        $signablePath = (string) preg_replace('/\.pdf$/', '.signable.html', $path);
 
         Storage::disk('local')->put($path, $pdf);
+        Storage::disk('local')->put($signablePath, $signable);
 
         try {
             $letter = OfferLetter::query()->create([
@@ -90,6 +96,7 @@ class OfferLetterIssuanceService
                 'offer_letter_template_id' => $template?->id,
                 'offer_letter_template_version_id' => $version?->id,
                 'file_path' => $path,
+                'signable_path' => $signablePath,
                 'sha256' => hash('sha256', $pdf),
                 'size' => strlen($pdf),
                 'issued_by' => $issuedBy,
@@ -105,7 +112,7 @@ class OfferLetterIssuanceService
                 'sha256' => $letter->sha256,
             ]);
         } catch (Throwable $e) {
-            Storage::disk('local')->delete($path);
+            Storage::disk('local')->delete([$path, $signablePath]);
 
             throw $e;
         }
@@ -119,13 +126,16 @@ class OfferLetterIssuanceService
      */
     private function queueConversion(Offer $offer, ?OfferRevision $revision, int $templateId, ?int $versionId, ?int $issuedBy, OfferLetterTemplate $template): OfferLetterConversion
     {
-        $filled = $this->renderer->fillWordTemplate($template, $offer, signed: true);
+        $signable = $this->renderer->fillWordTemplate($template, $offer, signed: true, forSigning: true);
         $path = TenantStorage::path(OfferLetter::DIRECTORY)."/{$offer->id}/".($revision?->revision ?? 1).'-'.Str::uuid().'.docx';
+        $signablePath = (string) preg_replace('/\.docx$/', '.signable.docx', $path);
 
         try {
+            $filled = $this->renderer->withBlankPlaceToSign($signable);
             Storage::disk('local')->put($path, (string) file_get_contents($filled));
+            Storage::disk('local')->put($signablePath, (string) file_get_contents($signable));
         } finally {
-            File::delete($filled);
+            File::delete(array_filter([$signable, $filled ?? null]));
         }
 
         try {
@@ -136,12 +146,13 @@ class OfferLetterIssuanceService
                 'offer_letter_template_id' => $templateId,
                 'offer_letter_template_version_id' => $versionId,
                 'document_path' => $path,
+                'signable_path' => $signablePath,
                 'status' => OfferLetterConversion::PENDING,
                 'issued_by' => $issuedBy,
                 'requested_at' => now(),
             ]);
         } catch (Throwable $e) {
-            Storage::disk('local')->delete($path);
+            Storage::disk('local')->delete([$path, $signablePath]);
 
             throw $e;
         }
@@ -181,6 +192,7 @@ class OfferLetterIssuanceService
                     'offer_letter_template_id' => $locked->offer_letter_template_id,
                     'offer_letter_template_version_id' => $locked->offer_letter_template_version_id,
                     'file_path' => $path,
+                    'signable_path' => $locked->signable_path,
                     'sha256' => hash('sha256', $pdf),
                     'size' => strlen($pdf),
                     'issued_by' => $locked->issued_by,
@@ -232,6 +244,73 @@ class OfferLetterIssuanceService
             OfferResource::getUrl('view', ['record' => $conversion->offer_id]),
             "offer-letter-conversion-failed-{$conversion->id}",
         );
+    }
+
+    /**
+     * Makes the candidate's signed copy of the letter they accepted: the issued letter, from its copy with the place to sign
+     * still open, with their signature, name and the time they signed. A Word letter is converted here, so this runs on the
+     * documents queue for one (MakeSignedOfferLetterJob); a DomPDF letter right after the acceptance.
+     */
+    public function makeSignedLetter(OfferAcceptance $acceptance): void
+    {
+        $signable = $acceptance->letter?->signable_path;
+
+        if ($acceptance->signed_letter_status === OfferAcceptance::READY) {
+            return;
+        }
+
+        if (blank($signable) || ! Storage::disk('local')->exists($signable)) {
+            $acceptance->update(['signed_letter_status' => OfferAcceptance::UNAVAILABLE]);
+
+            return;
+        }
+
+        $signOff = $acceptance->signOff();
+
+        if (str_ends_with($signable, '.docx')) {
+            $signed = $this->renderer->signWordLetter(Storage::disk('local')->path($signable), $signOff);
+
+            try {
+                $pdf = $this->converter->convert($signed);
+            } finally {
+                File::delete($signed);
+            }
+        } else {
+            $pdf = $this->renderer->signedPdf((string) Storage::disk('local')->get($signable), $signOff);
+        }
+
+        $path = TenantStorage::path(OfferLetter::DIRECTORY)."/{$acceptance->offer_id}/{$acceptance->revision}-signed-".Str::uuid().'.pdf';
+        Storage::disk('local')->put($path, $pdf);
+
+        $acceptance->update([
+            'signed_letter_status' => OfferAcceptance::READY,
+            'signed_letter_path' => $path,
+            'signed_letter_sha256' => hash('sha256', $pdf),
+            'signed_letter_size' => strlen($pdf),
+            'error' => null,
+        ]);
+
+        AuditLog::record($acceptance->offer, 'offer_letter_signed_by_candidate', null, [
+            'offer_acceptance_id' => $acceptance->id,
+            'offer_letter_id' => $acceptance->offer_letter_id,
+            'revision' => $acceptance->revision,
+            'sha256' => $acceptance->signed_letter_sha256,
+        ]);
+    }
+
+    /**
+     * The signed copy could not be made: the acceptance stands, with its signature; staff still have the issued letter.
+     */
+    public function failSignedLetter(int $acceptanceId, string $reason): void
+    {
+        $acceptance = OfferAcceptance::query()->find($acceptanceId);
+
+        if ($acceptance === null || $acceptance->signed_letter_status === OfferAcceptance::READY) {
+            return;
+        }
+
+        $acceptance->update(['signed_letter_status' => OfferAcceptance::FAILED, 'error' => mb_substr($reason, 0, 255)]);
+        AuditLog::record($acceptance->offer, 'offer_letter_signing_failed', null, ['offer_acceptance_id' => $acceptance->id, 'revision' => $acceptance->revision]);
     }
 
     /**

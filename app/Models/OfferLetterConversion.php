@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 #[Fillable([
     'offer_id', 'offer_revision_id', 'revision', 'offer_letter_template_id', 'offer_letter_template_version_id',
-    'document_path', 'status', 'offer_letter_id', 'attempts', 'error', 'issued_by', 'requested_at', 'completed_at',
+    'document_path', 'signable_path', 'status', 'offer_letter_id', 'attempts', 'error', 'issued_by', 'requested_at', 'completed_at',
 ])]
 class OfferLetterConversion extends Model
 {
