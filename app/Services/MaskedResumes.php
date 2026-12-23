@@ -19,7 +19,9 @@ use Illuminate\Support\Facades\Storage;
  *
  * The copy is kept in the tenant's masked-resumes area, named after the resume it was made from: a new resume gets a new
  * copy and the old one is removed. A marker beside it says it is being made, another that it could not be made; the second
- * holds further tries off for a while, so that a broken file is not read again on every click.
+ * holds further tries off for a while, so that a broken file is not read again on every click. A marker holds the time
+ * it was written by the app's clock (writeMarker()), not the file's own time, so that it reads the same under a test's
+ * clock or on a storage server whose clock differs from this one's.
  */
 class MaskedResumes
 {
@@ -110,13 +112,13 @@ class MaskedResumes
             return;
         }
 
-        $disk->put($copy.'.making', '');
+        $this->writeMarker($copy.'.making');
 
         try {
             $masked = $this->masker->mask($source);
 
             if ($masked === null) {
-                $disk->put($copy.'.failed', '');
+                $this->writeMarker($copy.'.failed');
 
                 return;
             }
@@ -158,9 +160,20 @@ class MaskedResumes
             && in_array('documents', explode(',', $queues), true)) ? 'worker' : 'after-page';
     }
 
+    /**
+     * Writes a marker holding the time by the app's clock.
+     */
+    private function writeMarker(string $marker): void
+    {
+        $this->disk()->put($marker, (string) now()->getTimestamp());
+    }
+
+    /**
+     * Whether the marker was written within the last minutes; an empty one, written before markers held a time, is not.
+     */
     private function isRecent(string $marker, int $minutes): bool
     {
-        return $this->disk()->exists($marker) && $this->disk()->lastModified($marker) > now()->subMinutes($minutes)->getTimestamp();
+        return $this->disk()->exists($marker) && (int) $this->disk()->get($marker) > now()->subMinutes($minutes)->getTimestamp();
     }
 
     private function disk(): Filesystem
