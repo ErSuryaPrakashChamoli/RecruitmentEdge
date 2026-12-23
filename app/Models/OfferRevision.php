@@ -25,7 +25,7 @@ use LogicException;
  */
 #[Fillable([
     'offer_id', 'revision', 'status', 'designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary',
-    'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details', 'reason', 'requested_by', 'decided_by', 'decided_at',
+    'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details', 'consultant_category_id', 'reason', 'requested_by', 'decided_by', 'decided_at',
 ])]
 class OfferRevision extends Model
 {
@@ -37,7 +37,7 @@ class OfferRevision extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
+    public const array TERMS = ['designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details', 'consultant_category_id'];
 
     /**
      * @var array<int, string>

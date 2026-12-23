@@ -16,6 +16,7 @@ use App\Filament\Resources\Offers\Schemas\OfferSalaryFields;
 use App\Filament\Support\LetterDetailFields;
 use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\AuditLog;
+use App\Models\ConsultantCategory;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Location;
@@ -42,6 +43,7 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ExportAction;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
@@ -499,20 +501,32 @@ class OffersTable
             ->color('warning')
             ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released && (bool) auth()->user()?->can('update', $record))
             ->modalWidth(Width::FiveExtraLarge)
-            ->fillForm(fn (Offer $record): array => OfferRevision::termsOf($record))
+            // The type stays the offer's: it only tells the letters and fields below which kind of offer this is.
+            ->fillForm(fn (Offer $record): array => [...OfferRevision::termsOf($record), 'letter_type' => $record->letter_type?->value])
             ->schema(fn (): array => [
                 Grid::make(['default' => 1, 'md' => 2])->schema([
+                    Hidden::make('letter_type')->dehydrated(false),
                     Select::make('designation_id')->label('Designation')->options(fn () => Designation::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live(),
                     Select::make('department_id')->label('Department')->options(fn () => Department::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live()
                         ->placeholder(fn (Offer $record): string => 'As on the requisition: '.($record->candidateApplication?->requisition?->department?->name ?? 'none')),
                     Select::make('location_id')->label('Location')->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live(),
-                    Select::make('employment_type')->label('Employment type')->options(collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $type): array => [$type->value => $type->label()])->all())->live()
+                    Select::make('employment_type')->label('Employment type')->options(EmploymentType::ofEmployees())->live()
+                        ->hidden(fn (Offer $record): bool => $record->isConsultant())
                         ->placeholder(fn (Offer $record): string => 'As on the requisition: '.($record->candidateApplication?->requisition?->employment_type?->label() ?? 'none')),
-                    ...OfferCompensationFields::make(revision: true),
+                    Grid::make(['default' => 1, 'md' => 2])
+                        ->columnSpanFull()
+                        ->hidden(fn (Offer $record): bool => $record->isConsultant())
+                        ->schema(OfferCompensationFields::make(revision: true)),
+                    Select::make('consultant_category_id')
+                        ->label('Consultant category')
+                        ->options(fn (Offer $record): array => ConsultantCategory::options($record->consultant_category_id))
+                        ->visible(fn (Offer $record): bool => $record->isConsultant())
+                        ->required(fn (Offer $record): bool => $record->isConsultant())
+                        ->searchable(),
                     DatePicker::make('offer_expiry')->label('Offer valid until'),
                     DatePicker::make('expected_joining_date')->live(),
                     Section::make('Salary breakup')
-                        ->visible(OfferSalaryFields::available(...))
+                        ->visible(fn (Offer $record): bool => ! $record->isConsultant() && OfferSalaryFields::available())
                         ->columnSpanFull()
                         ->schema(OfferSalaryFields::make(revision: true)),
                     OfferLetterSelect::make()->columnSpanFull(),
@@ -520,7 +534,7 @@ class OffersTable
                     Textarea::make('reason')->label('Reason for the revision')->required()->rows(2)->maxLength(255)->columnSpanFull(),
                 ]),
             ])
-            ->modalDescription(fn (): string => app(SalaryApprovals::class)->areNeeded()
+            ->modalDescription(fn (Offer $record): string => app(SalaryApprovals::class)->areNeededFor($record)
                 ? 'The released terms stay in force and on record until this revision is released. If the salary changes, it goes to the approvers first.'
                 : 'The released terms stay in force and on record until this revision is released by someone with release permission.')
             ->action(function (Offer $record, array $data): void {
@@ -630,7 +644,7 @@ class OffersTable
 
         return collect(app(OfferService::class)->allowedNextStatuses($record))
             ->reject(fn (OfferStatus $s): bool => $s === OfferStatus::Released && ! $canRelease)
-            ->reject(fn (OfferStatus $s): bool => in_array($s, [OfferStatus::Initiated, OfferStatus::Released], true) && app(SalaryApprovals::class)->areNeeded())
+            ->reject(fn (OfferStatus $s): bool => in_array($s, [OfferStatus::Initiated, OfferStatus::Released], true) && app(SalaryApprovals::class)->areNeededFor($record))
             ->mapWithKeys(fn (OfferStatus $s) => [$s->value => $s->label()])
             ->all();
     }

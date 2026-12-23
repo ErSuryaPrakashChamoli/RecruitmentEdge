@@ -74,13 +74,14 @@ final class OfferCompensation
     }
 
     /**
-     * What keeps an offer's pay from being released or handed over, or null.
+     * What keeps an offer's pay from being released or handed over, or null. A consultant has no pay of this kind.
      */
     public static function blocker(Offer $offer): ?string
     {
         $ctc = self::amount($offer->offered_ctc);
 
         return match (true) {
+            $offer->isConsultant() => null,
             $ctc === null || $ctc <= 0 => 'The offer has no CTC. Enter the CTC for one year.',
             $offer->fixed_salary !== null && self::amount($offer->fixed_salary) !== self::fixedPay($ctc, self::amount($offer->variable_salary), $offer->breakup()->variableInCtc ?? true) => 'The fixed and variable pay on this offer do not add up to its CTC.',
             default => null,

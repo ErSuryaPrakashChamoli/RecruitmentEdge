@@ -2,6 +2,7 @@
 
 namespace App\Services\Salary;
 
+use App\Models\ConsultantCategory;
 use App\Services\LetterLogo;
 use App\Services\LetterWatermark;
 use App\Services\SignaturePicture;
@@ -13,9 +14,9 @@ use PhpOffice\PhpWord\TemplateProcessor;
 
 /**
  * A Word offer letter with its tables in it: the salary breakup where its ${salary_breakup} placeholder stands, or on a
- * page of its own at the end; the full Annexure A and the place to sign where a letter has their placeholders. The
- * company's logo stands where ${company_logo} is, or at the top of the first page; the watermark is a picture behind
- * the words of every page, put into each header (a letter without one gets one).
+ * page of its own at the end; the full Annexure A, the place to sign and a consultant letter's table of categories where a
+ * letter has their placeholders. The company's logo stands where ${company_logo} is, or at the top of the first page; the
+ * watermark is a picture behind the words of every page, put into each header (a letter without one gets one).
  */
 class WordSalaryLetter extends TemplateProcessor
 {
@@ -191,6 +192,16 @@ class WordSalaryLetter extends TemplateProcessor
     }
 
     /**
+     * Puts the table of every consultant category, with its target and referral fee, where the placeholder is.
+     *
+     * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $rows  as ConsultantCategory::letterRows() gives them
+     */
+    public function putCategories(string $placeholder, array $rows): void
+    {
+        $this->putXml($placeholder, $this->xml($this->categoriesTable($rows)).'<w:p/>');
+    }
+
+    /**
      * Puts the place for both sides to sign where the placeholder is.
      *
      * @param  array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>  $rows
@@ -321,6 +332,36 @@ class WordSalaryLetter extends TemplateProcessor
     private function notes(array $notes): string
     {
         return implode('', array_map(fn (string $note): string => $this->xml(new Text($note, ['size' => 9, 'color' => '6B7280'])), $notes));
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $rows
+     */
+    private function categoriesTable(array $rows): Table
+    {
+        $table = new Table(self::TABLE_STYLE);
+        $widths = [2100, 2500, 2700, 2300];
+
+        $table->addRow(null, ['tblHeader' => true, 'cantSplit' => true]);
+
+        foreach (ConsultantCategory::LETTER_COLUMNS as $column => $title) {
+            $table->addCell($widths[$column], ['bgColor' => '12294B'])->addText($title, ['bold' => true, 'size' => 9, 'color' => 'FFFFFF']);
+        }
+
+        foreach ($rows as $row) {
+            $table->addRow(null, ['cantSplit' => true]);
+
+            foreach ($row as $column => $text) {
+                $table->addCell($widths[$column])->addText($text, ['size' => 9]);
+            }
+        }
+
+        if ($rows === []) {
+            $table->addRow(null, ['cantSplit' => true]);
+            $table->addCell(array_sum($widths), ['gridSpan' => 4])->addText(ConsultantCategory::NONE_YET, ['size' => 9, 'color' => '475569']);
+        }
+
+        return $table;
     }
 
     private function annexureTable(SalaryAnnexure $annexure): Table

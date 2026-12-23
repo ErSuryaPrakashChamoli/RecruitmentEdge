@@ -42,6 +42,7 @@ function offerFormWith(int $applicationId, int $locationId): array
         'offer_expiry' => now()->addDays(7)->toDateString(),
         'expected_joining_date' => '2027-02-01',
         'offered_ctc' => 600000,
+        'reporting_manager_id' => Employee::factory()->create()->id,
         'details_checked' => true,
     ];
 }
@@ -63,7 +64,7 @@ test('typing the CTC shows the breakup, and what is left out for one person is s
 });
 
 test('a saved offer opens with what was left out still left out', function (): void {
-    $offer = Offer::factory()->create(['candidate_application_id' => $this->application->id, 'designation_id' => $this->application->requisition->designation_id, 'location_id' => $this->bengaluru->id, 'status' => OfferStatus::Draft, 'offered_ctc' => 600000, 'salary_options' => ['given' => ['pf' => false], 'amounts' => ['conveyance_allowance' => 2000.0]]]);
+    $offer = Offer::factory()->create(['candidate_application_id' => $this->application->id, 'designation_id' => $this->application->requisition->designation_id, 'location_id' => $this->bengaluru->id, 'status' => OfferStatus::Draft, 'offered_ctc' => 600000, 'salary_options' => ['given' => ['pf' => false], 'amounts' => ['conveyance_allowance' => 2000.0]], 'reporting_manager_id' => Employee::factory()->create()->id]);
 
     Livewire::test(EditOffer::class, ['record' => $offer->getRouteKey()])
         ->assertFormSet(['salary_options.given.pf' => false, 'salary_options.given.gratuity' => true, 'salary_options.amounts.conveyance_allowance' => 2000])

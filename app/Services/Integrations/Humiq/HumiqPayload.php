@@ -60,7 +60,7 @@ final class HumiqPayload
         $joining ??= CandidateJoining::query()->where('offer_id', $offer->id)->first();
         $tenant = TenantContext::current()->requireTenant();
         $releasedAt = $offer->statusHistory()->reorder()->where('to_status', OfferStatus::Released->value)->orderBy('id')->value('created_at');
-        $manager = $joining !== null ? $joining->managerOnJoining() : $requisition?->reportingManager ?? $requisition?->hiringManager;
+        $manager = $joining !== null ? $joining->managerOnJoining() : $offer->reportingManager ?? $requisition?->reportingManager ?? $requisition?->hiringManager;
         $handedOver = $handover !== null || HumiqHandover::query()->where('candidate_application_id', $application->id)->exists();
         $details = $handedOver ? (array) $candidate->onboardingDetail()->first()?->details() : [];
         $onboarding = OnboardingSections::payload($details);
@@ -99,7 +99,7 @@ final class HumiqPayload
                 'grade' => $placement?->name('grade'),
                 'level' => $placement?->name('level'),
                 'employment_type' => $offer->offeredEmploymentType()?->label(),
-                'shift' => ($joining !== null ? $joining->workingShift() : $requisition?->workShift)?->name,
+                'shift' => ($joining !== null ? $joining->workingShift() : $offer->shift ?? $requisition?->workShift)?->name,
                 ...array_map(fn (string $list): ?string => $placement?->name($list), array_combine(array_keys(HumiqLists::ON_JOINING), array_keys(HumiqLists::ON_JOINING))),
                 'codes' => $placement?->positionCodes(),
             ],

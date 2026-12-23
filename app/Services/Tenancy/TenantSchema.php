@@ -49,6 +49,7 @@ final class TenantSchema
         'code_sequences',
         'communication_template_versions',
         'communication_templates',
+        'consultant_categories',
         'departments',
         'designations',
         'employee_hierarchy',
@@ -453,6 +454,7 @@ final class TenantSchema
             'issued_by' => 'employees',
         ],
         'offer_revisions' => [
+            'consultant_category_id' => 'consultant_categories',
             'department_id' => 'departments',
             'designation_id' => 'designations',
             'location_id' => 'locations',
@@ -463,12 +465,15 @@ final class TenantSchema
             'changed_by' => 'employees',
         ],
         'offers' => [
+            'consultant_category_id' => 'consultant_categories',
             'created_by' => 'employees',
             'department_id' => 'departments',
             'designation_id' => 'designations',
             'location_id' => 'locations',
             'offer_letter_template_id' => 'offer_letter_templates',
+            'reporting_manager_id' => 'employees',
             'salary_structure_id' => 'salary_structures',
+            'shift_id' => 'shifts',
         ],
         'outcome_insights' => [
             'designation_id' => 'designations',

@@ -2,10 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\OfferLetterType;
 use App\Models\CandidateApplication;
+use App\Models\Employee;
 use App\Models\Location;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
+use App\Models\Shift;
 use App\Models\SigningAuthority;
 use App\Services\InformationSheets\InformationSheetFields;
 use ZipArchive;
@@ -13,8 +16,8 @@ use ZipArchive;
 /**
  * What a full employment offer letter names beside the pay and the dates: probation, notice, working days, who signs, and
  * the like. Each one is a merge tag of the letter. The value is, in order: what was typed for this offer, the usual value
- * kept with the letter, and what RMS knows itself (the requisition's reporting manager and shift, the location, the
- * address on the candidate's information form).
+ * kept with the letter, and what RMS knows itself (the reporting manager and shift chosen on the offer, else the
+ * requisition's, the location, the address on the candidate's information form).
  *
  * Who signs for the company is one of them: people from the list of signing authorities, as many as the letter says
  * (OfferLetterTemplate::company_signatures).
@@ -36,9 +39,10 @@ final class OfferLetterDetails
 
     /**
      * Merge tag => its name, and the unit where it is a number. Those with "signs" are no tags but the people who sign, in
-     * their order: what is kept for them is the id of a SigningAuthority.
+     * their order: what is kept for them is the id of a SigningAuthority. Those with "type" belong to letters of that type
+     * only, so the other letters do not ask for a usual value.
      *
-     * @var array<string, array{label: string, unit?: string, max?: int, example?: string, signs?: true}>
+     * @var array<string, array{label: string, unit?: string, max?: int, example?: string, signs?: true, type?: OfferLetterType}>
      */
     public const array FIELDS = [
         'candidate_address' => ['label' => 'Candidate address'],
@@ -46,9 +50,11 @@ final class OfferLetterDetails
         'work_arrangement' => ['label' => 'Work arrangement'],
         'working_days' => ['label' => 'Working days', 'example' => 'e.g. Monday to Friday'],
         'working_hours' => ['label' => 'Working hours', 'example' => 'e.g. 9:30 AM to 6:30 PM'],
-        'probation_period' => ['label' => 'Probation period', 'unit' => 'month', 'max' => 24],
-        'probation_notice_period' => ['label' => 'Notice during probation', 'unit' => 'day', 'max' => 365],
-        'notice_period' => ['label' => 'Notice after confirmation', 'unit' => 'day', 'max' => 365],
+        'probation_period' => ['label' => 'Probation period', 'unit' => 'month', 'max' => 24, 'type' => OfferLetterType::Employment],
+        'probation_notice_period' => ['label' => 'Notice during probation', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Employment],
+        'notice_period' => ['label' => 'Notice after confirmation', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Employment],
+        'payment_timeline' => ['label' => 'Referral fees paid within', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Consultant],
+        'engagement_notice_period' => ['label' => 'Notice to end the engagement', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Consultant],
         'reporting_time' => ['label' => 'Reporting time on the first day', 'example' => 'e.g. 10:00 AM'],
         'reporting_place' => ['label' => 'Where to report, or whom to ask for'],
         'signatory_1' => ['label' => 'Signed by', 'signs' => true],
@@ -126,17 +132,19 @@ final class OfferLetterDetails
      * @param  array<int, string>  $used  as usedBy() gives them
      * @return array<string, string|null> merge tag => value
      */
-    public function automatic(array $used, ?OfferLetterTemplate $template, ?CandidateApplication $application, ?Location $location): array
+    public function automatic(array $used, ?OfferLetterTemplate $template, ?CandidateApplication $application, ?Location $location, ?Employee $manager = null, ?Shift $shift = null): array
     {
-        return $this->values($used, $template, $application, $location, null);
+        return $this->values($used, $template, $application, $location, null, $manager, $shift);
     }
 
     /**
      * @param  array<int, string>  $used  as usedBy() gives them
      * @param  array<string, mixed>|null  $typed  for this offer
+     * @param  Employee|null  $manager  chosen on the offer; else the requisition's
+     * @param  Shift|null  $shift  chosen on the offer; else the requisition's
      * @return array<string, string|null> merge tag => value, null where the letter has a blank
      */
-    public function values(array $used, ?OfferLetterTemplate $template, ?CandidateApplication $application, ?Location $location, ?array $typed): array
+    public function values(array $used, ?OfferLetterTemplate $template, ?CandidateApplication $application, ?Location $location, ?array $typed, ?Employee $manager = null, ?Shift $shift = null): array
     {
         $chosen = self::chosen($used, $template, $typed);
         $people = $this->people($chosen);
@@ -146,7 +154,7 @@ final class OfferLetterDetails
             $values[$key] = match (true) {
                 isset(self::FIELDS[$key]['signs']) => ($people[$key] ?? null)?->label(),
                 isset($chosen[$key]) => self::inWords($key, $chosen[$key]),
-                default => $this->known($key, $application, $location) ?: null,
+                default => $this->known($key, $application, $location, $manager, $shift) ?: null,
             };
         }
 
@@ -173,7 +181,7 @@ final class OfferLetterDetails
     {
         $application = $offer->candidateApplication;
 
-        return $this->values($this->usedBy($template, $offer->offer_letter_body), $template, $application, $offer->location ?? $application?->requisition?->location, $offer->letter_details);
+        return $this->values($this->usedBy($template, $offer->offer_letter_body), $template, $application, $offer->location ?? $application?->requisition?->location, $offer->letter_details, $offer->reportingManager, $offer->shift);
     }
 
     /**
@@ -181,6 +189,12 @@ final class OfferLetterDetails
      */
     public function blocker(Offer $offer): ?string
     {
+        $template = app(OfferLetterRenderer::class)->templateFor($offer);
+
+        if ($offer->isConsultant() && blank($offer->offer_letter_body) && $template?->letter_type !== OfferLetterType::Consultant) {
+            return 'A consultant is engaged with a consultant engagement letter: choose one, or add one under Offer Letter Templates first.';
+        }
+
         $missing = $this->missing($offer);
 
         return $missing !== [] ? 'The offer letter still has blanks: '.collect($missing)->join(', ', ' and ').'.' : null;
@@ -191,9 +205,20 @@ final class OfferLetterDetails
      */
     public function missing(Offer $offer): array
     {
-        $blank = array_keys($this->of($offer, app(OfferLetterRenderer::class)->templateFor($offer)), null, true);
+        $renderer = app(OfferLetterRenderer::class);
+        $template = $renderer->templateFor($offer);
+        $blank = array_map(fn (string $key): string => self::FIELDS[$key]['label'], array_keys($this->of($offer, $template), null, true));
+        $namesCategory = array_intersect(array_keys(OfferLetterRenderer::CATEGORY_TAGS), self::tagsIn($template, $offer->offer_letter_body)) !== [];
 
-        return array_map(fn (string $key): string => self::FIELDS[$key]['label'], $blank);
+        return $namesCategory && $renderer->categoryOf($offer) === null ? ['Consultant category', ...$blank] : $blank;
+    }
+
+    /**
+     * Whether the details are those a letter of this type asks for.
+     */
+    public static function isFor(string $key, OfferLetterType $type): bool
+    {
+        return (self::FIELDS[$key]['type'] ?? $type) === $type;
     }
 
     /**
@@ -239,14 +264,15 @@ final class OfferLetterDetails
     /**
      * What RMS has on record. Looked up only for a letter that uses it: the address is on the candidate's own form.
      */
-    private function known(string $key, ?CandidateApplication $application, ?Location $location): ?string
+    private function known(string $key, ?CandidateApplication $application, ?Location $location, ?Employee $manager, ?Shift $shift): ?string
     {
         $requisition = $application?->requisition;
+        $manager ??= $requisition?->reportingManager;
 
         return match ($key) {
             'candidate_address' => is_array($address = $application?->candidate?->informationSheets()->first()?->details()['address']['present'] ?? null) ? InformationSheetFields::addressLine($address) : null,
-            'reporting_manager' => implode(', ', array_filter([$requisition?->reportingManager?->fullName(), $requisition?->reportingManager?->designation?->name])),
-            'working_hours' => $requisition?->workShift?->timingLabel(),
+            'reporting_manager' => implode(', ', array_filter([$manager?->fullName(), $manager?->designation?->name])),
+            'working_hours' => ($shift ?? $requisition?->workShift)?->timingLabel(),
             'reporting_place' => $location?->name,
             default => null,
         };

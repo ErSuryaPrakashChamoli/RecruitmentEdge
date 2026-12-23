@@ -373,7 +373,7 @@ describe('the forms', function (): void {
     test('for one offer somebody else can sign', function (): void {
         $offer = offerToSign(letterSignedBy([$this->meera, $this->ravi]));
         $anita = SigningAuthority::factory()->signed()->create(['name' => 'Anita Rao', 'designation' => 'Managing Director']);
-        $offer->update(['designation_id' => $offer->candidateApplication->requisition->designation_id, 'location_id' => $offer->candidateApplication->requisition->location_id]);
+        $offer->update(['designation_id' => $offer->candidateApplication->requisition->designation_id, 'location_id' => $offer->candidateApplication->requisition->location_id, 'reporting_manager_id' => Employee::factory()->create()->id]);
 
         Livewire::test(EditOffer::class, ['record' => $offer->id])
             ->assertFormFieldHidden('letter_details.signatory_3')

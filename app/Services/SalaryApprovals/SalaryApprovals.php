@@ -2,6 +2,7 @@
 
 namespace App\Services\SalaryApprovals;
 
+use App\Enums\OfferLetterType;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
 use App\Enums\SalaryApprovalMove;
@@ -41,6 +42,17 @@ class SalaryApprovals
     public function areNeeded(): bool
     {
         return $this->levels->areSet();
+    }
+
+    /**
+     * Whether the salary of this offer, or of an offer of this type, goes to the approvers: a consultant is paid referral
+     * fees and has no salary (owner, 2026-12-23).
+     */
+    public function areNeededFor(Offer|OfferLetterType|null $what): bool
+    {
+        $type = $what instanceof Offer ? $what->letter_type : $what;
+
+        return $type !== OfferLetterType::Consultant && $this->areNeeded();
     }
 
     /**
@@ -121,8 +133,8 @@ class SalaryApprovals
         return match ($latest?->status) {
             SalaryApprovalStatus::Pending => 'The salary of this offer is '.self::whereItWaits($latest).'. The offer can go to the candidate once it is approved.',
             SalaryApprovalStatus::Approved => $latest->current()->isSameAs(OfferedSalary::of($offer)) ? null : 'The salary of this offer is not the one that was approved. Send it for approval again.',
-            SalaryApprovalStatus::SentBack => $this->areNeeded() ? 'The salary of this offer was sent back. Change it, then send it for approval again.' : null,
-            default => $this->areNeeded() ? 'The salary of this offer has to be approved first. Send it for approval.' : null,
+            SalaryApprovalStatus::SentBack => $this->areNeededFor($offer) ? 'The salary of this offer was sent back. Change it, then send it for approval again.' : null,
+            default => $this->areNeededFor($offer) ? 'The salary of this offer has to be approved first. Send it for approval.' : null,
         };
     }
 
@@ -135,7 +147,7 @@ class SalaryApprovals
         return match ($offer->latestSalaryApproval()?->status) {
             SalaryApprovalStatus::Approved => $offer->termsAreEditable(),
             SalaryApprovalStatus::Pending => false,
-            default => $offer->status === OfferStatus::Initiated && ! $this->areNeeded(),
+            default => $offer->status === OfferStatus::Initiated && ! $this->areNeededFor($offer),
         };
     }
 
@@ -154,9 +166,10 @@ class SalaryApprovals
 
         return $query->whereIn('offers.status', [OfferStatus::Draft, OfferStatus::Initiated])->where(fn (Builder $either) => $either
             ->where(fn (Builder $approved) => $latestIs($approved, SalaryApprovalStatus::Approved))
-            ->when(! $this->areNeeded(), fn (Builder $any) => $any->orWhere(fn (Builder $initiated) => $initiated
+            ->orWhere(fn (Builder $initiated) => $initiated
                 ->where('offers.status', OfferStatus::Initiated)
-                ->whereNot(fn (Builder $waiting) => $latestIs($waiting, SalaryApprovalStatus::Pending)))));
+                ->when($this->areNeeded(), fn (Builder $consultant) => $consultant->where('offers.letter_type', OfferLetterType::Consultant->value))
+                ->whereNot(fn (Builder $waiting) => $latestIs($waiting, SalaryApprovalStatus::Pending))));
     }
 
     /**

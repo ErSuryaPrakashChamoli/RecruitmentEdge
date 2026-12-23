@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\OfferLetterDesign;
 use App\Enums\OfferLetterTemplateFormat;
+use App\Enums\OfferLetterType;
 use App\Models\Casts\StoredJson;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
@@ -36,14 +37,16 @@ use Illuminate\Support\Str;
  * them who usually signs it for the company: as many people as company_signatures says. See OfferLetterDetails.
  *
  * Each offer gets the letter chosen for it, else the one made for its position (applies_to, ForPositions), else the
- * default.
+ * default. A letter is of one type (owner, 2026-12-23): an offer of employment, or the engagement of a consultant; an offer
+ * only ever gets a letter of its own type, and only an employment letter can be the default. humiq_company_code is the
+ * company the letter is usually issued by, as HumIQ knows it.
  *
  * Phase 8.6 (D8.6-011): the wording and Word file are versioned — every change records an immutable
  * OfferLetterTemplateVersion (the content in force before the first recorded change is captured
  * too), and a superseded Word file is kept, never deleted. A template that offers or issued letters
  * refer to, or that has version history, is deactivated rather than deleted.
  */
-#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'design', 'footer', 'logo_path', 'watermark', 'letter_details', 'company_signatures', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
+#[Fillable(['name', 'letter_type', 'humiq_company_code', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'design', 'footer', 'logo_path', 'watermark', 'letter_details', 'company_signatures', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
 class OfferLetterTemplate extends Model
 {
     /** @use HasFactory<OfferLetterTemplateFactory> */
@@ -52,7 +55,7 @@ class OfferLetterTemplate extends Model
     /**
      * @var array<string, mixed>
      */
-    protected $attributes = ['attach_breakup' => true, 'design' => 'plain', 'watermark' => true];
+    protected $attributes = ['attach_breakup' => true, 'design' => 'plain', 'watermark' => true, 'letter_type' => 'employment'];
 
     /**
      * Directory on the local (private) disk where Word template files are stored.
@@ -76,6 +79,16 @@ class OfferLetterTemplate extends Model
         static::saving(function (OfferLetterTemplate $template): void {
             if ($template->is_system && ! $template->is_active) {
                 throw new DomainException('The standard offer letter is the fallback for every offer and cannot be deactivated.');
+            }
+
+            if ($template->letter_type === OfferLetterType::Consultant) {
+                if ($template->is_system) {
+                    throw new DomainException('The standard offer letter is the fallback for employment offers and stays an employment letter.');
+                }
+
+                // The default is what an employment offer gets when no letter fits it.
+                $template->is_default = false;
+                $template->attach_breakup = false;
             }
 
             if ($template->isDirty(['letter_details', 'company_signatures'])) {
@@ -180,6 +193,7 @@ class OfferLetterTemplate extends Model
     {
         return [
             'format' => OfferLetterTemplateFormat::class,
+            'letter_type' => OfferLetterType::class,
             'attach_breakup' => 'boolean',
             'design' => OfferLetterDesign::class,
             'letter_details' => StoredJson::class,
@@ -201,11 +215,33 @@ class OfferLetterTemplate extends Model
     }
 
     /**
-     * The template an offer gets when none is chosen for it.
+     * The template an offer of this type gets when none is chosen for it. A consultant gets the consultant letter made for
+     * the position, else the first one there is, else none: the standard letter offers employment.
      */
-    public static function for(OfferPosition $position): ?self
+    public static function for(OfferPosition $position, OfferLetterType $type = OfferLetterType::Employment): ?self
     {
-        return static::bestFor($position) ?? static::defaultTemplate();
+        $ofType = static::query()->where('is_active', true)->where('letter_type', $type->value)->orderBy('id')->get();
+        $best = $ofType->filter(fn (self $candidate): bool => $candidate->fits($position))->sortByDesc(fn (self $candidate): int => count($candidate->applies_to ?? []))->first();
+
+        return $best ?? match ($type) {
+            OfferLetterType::Employment => static::defaultTemplate(),
+            OfferLetterType::Consultant => $ofType->first(fn (self $candidate): bool => blank($candidate->applies_to)) ?? $ofType->first(),
+        };
+    }
+
+    /**
+     * The active letters a recruiter can choose for an offer of this type, and the one it already has.
+     *
+     * @return array<int, string> id => name
+     */
+    public static function options(OfferLetterType $type, ?int $current = null): array
+    {
+        return static::query()
+            ->where(fn ($query) => $query->where(fn ($query) => $query->where('is_active', true)->where('letter_type', $type->value))->when($current, fn ($query, int $chosen) => $query->orWhereKey($chosen)))
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(fn (self $template): array => [$template->id => $template->name.($template->is_active ? '' : ' (not in use any more)')])
+            ->all();
     }
 
     /**
@@ -214,7 +250,7 @@ class OfferLetterTemplate extends Model
      */
     public static function defaultTemplate(): ?self
     {
-        return static::query()->where('is_default', true)->where('is_active', true)->first()
+        return static::query()->where('is_default', true)->where('is_active', true)->where('letter_type', OfferLetterType::Employment->value)->first()
             ?? static::systemTemplate();
     }
 

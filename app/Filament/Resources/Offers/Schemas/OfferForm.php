@@ -2,7 +2,9 @@
 
 namespace App\Filament\Resources\Offers\Schemas;
 
+use App\Enums\EmployeeStatus;
 use App\Enums\EmploymentType;
+use App\Enums\OfferLetterType;
 use App\Enums\OfferStatus;
 use App\Enums\SalaryApprovalStatus;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
@@ -13,10 +15,16 @@ use App\Filament\Support\NameInput;
 use App\Filament\Support\SalaryApprovalTrail;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\ConsultantCategory;
+use App\Models\Employee;
 use App\Models\Offer;
 use App\Models\OfferAcceptance;
+use App\Models\OfferLetterTemplate;
 use App\Models\SalaryApproval;
+use App\Models\Shift;
 use App\Rules\MobileNumber;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
+use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferResponseService;
 use App\Services\OfferService;
@@ -25,6 +33,7 @@ use App\Services\SalaryApprovals\SalaryApprovals;
 use Closure;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -75,11 +84,16 @@ class OfferForm
                             $set($field, $value);
                         }
 
+                        if (blank($get('humiq_company_code'))) {
+                            self::takeTheLettersCompany($get, $set, $record);
+                        }
+
                         HumiqPlacementFields::dropWhatNoLongerApplies($get, $set, $record);
                     }),
                 self::acceptance(),
                 self::candidate(),
                 self::salaryApproval(),
+                self::letter(),
                 Section::make('Position')
                     ->columns(['default' => 1, 'md' => 2])
                     ->disabled(self::salaryIsLocked(...))
@@ -111,21 +125,26 @@ class OfferForm
                             ->preload()
                             ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
+                        // A consultant is engaged as one: OfferService keeps the type with the letter.
                         Select::make('employment_type')
                             ->label('Employment type')
                             ->options(self::employmentTypes())
+                            ->hidden(fn (Get $get): bool => self::isConsultant($get))
                             ->required()
                             ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
+                self::handOver(),
+                // A consultant is paid referral fees by category: no CTC, breakup or salary approval.
                 Section::make('Compensation')
                     ->columns(['default' => 1, 'md' => 2])
                     ->disabled(self::salaryIsLocked(...))
+                    ->visible(fn (Get $get): bool => ! self::isConsultant($get))
                     ->description(OfferCompensationFields::definition(...))
                     ->schema(OfferCompensationFields::make()),
                 Section::make('Salary breakup')
                     ->disabled(self::salaryIsLocked(...))
-                    ->visible(OfferSalaryFields::visible(...))
+                    ->visible(fn (Get $get, ?Offer $record): bool => ! self::isConsultant($get) && OfferSalaryFields::visible($record))
                     ->description(OfferSalaryFields::description(...))
                     ->schema(OfferSalaryFields::make()),
                 Section::make('Timeline')
@@ -145,19 +164,20 @@ class OfferForm
                             ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
-                Section::make('Offer letter')
+                Section::make('Letter details')
                     ->columns(['default' => 1, 'md' => 2])
                     ->disabled(fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable())
-                    ->description(fn (Get $get, ?Offer $record, Component $livewire): ?string => LetterDetailFields::hasAny($get, $record, $livewire)
-                        ? 'What is shown in grey goes into the letter by itself. Type only what is different for this person.'
-                        : null)
-                    ->schema([OfferLetterSelect::make()->columnSpanFull(), ...LetterDetailFields::forOffer()]),
+                    ->visible(fn (Get $get, ?Offer $record, Component $livewire): bool => LetterDetailFields::hasAny($get, $record, $livewire))
+                    ->description('What is shown in grey goes into the letter by itself. Type only what is different for this person.')
+                    ->schema(LetterDetailFields::forOffer()),
                 // Last, because it follows from everything above. It can still be changed after release: it is no offer term.
-                Section::make('Salary in HumIQ')
+                Section::make(fn (Get $get): string => self::isConsultant($get) ? 'Grade in HumIQ' : 'Salary in HumIQ')
                     ->columns(['default' => 1, 'md' => 2])
                     ->visible(HumiqPlacementFields::available(...))
-                    ->description('Choose from HumIQ\'s own lists, so HumIQ works out the salary from the same details. Anything left open here can be settled when you hand the candidate over.')
-                    ->schema(HumiqPlacementFields::make()),
+                    ->description(fn (Get $get): string => self::isConsultant($get)
+                        ? 'Choose from HumIQ\'s own lists. Anything left open here can be settled when you hand the consultant over.'
+                        : 'Choose from HumIQ\'s own lists, so HumIQ works out the salary from the same details. Anything left open here can be settled when you hand the candidate over.')
+                    ->schema(HumiqPlacementFields::make(withCompany: false)),
                 Textarea::make('remarks')
                     ->columnSpanFull(),
                 Checkbox::make('details_checked')
@@ -170,7 +190,7 @@ class OfferForm
                     ->columnSpanFull(),
                 // The offer's own remarks stay inside; this goes to the approvers with the salary.
                 Section::make('Send for approval')
-                    ->visible(fn (string $operation): bool => $operation === 'create' && app(SalaryApprovals::class)->areNeeded())
+                    ->visible(fn (string $operation, Get $get): bool => $operation === 'create' && app(SalaryApprovals::class)->areNeededFor(OfferLetterType::of($get('letter_type'))))
                     ->description('The approvers see the whole salary above and can change it. You send the offer to the candidate once the last level has approved it.')
                     ->schema([
                         SalaryApprovalTrail::make(fn () => null),
@@ -224,11 +244,135 @@ class OfferForm
     }
 
     /**
+     * What kind of letter the person gets, which one, from which company, and for a consultant the category they are
+     * engaged in: chosen first, because the rest of the form follows from it (owner, 2026-12-23).
+     */
+    private static function letter(): Section
+    {
+        $termsLocked = fn (?Offer $record): bool => $record !== null && ! $record->termsAreEditable();
+
+        return Section::make('Offer letter')
+            ->columns(['default' => 1, 'md' => 2])
+            ->schema([
+                Radio::make('letter_type')
+                    ->label('Type of letter')
+                    ->options(OfferLetterType::options())
+                    ->descriptions(OfferLetterType::descriptions())
+                    ->default(OfferLetterType::Employment->value)
+                    ->required()
+                    ->columnSpanFull()
+                    // A salary already with the approvers, or approved, is not taken away by turning the offer into an engagement.
+                    ->disabled(fn (?Offer $record): bool => $termsLocked($record) || self::salaryIsLocked($record))
+                    ->helperText(fn (?Offer $record): ?string => ! $termsLocked($record) && self::salaryIsLocked($record) ? 'The salary is with the approvers or approved, so this stays an employment offer.' : null)
+                    ->live()
+                    ->afterStateUpdated(function (Get $get, Set $set, ?Offer $record): void {
+                        $type = OfferLetterType::of($get('letter_type'));
+
+                        if (filled($get('offer_letter_template_id')) && ! array_key_exists((int) $get('offer_letter_template_id'), OfferLetterTemplate::options($type))) {
+                            $set('offer_letter_template_id', null);
+                        }
+
+                        if ($type === OfferLetterType::Employment) {
+                            $set('consultant_category_id', null);
+                        }
+
+                        self::takeTheLettersCompany($get, $set, $record);
+                        HumiqPlacementFields::dropWhatNoLongerApplies($get, $set, $record);
+                    }),
+                OfferLetterSelect::make()
+                    ->columnSpanFull()
+                    ->disabled(fn (?Offer $record): bool => $termsLocked($record) || ($record !== null && filled($record->offer_letter_body)))
+                    ->afterStateUpdated(function (Get $get, Set $set, ?Offer $record): void {
+                        self::takeTheLettersCompany($get, $set, $record);
+                        HumiqPlacementFields::dropWhatNoLongerApplies($get, $set, $record);
+                    }),
+                // The letter carries the company's legal name: after the release it stays the one the letter went out with.
+                HumiqPlacementFields::company()
+                    ->disabled($termsLocked),
+                Select::make('consultant_category_id')
+                    ->label('Consultant category')
+                    ->options(fn (?Offer $record): array => ConsultantCategory::options($record?->consultant_category_id))
+                    ->visible(fn (Get $get): bool => self::isConsultant($get))
+                    ->required(fn (Get $get): bool => self::isConsultant($get))
+                    ->disabled($termsLocked)
+                    ->searchable()
+                    ->live()
+                    ->helperText(fn (Get $get): string => match (true) {
+                        ($category = filled($get('consultant_category_id')) ? ConsultantCategory::query()->find($get('consultant_category_id')) : null) !== null => 'Target '.$category->targetInWords().'; referral fee '.$category->referral_fee.' '.$category->referral_fee_basis.'.',
+                        ConsultantCategory::options() === [] => 'There is no category yet. Someone who manages the offer letters adds them under Consultant Categories.',
+                        default => 'Its target and referral fee go into the letter.',
+                    }),
+            ]);
+    }
+
+    /**
      * @return array<string, string>
      */
     private static function employmentTypes(): array
     {
-        return collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $type): array => [$type->value => $type->label()])->all();
+        return EmploymentType::ofEmployees();
+    }
+
+    /**
+     * Whom the person reports to and what else HumIQ keeps of them, none of it in the letter: chosen before the offer is
+     * made, carried to the joining when it is accepted and changed there after that (owner, 2026-12-23).
+     */
+    private static function handOver(): Section
+    {
+        $onTheJoining = fn (?Offer $record): bool => $record?->joining()->exists() ?? false;
+
+        return Section::make('For HumIQ at hand-over')
+            ->columns(['default' => 1, 'md' => 2])
+            ->description(fn (?Offer $record): string => $onTheJoining($record)
+                ? 'The offer was accepted: these are changed on the candidate\'s joining now.'
+                : 'Not part of the letter. HumIQ gets these when the candidate is handed over.')
+            ->disabled($onTheJoining)
+            ->schema([
+                Select::make('reporting_manager_id')
+                    ->label('Reporting manager')
+                    ->options(fn (?Offer $record): array => Employee::query()
+                        ->where(fn ($query) => $query->where('status', EmployeeStatus::Active->value)->when($record?->reporting_manager_id, fn ($query, int $current) => $query->orWhereKey($current)))
+                        ->orderBy('first_name')
+                        ->get()
+                        ->mapWithKeys(fn (Employee $employee): array => [$employee->id => $employee->fullName().' ('.$employee->employee_code.')'])
+                        ->all())
+                    // An offer made before this was asked starts from the requisition's manager.
+                    ->formatStateUsing(fn (mixed $state, ?Offer $record): mixed => $state ?? $record?->candidateApplication?->requisition?->reporting_manager_id ?? $record?->candidateApplication?->requisition?->hiring_manager_id)
+                    ->required(fn (?Offer $record): bool => ! $onTheJoining($record))
+                    ->searchable(),
+                Select::make('shift_id')
+                    ->label('Shift')
+                    ->options(fn (?Offer $record): array => Shift::query()
+                        ->where(fn ($query) => $query->where('is_active', true)->when($record?->shift_id, fn ($query, int $current) => $query->orWhereKey($current)))
+                        ->orderBy('name')
+                        ->get()
+                        ->mapWithKeys(fn (Shift $shift): array => [$shift->id => $shift->optionLabel()])
+                        ->all())
+                    ->formatStateUsing(fn (mixed $state, ?Offer $record): mixed => $state ?? $record?->candidateApplication?->requisition?->shift_id)
+                    ->visible(fn (): bool => Shift::query()->where('is_active', true)->exists())
+                    ->required(fn (?Offer $record): bool => ! $onTheJoining($record) && in_array('shift', app(HumiqHandovers::class)->required(), true))
+                    ->searchable()
+                    ->live()
+                    ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
+                ...HumiqPlacementFields::onOffer(),
+            ]);
+    }
+
+    /**
+     * The company the letter usually comes from, once the letter or its type changes.
+     */
+    private static function takeTheLettersCompany(Get $get, Set $set, ?Offer $record): void
+    {
+        $company = OfferLetterSelect::chosen($get, $record)?->humiq_company_code;
+
+        if (filled($company) && app(HumiqCatalogues::class)->lists()?->entry('company', $company) !== null) {
+            $set('humiq_company_code', $company);
+        }
+    }
+
+    private static function isConsultant(Get $get): bool
+    {
+        return OfferLetterType::of($get('letter_type')) === OfferLetterType::Consultant;
     }
 
     /**
@@ -296,17 +440,25 @@ class OfferForm
     }
 
     /**
-     * The position the offer should default to, taken from the application's requisition.
+     * Designation, department, location, employment type, reporting manager and shift the offer should default to, taken
+     * from the application's requisition; a requisition for a consultant starts a consultant engagement letter.
      *
-     * @return array{designation_id?: int, department_id?: int, location_id?: int, employment_type?: string}
+     * @return array{designation_id?: int, department_id?: int, location_id?: int, employment_type?: string, letter_type?: string, reporting_manager_id?: int, shift_id?: int}
      */
     public static function requisitionDefaults(?CandidateApplication $application): array
     {
+        $requisition = $application?->requisition;
+        $type = $requisition?->employment_type;
+
         return array_filter([
-            'designation_id' => $application?->requisition?->designation_id,
-            'department_id' => $application?->requisition?->department_id,
-            'location_id' => $application?->requisition?->location_id,
-            'employment_type' => $application?->requisition?->employment_type?->value,
+            'designation_id' => $requisition?->designation_id,
+            'department_id' => $requisition?->department_id,
+            'location_id' => $requisition?->location_id,
+            ...($type === EmploymentType::Consultant
+                ? ['letter_type' => OfferLetterType::Consultant->value]
+                : ['employment_type' => $type?->value]),
+            'reporting_manager_id' => $requisition?->reporting_manager_id ?? $requisition?->hiring_manager_id,
+            'shift_id' => $requisition?->shift_id,
         ]);
     }
 

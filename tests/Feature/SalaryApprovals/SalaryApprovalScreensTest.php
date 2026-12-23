@@ -14,6 +14,7 @@ use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Filament\Support\CommandCatalog;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\Employee;
 use App\Models\Location;
 use App\Models\Offer;
 use App\Models\SalaryApproval;
@@ -124,6 +125,7 @@ test('a recruiter makes an offer and its salary goes to the approvers instead of
             'expected_joining_date' => now()->addWeeks(3)->toDateString(),
             'offered_ctc' => 600000,
             'approval_note' => 'Earns 5 lakh now',
+            'reporting_manager_id' => Employee::factory()->create()->id,
             'details_checked' => true,
         ])
         ->assertSee(['Send salary for approval', 'Send & create another', 'Reporting manager', 'Finance desk'])
@@ -229,7 +231,7 @@ test('a salary sent back is changed on the offer and sent again', function (): v
     Livewire::test(EditOffer::class, ['record' => $approval->offer_id])
         ->assertSee(['Too high for this band', 'The salary was sent back'])
         ->assertFormFieldEnabled('offered_ctc')
-        ->fillForm(['offered_ctc' => 500000])
+        ->fillForm(['offered_ctc' => 500000, 'reporting_manager_id' => Employee::factory()->create()->id])
         ->call('save')
         ->assertHasNoFormErrors()
         ->callAction('sendSalaryForApproval', data: ['note' => 'Now within the band'])

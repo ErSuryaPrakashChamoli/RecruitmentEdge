@@ -2,6 +2,7 @@
 
 use App\Enums\EmploymentType;
 use App\Enums\OfferLetterDesign;
+use App\Enums\OfferLetterType;
 use App\Enums\OfferStatus;
 use App\Enums\TemplateLibraryCategory;
 use App\Filament\Resources\OfferLetterTemplates\Pages\EditOfferLetterTemplate;
@@ -405,6 +406,7 @@ describe('the forms', function (): void {
                 'offer_expiry' => now()->addDays(7)->toDateString(),
                 'expected_joining_date' => now()->addDays(20)->toDateString(),
                 'offer_letter_template_id' => $plain->id,
+                'reporting_manager_id' => $this->manager->id,
                 'details_checked' => true,
             ])
             ->assertFormFieldHidden('letter_details.signatory_1')
@@ -412,8 +414,8 @@ describe('the forms', function (): void {
             ->assertFormFieldVisible('letter_details.signatory_1')
             ->assertFormFieldVisible('letter_details.notice_period')
             ->call('create')
-            ->assertHasFormErrors(['letter_details.candidate_address' => 'required', 'letter_details.reporting_manager' => 'required', 'letter_details.signatory_1' => 'required'])
-            ->assertHasNoFormErrors(['letter_details.notice_period', 'letter_details.working_days', 'letter_details.reporting_place']);
+            ->assertHasFormErrors(['letter_details.candidate_address' => 'required', 'letter_details.signatory_1' => 'required'])
+            ->assertHasNoFormErrors(['letter_details.reporting_manager', 'letter_details.notice_period', 'letter_details.working_days', 'letter_details.reporting_place']);
 
         $form->fillForm(['letter_details' => ['candidate_address' => '4 Lake View, Pune', 'reporting_manager' => 'Vikram Shah', 'signatory_1' => $this->meera->id, 'notice_period' => 90]])
             ->call('create')
@@ -472,7 +474,7 @@ describe('the forms', function (): void {
             ->design->toBe(OfferLetterDesign::Letterhead)
             ->letter_details->toMatchArray(['probation_period' => 3, 'notice_period' => 30, 'signatory_1' => $this->meera->id])
             // The words are the library's still, after a visit to the editor.
-            ->and($this->details->usedBy($letter->fresh()))->toBe(array_values(array_diff(array_keys(OfferLetterDetails::FIELDS), array_slice(OfferLetterDetails::signatures(), 1))))
+            ->and($this->details->usedBy($letter->fresh()))->toBe(array_values(array_diff(array_keys(OfferLetterDetails::FIELDS), array_slice(OfferLetterDetails::signatures(), 1), array_keys(array_filter(OfferLetterDetails::FIELDS, fn (array $field): bool => ($field['type'] ?? null) === OfferLetterType::Consultant)))))
             ->and(array_diff_key(OfferLetterDetails::FIELDS, OfferLetterRenderer::MERGE_TAGS, array_flip(OfferLetterDetails::signatures())))->toBe([]);
     });
 });

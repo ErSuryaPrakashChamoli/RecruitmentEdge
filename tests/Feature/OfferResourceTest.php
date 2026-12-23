@@ -98,6 +98,7 @@ test('creating an offer from the panel initiates it and writes its status histor
             'offer_expiry' => now()->addDays(7)->toDateString(),
             'expected_joining_date' => now()->addMonth()->toDateString(),
             'offered_ctc' => 750000,
+            'reporting_manager_id' => Employee::factory()->create()->id,
             'details_checked' => true,
         ])
         ->call('create')

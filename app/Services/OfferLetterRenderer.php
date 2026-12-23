@@ -3,9 +3,12 @@
 namespace App\Services;
 
 use App\Enums\OfferLetterDesign;
+use App\Enums\OfferLetterType;
+use App\Models\ConsultantCategory;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\SigningAuthority;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Salary\SalaryAnnexure;
 use App\Services\Salary\SalaryBreakup;
@@ -49,6 +52,10 @@ use Throwable;
  * end. A letter is issued with that place still open in a copy of it (issuable(), fillWordTemplate() forSigning), and the
  * copy with their signature in it is made from that copy (signedPdf(), signWordLetter()), so it differs from the letter they
  * read in nothing else. Everywhere else the place is blank.
+ *
+ * A consultant's engagement letter (OfferLetterType::Consultant) names the category chosen on the offer, with its target
+ * and referral fee, and lists every active category at the consultant_categories tag. The company is the one chosen on
+ * the offer from HumIQ's list, by its legal name; without one, the organisation's own legal name.
  */
 class OfferLetterRenderer
 {
@@ -79,8 +86,22 @@ class OfferLetterRenderer
     /** What stays open in a letter until the candidate signs it. */
     private const array CANDIDATE_PARTS = [self::CANDIDATE_SIGNATURE, self::ACCEPTANCE_DATE, self::ACCEPTANCE_PLACE, self::CANDIDATE_ACCEPTANCE];
 
+    /** The merge tag that stands for the table of every consultant category, with its target and referral fee. */
+    public const string CONSULTANT_CATEGORIES = 'consultant_categories';
+
     /** Tags that stand for a table, which goes in after the letter has been sanitized. */
-    private const array TABLES = [self::SALARY_BREAKUP, self::ANNEXURE, self::SIGNATURES];
+    private const array TABLES = [self::SALARY_BREAKUP, self::ANNEXURE, self::SIGNATURES, self::CONSULTANT_CATEGORIES];
+
+    /** Merge tags filled from the consultant category chosen on the offer, by the category's own attribute. */
+    public const array CATEGORY_TAGS = [
+        'consultant_category' => 'name',
+        'category_description' => 'description',
+        'assigned_target' => 'target',
+        'target_unit' => 'target_unit',
+        'target_period' => 'target_period',
+        'referral_fee' => 'referral_fee',
+        'referral_fee_basis' => 'referral_fee_basis',
+    ];
 
     /**
      * Merge tags available to templates, keyed by tag id — `${id}` in Word files.
@@ -125,6 +146,16 @@ class OfferLetterRenderer
         self::SIGNATURES => 'Signatures of both sides (table)',
         self::CANDIDATE_SIGNATURE => 'Candidate\'s signature (picture, once they accept)',
         self::ACCEPTANCE_DATE => 'Date the candidate accepted',
+        'consultant_category' => 'Consultant category',
+        'category_description' => 'Consultant category: description',
+        'assigned_target' => 'Consultant category: target',
+        'target_unit' => 'Consultant category: target counted in',
+        'target_period' => 'Consultant category: target per',
+        'referral_fee' => 'Consultant category: referral fee',
+        'referral_fee_basis' => 'Consultant category: fee paid',
+        self::CONSULTANT_CATEGORIES => 'Every consultant category (table)',
+        'payment_timeline' => 'Referral fees paid within',
+        'engagement_notice_period' => 'Notice to end the engagement',
         'recruiter_name' => 'Recruiter name',
         'company_name' => 'Company name',
         self::LOGO => 'Company logo (picture)',
@@ -140,7 +171,7 @@ class OfferLetterRenderer
     {
         return $offer->offerLetterTemplate?->is_active
             ? $offer->offerLetterTemplate
-            : OfferLetterTemplate::for(OfferPosition::of($offer));
+            : OfferLetterTemplate::for(OfferPosition::of($offer), $offer->letter_type ?? OfferLetterType::Employment);
     }
 
     /**
@@ -218,6 +249,7 @@ class OfferLetterRenderer
         $money = fn (mixed $amount): string => $amount !== null ? ClientCurrency::format((float) $amount) : '—';
         $location = $offer->location ?? $requisition?->location;
         $signatory = array_first($this->signatoriesOf($offer));
+        $category = $this->categoryOf($offer);
 
         return [
             'candidate_name' => $application?->candidate?->full_name ?? '—',
@@ -244,9 +276,10 @@ class OfferLetterRenderer
             'signatory_designation' => $signatory->designation ?? OfferLetterDetails::BLANK,
             ...array_fill_keys(array_keys(OfferLetterDetails::FIELDS), OfferLetterDetails::BLANK),
             ...array_filter($this->details->of($offer, $this->templateFor($offer)), fn (?string $value): bool => $value !== null),
+            ...array_map(fn (string $attribute): string => $category === null ? OfferLetterDetails::BLANK : (filled($category->getAttribute($attribute)) ? (string) $category->getAttribute($attribute) : '—'), self::CATEGORY_TAGS),
             ...array_fill_keys(self::TABLES, ''),
             'recruiter_name' => $application?->recruiter?->fullName() ?? '—',
-            'company_name' => Branding::tenantLegalName(),
+            'company_name' => self::companyName($offer),
             self::LOGO => '',
             'today' => MetricPeriod::now()->format('d M Y'),
         ];
@@ -261,11 +294,35 @@ class OfferLetterRenderer
     }
 
     /**
-     * The words of the watermark on this offer's letter, or null when its template is set to have none.
+     * The words of the watermark on this offer's letter, or null when its template is set to have none: the name of the
+     * company the letter is issued by.
      */
     public function watermarkOf(Offer $offer): ?string
     {
-        return ($this->templateFor($offer)->watermark ?? true) ? LetterWatermark::text(Branding::tenantLegalName()) : null;
+        return ($this->templateFor($offer)->watermark ?? true) ? LetterWatermark::text(self::companyName($offer)) : null;
+    }
+
+    /**
+     * The company the letter is issued by: the one chosen on the offer from HumIQ's list, by its legal name, else the
+     * organisation's own legal name.
+     */
+    public static function companyName(Offer $offer): string
+    {
+        $company = filled($offer->humiq_company_code) ? app(HumiqCatalogues::class)->lists()?->entry('company', $offer->humiq_company_code) : null;
+
+        return $company !== null ? (string) ($company['legal_name'] ?? $company['name']) : Branding::tenantLegalName();
+    }
+
+    /**
+     * The consultant category the letter names, read afresh: a revision's terms may name another one.
+     */
+    public function categoryOf(Offer $offer): ?ConsultantCategory
+    {
+        $id = $offer->consultant_category_id;
+
+        return $id === null ? null : ($offer->relationLoaded('consultantCategory') && $offer->consultantCategory?->getKey() === (int) $id
+            ? $offer->consultantCategory
+            : ConsultantCategory::query()->find($id));
     }
 
     /**
@@ -329,7 +386,11 @@ class OfferLetterRenderer
     public static function example(string $body): string
     {
         $named = array_map(fn (string $label): string => "[{$label}]", self::MERGE_TAGS);
-        $tables = [self::ANNEXURE => self::annexureHtml(SalaryAnnexure::example()), self::SIGNATURES => self::signaturesHtml(self::signatureRows($named, [self::signatureOf($named, $named['signatory_name'], $named['signatory_designation'])]))];
+        $tables = [
+            self::ANNEXURE => self::annexureHtml(SalaryAnnexure::example()),
+            self::SIGNATURES => self::signaturesHtml(self::signatureRows($named, [self::signatureOf($named, $named['signatory_name'], $named['signatory_designation'])])),
+            self::CONSULTANT_CATEGORIES => self::categoriesHtml(ConsultantCategory::letterRows()),
+        ];
         $html = RichContentRenderer::make($body)->mergeTags([...$named, ...array_combine(array_keys($tables), array_map(self::markOf(...), array_keys($tables)))])->toHtml();
 
         foreach ($tables as $tag => $table) {
@@ -369,7 +430,16 @@ class OfferLetterRenderer
             self::SALARY_BREAKUP => ($breakup = $offer->breakup()) !== null ? view('pdf.partials.salary-breakup', ['breakup' => $breakup])->render() : '',
             self::ANNEXURE => self::annexureHtml(SalaryAnnexure::of($offer)),
             self::SIGNATURES => self::signaturesHtml($this->signatures($offer, $signed, self::markOf(...))),
+            self::CONSULTANT_CATEGORIES => self::categoriesHtml(ConsultantCategory::letterRows()),
         };
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $rows  as ConsultantCategory::letterRows() gives them
+     */
+    private static function categoriesHtml(array $rows): string
+    {
+        return view('pdf.partials.letter-consultant-categories', ['rows' => $rows])->render();
     }
 
     private static function annexureHtml(SalaryAnnexure $annexure): string
@@ -410,7 +480,7 @@ class OfferLetterRenderer
      */
     private function signatures(Offer $offer, bool $signed, Closure $mark): array
     {
-        return self::signatureRows($this->mergeTagValues($offer), $this->companySignatures($offer, $signed), $mark);
+        return self::signatureRows($this->mergeTagValues($offer), $this->companySignatures($offer, $signed), $mark, $offer->isConsultant());
     }
 
     /**
@@ -456,11 +526,12 @@ class OfferLetterRenderer
      * @param  array<string, string>  $values  merge tag => value
      * @param  array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>  $company
      * @param  Closure(string): string|null  $mark  how the letter marks what the candidate fills in when they sign; null for lines
+     * @param  bool  $isConsultant  a consultant accepts an engagement, not an offer of employment
      * @return array<int, array<int, array{title: string, line: string, picture: string|null, mark?: string, fields: array<string, string>}>>
      */
-    private static function signatureRows(array $values, array $company, ?Closure $mark = null): array
+    private static function signatureRows(array $values, array $company, ?Closure $mark = null, bool $isConsultant = false): array
     {
-        return self::inRows([...$company, self::candidateSide($values['candidate_name'], $mark)]);
+        return self::inRows([...$company, self::candidateSide($values['candidate_name'], $mark, isConsultant: $isConsultant)]);
     }
 
     /**
@@ -469,11 +540,11 @@ class OfferLetterRenderer
      * @param  Closure(string): string|null  $mark
      * @return array{title: string, line: string, picture: string|null, mark?: string, fields: array<string, string>}
      */
-    private static function candidateSide(string $name, ?Closure $mark = null, ?CandidateSignOff $signOff = null): array
+    private static function candidateSide(string $name, ?Closure $mark = null, ?CandidateSignOff $signOff = null, bool $isConsultant = false): array
     {
         return [
-            'title' => 'Acceptance by the candidate',
-            'line' => 'Candidate signature',
+            'title' => $isConsultant ? 'Accepted by the consultant' : 'Acceptance by the candidate',
+            'line' => $isConsultant ? 'Consultant signature' : 'Candidate signature',
             'picture' => $signOff?->picture,
             ...$mark !== null ? ['mark' => $mark(self::CANDIDATE_SIGNATURE)] : [],
             'fields' => [
@@ -633,6 +704,10 @@ class OfferLetterRenderer
 
         if (in_array(self::ANNEXURE, $tags, true)) {
             $processor->putAnnexure(self::ANNEXURE, SalaryAnnexure::of($offer));
+        }
+
+        if (in_array(self::CONSULTANT_CATEGORIES, $tags, true)) {
+            $processor->putCategories(self::CONSULTANT_CATEGORIES, ConsultantCategory::letterRows());
         }
 
         if (in_array(self::SIGNATURES, $tags, true)) {

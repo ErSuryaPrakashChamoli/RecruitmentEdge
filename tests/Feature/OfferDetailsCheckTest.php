@@ -64,6 +64,7 @@ function offerDetailsForm(array $with = []): array
         'offer_expiry' => now()->addDays(7)->toDateString(),
         'expected_joining_date' => now()->addMonth()->toDateString(),
         'offered_ctc' => 600000,
+        'reporting_manager_id' => Employee::factory()->create()->id,
         'details_checked' => true,
         ...$with,
     ];

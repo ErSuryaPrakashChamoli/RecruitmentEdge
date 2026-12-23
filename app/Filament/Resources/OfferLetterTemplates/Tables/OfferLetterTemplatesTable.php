@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\OfferLetterTemplates\Tables;
 
 use App\Enums\OfferLetterTemplateFormat;
+use App\Enums\OfferLetterType;
 use App\Filament\Resources\OfferLetterTemplates\Actions\OfferLetterTemplateActions;
 use App\Models\OfferLetterTemplate;
 use Filament\Actions\EditAction;
@@ -20,6 +21,11 @@ class OfferLetterTemplatesTable
                     ->searchable()
                     ->sortable()
                     ->description(fn (OfferLetterTemplate $record): ?string => $record->is_system ? 'Standard template — cannot be deleted' : null),
+                TextColumn::make('letter_type')
+                    ->label('Type')
+                    ->badge()
+                    ->formatStateUsing(fn (OfferLetterType $state): string => $state->label())
+                    ->color(fn (OfferLetterType $state): string => $state === OfferLetterType::Consultant ? 'warning' : 'gray'),
                 TextColumn::make('format')
                     ->badge()
                     ->color(fn (OfferLetterTemplateFormat $state): string => $state === OfferLetterTemplateFormat::Word ? 'info' : 'gray')

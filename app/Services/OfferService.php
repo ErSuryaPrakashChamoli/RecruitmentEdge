@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\EmploymentType;
+use App\Enums\OfferLetterType;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
@@ -15,6 +17,7 @@ use App\Events\OfferRevisionRequested;
 use App\Events\OfferStatusChanged;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
+use App\Models\ConsultantCategory;
 use App\Models\Employee;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
@@ -55,6 +58,9 @@ use Throwable;
  */
 class OfferService
 {
+    /** What a consultant's offer does not have: the salary, worked out from a CTC. */
+    private const array SALARY = ['offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup'];
+
     /**
      * @var array<string, array<int, string>>
      */
@@ -166,16 +172,19 @@ class OfferService
 
             $this->openings->ensurePlace($application, OpeningStep::Offered);
 
-            if (($attributes['status'] ?? OfferStatus::Draft) !== OfferStatus::Draft && $this->approvals->areNeeded()) {
+            $attributes = self::withCleanHumiqPosition(self::forLetterType($attributes, new Offer));
+
+            if (($attributes['status'] ?? OfferStatus::Draft) !== OfferStatus::Draft && $this->approvals->areNeededFor($attributes['letter_type'])) {
                 throw new DomainException('The salary of an offer has to be approved first, so a new offer starts as a draft.');
             }
 
             $this->checkHumiqChoices(new Offer, $attributes);
             $this->checkChoices(new Offer, $attributes);
+            $this->checkLetterType(new Offer, $attributes);
             $this->checkWording(new Offer, $attributes, (bool) $actor?->user?->can('offer-letters.manage'));
 
             $offer = Offer::query()->create([
-                ...$this->salary->settle(self::withCleanDetails($attributes), $application),
+                ...$this->settled(self::withCleanDetails($attributes), $application),
                 'status' => $attributes['status'] ?? OfferStatus::Draft,
                 'created_by' => $attributes['created_by'] ?? $actor?->id,
             ]);
@@ -279,6 +288,10 @@ class OfferService
 
             if (! $offer->termsAreEditable()) {
                 throw new DomainException("This offer is {$offer->status->label()}; its salary can only change through a revision.");
+            }
+
+            if ($offer->isConsultant()) {
+                throw new DomainException('A consultant is paid referral fees and has no salary to approve.');
             }
 
             if (($held = $this->approvals->holding($offer)) !== null) {
@@ -409,7 +422,7 @@ class OfferService
             }
 
             // An approved salary goes out as it was approved.
-            if ($to === OfferStatus::Released && $this->approvals->holding($offer) === null) {
+            if ($to === OfferStatus::Released && ! $offer->isConsultant() && $this->approvals->holding($offer) === null) {
                 // Worked out once more with the structure and the rules as they are now; from here on it stays.
                 $offer->fill(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), ['offered_ctc', 'variable_salary', 'fixed_salary', 'salary_options', 'salary_breakup']));
             }
@@ -472,6 +485,7 @@ class OfferService
             RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
             RowLock::fresh($offer);
 
+            $attributes = self::withCleanHumiqPosition(self::forLetterType($attributes, $offer));
             $changesTerms = array_intersect(array_keys($attributes), Offer::TERMS) !== [];
 
             if ($changesTerms && ! $offer->termsAreEditable()) {
@@ -480,6 +494,7 @@ class OfferService
 
             $this->checkHumiqChoices($offer, $attributes);
             $this->checkChoices($offer, $attributes);
+            $this->checkLetterType($offer, $attributes);
             $this->checkWording($offer, $attributes, (bool) $actor?->can('customizeLetter', $offer));
             // A grade chosen for HumIQ is no term, but a salary structure can go by it.
             $mayChangePay = $changesTerms || ($offer->termsAreEditable() && array_intersect_key($attributes, Offer::HUMIQ) !== []);
@@ -490,10 +505,10 @@ class OfferService
                 $attributes = Arr::except($attributes, [...OfferSalary::DEPENDS_ON, 'fixed_salary', 'salary_breakup']);
             }
 
-            $attributes = $this->salary->settle(self::withCleanDetails($attributes), $offer->candidateApplication, $offer);
+            $attributes = $this->settled(self::withCleanDetails($attributes), $offer->candidateApplication, $offer);
             $offer->update($held !== null ? $this->approvals->withoutTheSalary($offer, $held, $attributes) : $attributes);
 
-            if ($offer->wasChanged(array_keys(Offer::HUMIQ)) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
+            if ($offer->wasChanged([...array_keys(Offer::HUMIQ), ...Offer::HAND_OVER]) && in_array($offer->status, [OfferStatus::Released, OfferStatus::Accepted], true)) {
                 $this->humiq->offerRevised($offer);
             }
 
@@ -508,13 +523,34 @@ class OfferService
      */
     private function checkHumiqChoices(Offer $offer, array $attributes): void
     {
-        foreach (Offer::HUMIQ as $column => $list) {
-            $code = $attributes[$column] ?? null;
+        $chosen = [
+            ...array_map(fn (string $column): mixed => $attributes[$column] ?? null, array_flip(Offer::HUMIQ)),
+            ...array_intersect_key((array) ($attributes['humiq_position'] ?? []), HumiqLists::ON_JOINING),
+        ];
+        $before = [...array_map(fn (string $column): mixed => $offer->getAttribute($column), array_flip(Offer::HUMIQ)), ...(array) $offer->humiq_position];
 
-            if (filled($code) && $code !== $offer->getAttribute($column) && $this->humiqLists->lists()?->entry($list, (string) $code) === null) {
+        foreach ($chosen as $list => $code) {
+            if (filled($code) && (string) $code !== (string) ($before[$list] ?? '') && $this->humiqLists->lists()?->entry($list, (string) $code) === null) {
                 throw new DomainException('HumIQ does not offer the '.strtolower(HumiqLists::LABELS[$list])." {$code}: choose one from its lists.");
             }
         }
+    }
+
+    /**
+     * HumIQ's lists chosen for the hand-over (Offer::HAND_OVER), as they are worth keeping: known lists with a code.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private static function withCleanHumiqPosition(array $attributes): array
+    {
+        if (! array_key_exists('humiq_position', $attributes)) {
+            return $attributes;
+        }
+
+        $chosen = array_map(strval(...), array_filter(array_intersect_key((array) $attributes['humiq_position'], HumiqLists::ON_JOINING), filled(...)));
+
+        return [...$attributes, 'humiq_position' => $chosen !== [] ? $chosen : null];
     }
 
     /**
@@ -524,13 +560,73 @@ class OfferService
      */
     private function checkChoices(Offer|OfferRevision $offer, array $attributes): void
     {
-        foreach (['salary_structure_id' => [SalaryStructure::class, 'salary structure'], 'offer_letter_template_id' => [OfferLetterTemplate::class, 'offer letter']] as $column => [$model, $name]) {
+        foreach (['salary_structure_id' => [SalaryStructure::class, 'salary structure'], 'offer_letter_template_id' => [OfferLetterTemplate::class, 'offer letter'], 'consultant_category_id' => [ConsultantCategory::class, 'consultant category']] as $column => [$model, $name]) {
             $chosen = $attributes[$column] ?? null;
 
             if (filled($chosen) && (int) $chosen !== (int) $offer->getAttribute($column) && ! $model::query()->whereKey($chosen)->where('is_active', true)->exists()) {
                 throw new DomainException("This {$name} is not in use any more: choose another one.");
             }
         }
+    }
+
+    /**
+     * An offer goes out with a letter of its own type: an employment letter offers a salary, a consultant's letter
+     * referral fees.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function checkLetterType(Offer|OfferRevision $offer, array $attributes): void
+    {
+        $holder = $offer instanceof OfferRevision ? $offer->offer : $offer;
+        $type = OfferLetterType::of($attributes['letter_type'] ?? $holder?->letter_type);
+        $chosen = array_key_exists('offer_letter_template_id', $attributes) ? $attributes['offer_letter_template_id'] : $offer->offer_letter_template_id;
+        $letter = filled($chosen) ? OfferLetterTemplate::query()->find($chosen) : null;
+
+        if ($letter !== null && $letter->letter_type !== $type) {
+            throw new DomainException("\"{$letter->name}\" is ".self::aLetterOf($letter->letter_type).'. Choose '.self::aLetterOf($type).' for this offer.');
+        }
+    }
+
+    private static function aLetterOf(OfferLetterType $type): string
+    {
+        return ($type === OfferLetterType::Employment ? 'an ' : 'a ').mb_strtolower($type->label());
+    }
+
+    /**
+     * The terms as an offer of its type keeps them. A consultant is paid referral fees (owner, 2026-12-23): no salary, CTC,
+     * salary structure or salary approval, while the terms may still change; only a consultant has a category, and the
+     * employment type Consultant.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private static function forLetterType(array $attributes, Offer $offer): array
+    {
+        $type = array_key_exists('letter_type', $attributes) ? OfferLetterType::of($attributes['letter_type']) : ($offer->letter_type ?? OfferLetterType::Employment);
+        $mayChange = ! $offer->exists || $offer->termsAreEditable();
+
+        $employmentType = $attributes['employment_type'] ?? $offer->employment_type;
+
+        return match (true) {
+            ! $mayChange => $attributes,
+            $type === OfferLetterType::Consultant => [...$attributes, 'letter_type' => $type, 'employment_type' => EmploymentType::Consultant, ...array_fill_keys([...self::SALARY, 'humiq_structure_code'], null)],
+            // An offer that was a consultant's goes back to the requisition's type.
+            EmploymentType::tryFrom($employmentType instanceof EmploymentType ? $employmentType->value : (string) $employmentType) === EmploymentType::Consultant => [...$attributes, 'letter_type' => $type, 'consultant_category_id' => null, 'employment_type' => null],
+            default => [...$attributes, 'letter_type' => $type, 'consultant_category_id' => null],
+        };
+    }
+
+    /**
+     * The salary worked out from the CTC, for an offer that has one.
+     *
+     * @param  array<string, mixed>  $terms
+     * @return array<string, mixed>
+     */
+    private function settled(array $terms, CandidateApplication $application, ?Offer $offer = null): array
+    {
+        return OfferLetterType::of($terms['letter_type'] ?? $offer?->letter_type) === OfferLetterType::Consultant
+            ? Arr::except($terms, 'salary_breakup') + array_fill_keys(self::SALARY, null)
+            : $this->salary->settle($terms, $application, $offer);
     }
 
     /**
@@ -619,8 +715,9 @@ class OfferService
             }
 
             $this->checkChoices($offer, $terms);
+            $this->checkLetterType($offer, $terms);
             $this->checkWording($offer, $terms, $actor->can('customizeLetter', $offer));
-            $terms = $this->salary->settle(self::withCleanDetails($terms), $offer->candidateApplication, $offer);
+            $terms = $offer->isConsultant() ? self::withCleanDetails(Arr::except($terms, self::SALARY)) : $this->salary->settle(self::withCleanDetails($terms), $offer->candidateApplication, $offer);
             $inForce = OfferRevision::termsOf($offer);
 
             if ($offer->revisions()->doesntExist()) {
@@ -636,7 +733,7 @@ class OfferService
             $proposed = [...$inForce, ...Arr::only($terms, OfferRevision::TERMS)];
             $this->ensureLetterIsComplete($offer, $proposed);
             // A new date or letter needs no approval; another salary does.
-            $needsApproval = $this->approvals->areNeeded() && ! OfferedSalary::fromArray($proposed)->isSameAs(OfferedSalary::of($offer));
+            $needsApproval = $this->approvals->areNeededFor($offer) && ! OfferedSalary::fromArray($proposed)->isSameAs(OfferedSalary::of($offer));
 
             $revision = $offer->revisions()->create([
                 ...$proposed,

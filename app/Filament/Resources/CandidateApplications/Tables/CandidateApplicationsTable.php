@@ -392,7 +392,7 @@ class CandidateApplicationsTable
     {
         $user = auth()->user();
 
-        if ($offer?->termsAreEditable() && ($offer->latestSalaryApproval() !== null || app(SalaryApprovals::class)->areNeeded())) {
+        if ($offer?->termsAreEditable() && ($offer->latestSalaryApproval() !== null || app(SalaryApprovals::class)->areNeededFor($offer))) {
             return self::salaryApprovalNotice($offer);
         }
 

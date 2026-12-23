@@ -30,7 +30,8 @@ class RecruitmentRequisitionFactory extends Factory
             'designation_id' => Designation::factory(),
             'location_id' => Location::factory(),
             'openings' => fake()->numberBetween(1, 10),
-            'employment_type' => fake()->randomElement(EmploymentType::cases()),
+            // A consultant requisition is engaged with a consultant letter: only where a test asks for one.
+            'employment_type' => fake()->randomElement(array_values(array_filter(EmploymentType::cases(), fn (EmploymentType $type): bool => $type !== EmploymentType::Consultant))),
             'salary_min' => fake()->numberBetween(300000, 600000),
             'salary_max' => fake()->numberBetween(600001, 1200000),
             'experience_min' => fake()->randomFloat(1, 0, 3),

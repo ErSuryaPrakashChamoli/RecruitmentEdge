@@ -12,6 +12,7 @@ use App\Filament\Resources\Offers\Pages\CreateOffer;
 use App\Filament\Resources\Offers\Pages\EditOffer;
 use App\Mail\CandidateOfferLink;
 use App\Models\CandidateApplication;
+use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Interviewer;
 use App\Models\InterviewFeedback;
@@ -211,7 +212,7 @@ describe('on the offer form', function (): void {
         Storage::fake('local');
         $this->application->candidate->update(['email' => 'asha@example.test']);
         Livewire::withQueryParams(['application' => $this->application->id])->test(CreateOffer::class)
-            ->fillForm(['offered_ctc' => 600000, 'offer_expiry' => MetricPeriod::now()->addDays(7)->toDateString(), 'expected_joining_date' => MetricPeriod::now()->addDays(20)->toDateString(), 'details_checked' => true])
+            ->fillForm(['offered_ctc' => 600000, 'offer_expiry' => MetricPeriod::now()->addDays(7)->toDateString(), 'expected_joining_date' => MetricPeriod::now()->addDays(20)->toDateString(), 'reporting_manager_id' => Employee::factory()->create()->id, 'details_checked' => true])
             ->call('create')
             ->assertHasNoFormErrors();
         $offer = Offer::query()->sole();

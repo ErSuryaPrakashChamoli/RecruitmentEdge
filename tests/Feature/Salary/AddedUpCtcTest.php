@@ -193,6 +193,7 @@ test('the offer form asks for the amounts and shows the CTC they add up to', fun
             'offer_date' => now()->toDateString(),
             'offer_expiry' => now()->addDays(7)->toDateString(),
             'expected_joining_date' => '2027-02-01',
+            'reporting_manager_id' => Employee::factory()->create()->id,
             'details_checked' => true,
         ])
         ->assertFormFieldHidden('offered_ctc')
