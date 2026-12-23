@@ -82,6 +82,8 @@ final class TenantSchema
         // The email (SMTP) check: an administrator's connection tests and test emails, and the client's mail errors.
         'mail_checks',
         'notifications',
+        // The candidate's signed acceptance of an offer and the copy of the letter with their signature.
+        'offer_acceptances',
         'offer_letter_conversions',
         'offer_letter_template_versions',
         'offer_letter_templates',
@@ -451,6 +453,7 @@ final class TenantSchema
             'issued_by' => 'employees',
         ],
         'offer_revisions' => [
+            'department_id' => 'departments',
             'designation_id' => 'designations',
             'location_id' => 'locations',
             'offer_letter_template_id' => 'offer_letter_templates',
@@ -461,6 +464,7 @@ final class TenantSchema
         ],
         'offers' => [
             'created_by' => 'employees',
+            'department_id' => 'departments',
             'designation_id' => 'designations',
             'location_id' => 'locations',
             'offer_letter_template_id' => 'offer_letter_templates',
@@ -764,6 +768,10 @@ final class TenantSchema
         ],
         'joining_asset_requests' => [
             'candidate_joining_id' => 'candidate_joinings',
+        ],
+        'offer_acceptances' => [
+            'offer_id' => 'offers',
+            'offer_letter_id' => 'offer_letters',
         ],
         'offer_letter_conversions' => [
             'offer_id' => 'offers',

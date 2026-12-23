@@ -206,11 +206,12 @@ describe('on the offer form', function (): void {
     });
 
     test('nothing the candidate gets carries it: not the offer, its email, its page or its letter', function (): void {
+        $this->withoutVite();
         Mail::fake();
         Storage::fake('local');
         $this->application->candidate->update(['email' => 'asha@example.test']);
         Livewire::withQueryParams(['application' => $this->application->id])->test(CreateOffer::class)
-            ->fillForm(['offered_ctc' => 600000, 'offer_expiry' => MetricPeriod::now()->addDays(7)->toDateString(), 'expected_joining_date' => MetricPeriod::now()->addDays(20)->toDateString()])
+            ->fillForm(['offered_ctc' => 600000, 'offer_expiry' => MetricPeriod::now()->addDays(7)->toDateString(), 'expected_joining_date' => MetricPeriod::now()->addDays(20)->toDateString(), 'details_checked' => true])
             ->call('create')
             ->assertHasNoFormErrors();
         $offer = Offer::query()->sole();

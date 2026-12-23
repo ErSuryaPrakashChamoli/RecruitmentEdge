@@ -57,6 +57,8 @@ Route::middleware(ResolveInformationSheetForm::class)->prefix('form/{code}')->wh
 Route::middleware('throttle:portal-actions')->prefix('offers/{offer}')->name('offers.')->group(function (): void {
     Route::get('/', [OfferController::class, 'show'])->name('show');
     Route::get('letter', [OfferController::class, 'letter'])->name('letter');
+    // The letter with the candidate's own signature, once they have signed it.
+    Route::get('signed-letter', [OfferController::class, 'signedLetter'])->name('signed-letter');
     Route::post('answer', [OfferController::class, 'answer'])->name('answer');
     // Opened with a link the recruiter copied: an answer also needs a code emailed to the candidate.
     Route::post('code', [OfferController::class, 'sendCode'])->name('code');

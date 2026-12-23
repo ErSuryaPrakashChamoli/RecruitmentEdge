@@ -383,7 +383,7 @@ class OfferSalaryFields
 
     private static function position(Get $get, ?Model $record): OfferPosition
     {
-        return OfferPosition::forTerms(OfferCompensationFields::application($get, $record), $get('designation_id'), $get('location_id'));
+        return OfferCompensationFields::position($get, $record);
     }
 
     /**
@@ -397,9 +397,9 @@ class OfferSalaryFields
         $placed = array_keys(OfferSalary::PLACED);
         // Not every form with these fields asks what HumIQ is told, a revision's for one: there it is what the offer has.
         $asked = $revision ? [] : array_intersect($placed, array_keys((array) $get('')));
-        $terms = $offer?->only($placed) ?? [];
+        $terms = [...$offer?->only($placed) ?? [], ...OfferCompensationFields::positionTerms($get, $record)];
 
-        foreach ([...OfferSalary::DEPENDS_ON, ...$asked] as $term) {
+        foreach (array_diff([...OfferSalary::DEPENDS_ON, ...$asked], OfferPosition::TERMS) as $term) {
             $terms[$term] = $get($term);
         }
 
@@ -413,7 +413,7 @@ class OfferSalaryFields
 
         return once(function () use ($terms, $offer, $application, $revision): array {
             $salary = app(OfferSalary::class);
-            $position = OfferPosition::forTerms($application, $terms['designation_id'], $terms['location_id']);
+            $position = OfferPosition::forTerms($application, $terms);
             $structure = $salary->structure($terms['salary_structure_id'], $position);
             $now = [
                 'structure' => $structure,

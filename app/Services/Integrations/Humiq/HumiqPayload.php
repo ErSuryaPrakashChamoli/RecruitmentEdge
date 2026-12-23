@@ -94,11 +94,11 @@ final class HumiqPayload
             'position' => [
                 'company' => $placement?->name('company') ?? ($tenant->legal_name ?: $tenant->name),
                 'location' => $offer->location?->name ?? $requisition?->location?->name,
-                'department' => $requisition?->department?->name,
+                'department' => $offer->offeredDepartment()?->name,
                 'designation' => $offer->designation?->name ?? $requisition?->designation?->name,
                 'grade' => $placement?->name('grade'),
                 'level' => $placement?->name('level'),
-                'employment_type' => $requisition?->employment_type?->label(),
+                'employment_type' => $offer->offeredEmploymentType()?->label(),
                 'shift' => ($joining !== null ? $joining->workingShift() : $requisition?->workShift)?->name,
                 ...array_map(fn (string $list): ?string => $placement?->name($list), array_combine(array_keys(HumiqLists::ON_JOINING), array_keys(HumiqLists::ON_JOINING))),
                 'codes' => $placement?->positionCodes(),

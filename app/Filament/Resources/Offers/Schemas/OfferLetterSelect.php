@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Offers\Schemas;
 
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
-use App\Services\OfferPosition;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Database\Eloquent\Model;
@@ -27,7 +26,7 @@ class OfferLetterSelect
                 ->get()
                 ->mapWithKeys(fn (OfferLetterTemplate $template): array => [$template->id => $template->name.($template->is_active ? '' : ' (not in use any more)')])
                 ->all())
-            ->placeholder(fn (Get $get, ?Model $record): string => 'Automatic: '.(OfferLetterTemplate::for(OfferPosition::forTerms(OfferCompensationFields::application($get, $record), $get('designation_id'), $get('location_id')))->name ?? 'the built-in letter'))
+            ->placeholder(fn (Get $get, ?Model $record): string => 'Automatic: '.(OfferLetterTemplate::for(OfferCompensationFields::position($get, $record))->name ?? 'the built-in letter'))
             ->helperText(fn (?Model $record): string => match (true) {
                 ! $ownWording($record) => 'The letter for this position is taken by itself. Choose another approved letter only for this person.',
                 (bool) auth()->user()?->can('customizeLetter', $record) => 'This offer has its own wording, written with "Customize Offer Letter". Use "Reset Letter to Template" to go back to a letter from the list.',

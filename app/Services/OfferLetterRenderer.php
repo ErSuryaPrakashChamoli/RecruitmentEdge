@@ -11,6 +11,7 @@ use App\Services\Salary\SalaryAnnexure;
 use App\Services\Salary\SalaryBreakup;
 use App\Services\Salary\WordSalaryLetter;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Closure;
 use Dom\HTMLDocument;
 use DomainException;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
@@ -38,6 +39,16 @@ use Throwable;
  *
  * A letter that says how many people sign it, but has no place for them, gets their signatures at its end. The picture of
  * a signature is put in only when the letter is issued ($signed): a draft shows who will sign, over an empty line.
+ *
+ * The company's logo (OfferLetterTemplate::logo_path) stands where the letter has the company_logo tag, else at the top
+ * of its first page; the letterhead design has it in the header of every page. Unless its template says not to, every
+ * letter has the watermark: the company's name and "CONFIDENTIAL" across every page (LetterWatermark).
+ *
+ * The candidate signs the letter they accept on the offer page (owner, 2026-12-23). Their place to sign is their side of
+ * the signatures, or where the letter has the candidate_signature and acceptance_date tags, else a place of its own at the
+ * end. A letter is issued with that place still open in a copy of it (issuable(), fillWordTemplate() forSigning), and the
+ * copy with their signature in it is made from that copy (signedPdf(), signWordLetter()), so it differs from the letter they
+ * read in nothing else. Everywhere else the place is blank.
  */
 class OfferLetterRenderer
 {
@@ -49,6 +60,24 @@ class OfferLetterRenderer
 
     /** The merge tag that stands for the place where both sides sign. */
     public const string SIGNATURES = 'signatures';
+
+    /** The merge tag that stands for the company's logo. */
+    public const string LOGO = 'company_logo';
+
+    /** The merge tag that stands for the picture of the candidate's signature, once they have signed. */
+    public const string CANDIDATE_SIGNATURE = 'candidate_signature';
+
+    /** The merge tag that stands for when the candidate signed. */
+    public const string ACCEPTANCE_DATE = 'acceptance_date';
+
+    /** Where the candidate signed, on their side of the signatures. Nobody types it in a letter. */
+    private const string ACCEPTANCE_PLACE = 'acceptance_place';
+
+    /** The candidate's place to sign at the end of a letter that has none. Nobody types it in a letter. */
+    private const string CANDIDATE_ACCEPTANCE = 'candidate_acceptance';
+
+    /** What stays open in a letter until the candidate signs it. */
+    private const array CANDIDATE_PARTS = [self::CANDIDATE_SIGNATURE, self::ACCEPTANCE_DATE, self::ACCEPTANCE_PLACE, self::CANDIDATE_ACCEPTANCE];
 
     /** Tags that stand for a table, which goes in after the letter has been sanitized. */
     private const array TABLES = [self::SALARY_BREAKUP, self::ANNEXURE, self::SIGNATURES];
@@ -94,8 +123,11 @@ class OfferLetterRenderer
         'signatory_name' => 'Signed by',
         'signatory_designation' => 'Designation of who signs',
         self::SIGNATURES => 'Signatures of both sides (table)',
+        self::CANDIDATE_SIGNATURE => 'Candidate\'s signature (picture, once they accept)',
+        self::ACCEPTANCE_DATE => 'Date the candidate accepted',
         'recruiter_name' => 'Recruiter name',
         'company_name' => 'Company name',
+        self::LOGO => 'Company logo (picture)',
         'today' => 'Today\'s date',
     ];
 
@@ -176,6 +208,7 @@ class OfferLetterRenderer
             'candidateApplication.requisition.designation',
             'candidateApplication.requisition.location',
             'designation',
+            'department',
             'location',
         ]);
 
@@ -191,7 +224,7 @@ class OfferLetterRenderer
             'candidate_email' => $application?->candidate?->email ?? '—',
             'candidate_mobile' => $application?->candidate?->mobile ?? '—',
             'designation' => ($offer->designation ?? $requisition?->designation)?->name ?? '—',
-            'department' => $requisition?->department?->name ?? '—',
+            'department' => $offer->offeredDepartment()?->name ?? '—',
             'location' => $location?->name ?? '—',
             'offer_code' => $offer->offer_code ?? '—',
             'offer_date' => $date($offer->offer_date),
@@ -206,7 +239,7 @@ class OfferLetterRenderer
             'ctc_per_month' => $money($offer->offered_ctc !== null ? round((float) $offer->offered_ctc / 12, 2) : null),
             'offered_ctc_in_words' => $offer->offered_ctc !== null ? ClientCurrency::inWords((float) $offer->offered_ctc) : '—',
             'work_location' => implode(', ', array_unique(array_filter([$location?->name, $location?->city]))) ?: '—',
-            'employment_type' => $requisition?->employment_type?->label() ?? '—',
+            'employment_type' => $offer->offeredEmploymentType()?->label() ?? '—',
             'signatory_name' => $signatory->name ?? OfferLetterDetails::BLANK,
             'signatory_designation' => $signatory->designation ?? OfferLetterDetails::BLANK,
             ...array_fill_keys(array_keys(OfferLetterDetails::FIELDS), OfferLetterDetails::BLANK),
@@ -214,8 +247,25 @@ class OfferLetterRenderer
             ...array_fill_keys(self::TABLES, ''),
             'recruiter_name' => $application?->recruiter?->fullName() ?? '—',
             'company_name' => Branding::tenantLegalName(),
+            self::LOGO => '',
             'today' => MetricPeriod::now()->format('d M Y'),
         ];
+    }
+
+    /**
+     * The company's logo for this offer's letter, as a file, or null when its letter has none.
+     */
+    public function logoOf(Offer $offer): ?string
+    {
+        return $this->templateFor($offer)?->logoFile();
+    }
+
+    /**
+     * The words of the watermark on this offer's letter, or null when its template is set to have none.
+     */
+    public function watermarkOf(Offer $offer): ?string
+    {
+        return ($this->templateFor($offer)->watermark ?? true) ? LetterWatermark::text(Branding::tenantLegalName()) : null;
     }
 
     /**
@@ -229,9 +279,20 @@ class OfferLetterRenderer
     }
 
     /**
-     * The sanitized rich-text letter with merge tags filled in, or null when the letter is not rich text.
+     * The sanitized rich-text letter with merge tags filled in, or null when the letter is not rich text. The candidate's
+     * place to sign is blank.
      */
     public function renderBody(Offer $offer, bool $signed = false): ?string
+    {
+        $body = $this->bodyWithPlaceToSign($offer, $signed);
+
+        return $body !== null ? self::withCandidate($body, null) : null;
+    }
+
+    /**
+     * The rich-text letter with the candidate's place to sign still open.
+     */
+    private function bodyWithPlaceToSign(Offer $offer, bool $signed): ?string
     {
         $body = $this->bodyFor($offer);
 
@@ -240,9 +301,11 @@ class OfferLetterRenderer
         }
 
         $design = $this->designOf($offer);
+        $marks = [...self::TABLES, self::LOGO, self::CANDIDATE_SIGNATURE, self::ACCEPTANCE_DATE];
         $html = RichContentRenderer::make($body)
-            ->mergeTags([...$this->mergeTagValues($offer), ...array_combine(self::TABLES, array_map(self::markOf(...), self::TABLES))])
+            ->mergeTags([...$this->mergeTagValues($offer), ...array_combine($marks, array_map(self::markOf(...), $marks))])
             ->toHtml();
+        $html = $this->withLogo($html, $offer, $design);
         $html = $design === OfferLetterDesign::Letterhead ? self::dressTables($html) : $html;
         $hasSalaryTable = str_contains($html, self::markOf(self::SALARY_BREAKUP)) || str_contains($html, self::markOf(self::ANNEXURE));
         $hasPlaceToSign = str_contains($html, self::markOf(self::SIGNATURES));
@@ -277,6 +340,22 @@ class OfferLetterRenderer
     }
 
     /**
+     * The logo where the letter has its tag, else at the top of the letter, except in the letterhead design, which has it
+     * in the header of every page.
+     */
+    private function withLogo(string $html, Offer $offer, OfferLetterDesign $design): string
+    {
+        $logo = $this->logoOf($offer);
+        $picture = $logo !== null ? LetterLogo::html($logo) : '';
+
+        if (str_contains($html, self::markOf(self::LOGO))) {
+            return str_replace(self::markOf(self::LOGO), $picture, $html);
+        }
+
+        return $picture !== '' && $design !== OfferLetterDesign::Letterhead ? '<p style="margin: 0 0 14px;">'.$picture.'</p>'.$html : $html;
+    }
+
+    /**
      * What stands in the letter for a table's tag until the letter has been sanitized. Nobody types it.
      */
     private static function markOf(string $tag): string
@@ -289,7 +368,7 @@ class OfferLetterRenderer
         return match ($tag) {
             self::SALARY_BREAKUP => ($breakup = $offer->breakup()) !== null ? view('pdf.partials.salary-breakup', ['breakup' => $breakup])->render() : '',
             self::ANNEXURE => self::annexureHtml(SalaryAnnexure::of($offer)),
-            self::SIGNATURES => self::signaturesHtml($this->signatures($offer, $signed)),
+            self::SIGNATURES => self::signaturesHtml($this->signatures($offer, $signed, self::markOf(...))),
         };
     }
 
@@ -329,9 +408,9 @@ class OfferLetterRenderer
      *
      * @return array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>> rows of people who sign
      */
-    private function signatures(Offer $offer, bool $signed): array
+    private function signatures(Offer $offer, bool $signed, Closure $mark): array
     {
-        return self::signatureRows($this->mergeTagValues($offer), $this->companySignatures($offer, $signed));
+        return self::signatureRows($this->mergeTagValues($offer), $this->companySignatures($offer, $signed), $mark);
     }
 
     /**
@@ -376,13 +455,56 @@ class OfferLetterRenderer
      *
      * @param  array<string, string>  $values  merge tag => value
      * @param  array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>  $company
-     * @return array<int, array<int, array{title: string, line: string, picture: string|null, fields: array<string, string>}>>
+     * @param  Closure(string): string|null  $mark  how the letter marks what the candidate fills in when they sign; null for lines
+     * @return array<int, array<int, array{title: string, line: string, picture: string|null, mark?: string, fields: array<string, string>}>>
      */
-    private static function signatureRows(array $values, array $company): array
+    private static function signatureRows(array $values, array $company, ?Closure $mark = null): array
     {
-        $candidate = ['title' => 'Acceptance by the candidate', 'line' => 'Candidate signature', 'picture' => null, 'fields' => ['Name' => $values['candidate_name'], 'Date' => OfferLetterDetails::BLANK, 'Place' => OfferLetterDetails::BLANK]];
+        return self::inRows([...$company, self::candidateSide($values['candidate_name'], $mark)]);
+    }
 
-        return self::inRows([...$company, $candidate]);
+    /**
+     * The candidate's side of the signatures: with marks for what they fill in by signing, with their signature, or with lines.
+     *
+     * @param  Closure(string): string|null  $mark
+     * @return array{title: string, line: string, picture: string|null, mark?: string, fields: array<string, string>}
+     */
+    private static function candidateSide(string $name, ?Closure $mark = null, ?CandidateSignOff $signOff = null): array
+    {
+        return [
+            'title' => 'Acceptance by the candidate',
+            'line' => 'Candidate signature',
+            'picture' => $signOff?->picture,
+            ...$mark !== null ? ['mark' => $mark(self::CANDIDATE_SIGNATURE)] : [],
+            'fields' => [
+                'Name' => $name,
+                'Date' => $signOff?->date() ?? ($mark !== null ? $mark(self::ACCEPTANCE_DATE) : OfferLetterDetails::BLANK),
+                'Place' => $signOff !== null ? CandidateSignOff::PLACE : ($mark !== null ? $mark(self::ACCEPTANCE_PLACE) : OfferLetterDetails::BLANK),
+            ],
+        ];
+    }
+
+    /**
+     * The candidate's places to sign filled in: with their signature, or blank while there is none.
+     */
+    public static function withCandidate(string $html, ?CandidateSignOff $signOff): string
+    {
+        return strtr($html, [
+            self::markOf(self::CANDIDATE_SIGNATURE) => $signOff !== null ? self::signaturePicture($signOff) : '',
+            self::markOf(self::ACCEPTANCE_DATE) => $signOff?->date() ?? OfferLetterDetails::BLANK,
+            self::markOf(self::ACCEPTANCE_PLACE) => $signOff !== null ? CandidateSignOff::PLACE : OfferLetterDetails::BLANK,
+            self::markOf(self::CANDIDATE_ACCEPTANCE) => $signOff !== null ? self::signaturesHtml([[self::candidateSide($signOff->name, signOff: $signOff)]]) : '',
+        ]);
+    }
+
+    /**
+     * The picture of the candidate's signature, standing on the line like the company's.
+     */
+    private static function signaturePicture(CandidateSignOff $signOff): string
+    {
+        [$width, $height] = SignaturePicture::sizeInLetter($signOff->picture);
+
+        return '<img src="data:image/png;base64,'.base64_encode((string) file_get_contents($signOff->picture)).'" alt="Signature of '.e($signOff->name).'" style="width: '.$width.'px; height: '.$height.'px; margin-top: '.max(0, 48 - $height).'px;">';
     }
 
     /**
@@ -440,23 +562,68 @@ class OfferLetterRenderer
      */
     public function pdf(Offer $offer, bool $signed = false): string
     {
-        return match ($this->sourceFor($offer)) {
-            'word' => $this->wordPdf($this->templateFor($offer), $offer, $signed),
-            'custom', 'rich_text' => Pdf::loadView('pdf.offer-letter-template', [
+        return $this->sourceFor($offer) === 'word'
+            ? $this->wordPdf($this->templateFor($offer), $offer, $signed)
+            : Pdf::loadHTML(self::withCandidate($this->documentWithPlaceToSign($offer, $signed), null))->output();
+    }
+
+    /**
+     * The letter to issue, with the company's signatures, for a letter that is not a Word file: the PDF, and the same letter
+     * with the candidate's place to sign still open, from which signedPdf() makes their signed copy.
+     *
+     * @return array{pdf: string, signable: string}
+     */
+    public function issuable(Offer $offer): array
+    {
+        $signable = $this->documentWithPlaceToSign($offer, signed: true);
+
+        return ['pdf' => Pdf::loadHTML(self::withCandidate($signable, null))->output(), 'signable' => $signable];
+    }
+
+    /**
+     * The candidate's signed copy of a letter that issuable() made.
+     */
+    public function signedPdf(string $signable, CandidateSignOff $signOff): string
+    {
+        return Pdf::loadHTML(self::withCandidate($signable, $signOff))->output();
+    }
+
+    /**
+     * The whole letter as DomPDF draws it, with the candidate's place to sign still open: their side of the signatures, the
+     * tags the letter has for it, or else a place at its end.
+     */
+    private function documentWithPlaceToSign(Offer $offer, bool $signed): string
+    {
+        $html = in_array($this->sourceFor($offer), ['custom', 'rich_text'], true)
+            ? view('pdf.offer-letter-template', [
                 'offer' => $offer,
-                'bodyHtml' => $this->renderBody($offer, $signed),
+                'bodyHtml' => $this->bodyWithPlaceToSign($offer, $signed),
                 'letterhead' => $this->designOf($offer) === OfferLetterDesign::Letterhead,
                 'footer' => $this->templateFor($offer)?->footer,
-            ])->output(),
-            default => Pdf::loadView('pdf.offer-letter', ['offer' => $offer, 'breakup' => $this->attachedBreakup($offer)])->output(),
-        };
+                'logo' => $this->logoOf($offer),
+                'watermark' => $this->watermarkOf($offer),
+            ])->render()
+            : view('pdf.offer-letter', [
+                'offer' => $offer,
+                'breakup' => $this->attachedBreakup($offer),
+                'logo' => $this->logoOf($offer),
+                'watermark' => $this->watermarkOf($offer),
+            ])->render();
+
+        if (str_contains($html, self::markOf(self::CANDIDATE_SIGNATURE))) {
+            return $html;
+        }
+
+        $end = strripos($html, '</body>');
+
+        return $end !== false ? substr($html, 0, $end).self::markOf(self::CANDIDATE_ACCEPTANCE).substr($html, $end) : $html.self::markOf(self::CANDIDATE_ACCEPTANCE);
     }
 
     /**
      * Fills a Word template's ${placeholders} from the offer and returns the path of a temporary
-     * .docx, which the caller must delete.
+     * .docx, which the caller must delete. $forSigning leaves the candidate's place to sign open, for signWordLetter().
      */
-    public function fillWordTemplate(OfferLetterTemplate $template, Offer $offer, bool $signed = false): string
+    public function fillWordTemplate(OfferLetterTemplate $template, Offer $offer, bool $signed = false, bool $forSigning = false): string
     {
         Settings::setOutputEscapingEnabled(true);
 
@@ -469,9 +636,13 @@ class OfferLetterRenderer
         }
 
         if (in_array(self::SIGNATURES, $tags, true)) {
-            $processor->putSignatures(self::SIGNATURES, $this->signatures($offer, $signed));
+            $processor->putSignatures(self::SIGNATURES, $this->signatures($offer, $signed, self::wordMark(...)));
         } elseif (($rows = $this->signaturesAtEnd($offer, $signed)) !== []) {
             $processor->addSignatures($rows);
+        }
+
+        if (! in_array(self::CANDIDATE_SIGNATURE, $processor->getVariables(), true)) {
+            $processor->addPlaceholderAtEnd(self::CANDIDATE_ACCEPTANCE);
         }
 
         if ($breakup !== null && in_array(self::SALARY_BREAKUP, $tags, true)) {
@@ -480,14 +651,72 @@ class OfferLetterRenderer
             $processor->addBreakupPage($breakup);
         }
 
+        $processor->putLogo(self::LOGO, $this->logoOf($offer));
+
+        if (($watermark = $this->watermarkOf($offer)) !== null) {
+            $processor->addWatermark($watermark);
+        }
+
         foreach ($this->mergeTagValues($offer) as $tag => $value) {
             $processor->setValue($tag, $value);
+        }
+
+        if (! $forSigning) {
+            self::blankCandidateParts($processor);
         }
 
         $path = sys_get_temp_dir().'/offer-letter-'.Str::uuid().'.docx';
         $processor->saveAs($path);
 
         return $path;
+    }
+
+    /**
+     * A Word letter that fillWordTemplate() left open for signing, as it is issued: the candidate's place to sign blank.
+     * Returns the path of a temporary .docx, which the caller must delete.
+     */
+    public function withBlankPlaceToSign(string $signableDocx): string
+    {
+        Settings::setOutputEscapingEnabled(true);
+
+        $processor = new WordSalaryLetter($signableDocx);
+        self::blankCandidateParts($processor);
+        $path = sys_get_temp_dir().'/offer-letter-'.Str::uuid().'.docx';
+        $processor->saveAs($path);
+
+        return $path;
+    }
+
+    /**
+     * The candidate's signed copy of a Word letter that fillWordTemplate() left open for signing. Returns the path of a
+     * temporary .docx, which the caller must delete.
+     */
+    public function signWordLetter(string $signableDocx, CandidateSignOff $signOff): string
+    {
+        Settings::setOutputEscapingEnabled(true);
+
+        $processor = new WordSalaryLetter($signableDocx);
+        [$width, $height] = SignaturePicture::sizeInLetter($signOff->picture);
+        $processor->putPicture(self::CANDIDATE_SIGNATURE, $signOff->picture, $width, $height);
+        $processor->putSignatures(self::CANDIDATE_ACCEPTANCE, [[self::candidateSide($signOff->name, signOff: $signOff)]]);
+        $processor->setValue(self::ACCEPTANCE_DATE, $signOff->date());
+        $processor->setValue(self::ACCEPTANCE_PLACE, CandidateSignOff::PLACE);
+        $path = sys_get_temp_dir().'/offer-letter-'.Str::uuid().'.docx';
+        $processor->saveAs($path);
+
+        return $path;
+    }
+
+    private static function blankCandidateParts(WordSalaryLetter $processor): void
+    {
+        foreach (self::CANDIDATE_PARTS as $tag) {
+            $processor->setValue($tag, in_array($tag, [self::ACCEPTANCE_DATE, self::ACCEPTANCE_PLACE], true) ? OfferLetterDetails::BLANK : '');
+        }
+    }
+
+    private static function wordMark(string $tag): string
+    {
+        return '${'.$tag.'}';
     }
 
     /**

@@ -2,27 +2,39 @@
 
 namespace App\Filament\Resources\Offers\Schemas;
 
+use App\Enums\EmploymentType;
+use App\Enums\OfferStatus;
 use App\Enums\SalaryApprovalStatus;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Support\ActiveMasterDataOptions;
 use App\Filament\Support\LetterDetailFields;
+use App\Filament\Support\NameInput;
 use App\Filament\Support\SalaryApprovalTrail;
+use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\Offer;
+use App\Models\OfferAcceptance;
 use App\Models\SalaryApproval;
+use App\Rules\MobileNumber;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\OfferResponseService;
 use App\Services\OfferService;
+use App\Services\PhoneNumber;
 use App\Services\SalaryApprovals\SalaryApprovals;
+use Closure;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Livewire\Component;
 
 class OfferForm
@@ -31,6 +43,14 @@ class OfferForm
      * What the recruiter writes to the approvers with a new offer. It is no field of the offer.
      */
     public const string APPROVAL_NOTE = 'approval_note';
+
+    /**
+     * The candidate's details on the form, by the candidate's own column. They are no fields of the offer: what is put
+     * right is saved to the candidate (OfferService::correctCandidate()).
+     *
+     * @var array<string, string>
+     */
+    public const array CANDIDATE = ['candidate_full_name' => 'full_name', 'candidate_mobile' => 'mobile', 'candidate_email' => 'email'];
 
     public static function configure(Schema $schema): Schema
     {
@@ -51,12 +71,14 @@ class OfferForm
                     ->afterStateUpdated(function (mixed $state, Get $get, Set $set, ?Offer $record): void {
                         $application = filled($state) ? ApplicationPicker::selectableApplications()->with('requisition')->find($state) : null;
 
-                        foreach (self::requisitionDefaults($application) as $field => $value) {
+                        foreach ([...self::requisitionDefaults($application), ...self::candidateDefaults($application)] as $field => $value) {
                             $set($field, $value);
                         }
 
                         HumiqPlacementFields::dropWhatNoLongerApplies($get, $set, $record);
                     }),
+                self::acceptance(),
+                self::candidate(),
                 self::salaryApproval(),
                 Section::make('Position')
                     ->columns(['default' => 1, 'md' => 2])
@@ -74,11 +96,25 @@ class OfferForm
                             ->preload()
                             ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
+                        Select::make('department_id')
+                            ->relationship('department', 'name', ActiveMasterDataOptions::scope('department_id'))
+                            ->helperText('Taken from the requisition. Change it only for this person.')
+                            ->required()
+                            ->searchable()
+                            ->preload()
+                            ->live()
+                            ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                         Select::make('location_id')
                             ->relationship('location', 'name', ActiveMasterDataOptions::scope('location_id'))
                             ->required()
                             ->searchable()
                             ->preload()
+                            ->live()
+                            ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
+                        Select::make('employment_type')
+                            ->label('Employment type')
+                            ->options(self::employmentTypes())
+                            ->required()
                             ->live()
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
@@ -124,6 +160,14 @@ class OfferForm
                     ->schema(HumiqPlacementFields::make()),
                 Textarea::make('remarks')
                     ->columnSpanFull(),
+                Checkbox::make('details_checked')
+                    ->label('I have checked the candidate\'s details, the position, the salary and the letter above')
+                    ->helperText('Against the candidate\'s resume, information form and papers, so the letter says the right things.')
+                    ->accepted()
+                    ->validationMessages(['accepted' => 'Check the details above, then tick this.'])
+                    ->dehydrated(false)
+                    ->visible(fn (string $operation): bool => $operation === 'create')
+                    ->columnSpanFull(),
                 // The offer's own remarks stay inside; this goes to the approvers with the salary.
                 Section::make('Send for approval')
                     ->visible(fn (string $operation): bool => $operation === 'create' && app(SalaryApprovals::class)->areNeeded())
@@ -133,6 +177,58 @@ class OfferForm
                         SalaryApprovalActions::note()->statePath(self::APPROVAL_NOTE),
                     ]),
             ]);
+    }
+
+    /**
+     * The candidate as RMS has them, to be checked before the offer is made. Whoever may change the candidate puts a
+     * mistake right here; it is saved to the candidate with the offer.
+     */
+    private static function candidate(): Section
+    {
+        $candidate = fn (Get $get, ?Model $record): ?Candidate => OfferCompensationFields::application($get, $record)?->candidate;
+        $isLocked = fn (Get $get, ?Model $record): bool => ($record instanceof Offer && ! $record->termsAreEditable())
+            || ! ($candidate($get, $record) !== null && (bool) auth()->user()?->can('update', $candidate($get, $record)));
+
+        return Section::make('Candidate')
+            ->columns(['default' => 1, 'md' => 3])
+            ->visible(fn (Get $get, ?Model $record): bool => $candidate($get, $record) !== null)
+            ->description(fn (Get $get, ?Model $record): string => $isLocked($get, $record) && ! ($record instanceof Offer && ! $record->termsAreEditable())
+                ? 'Check these against the candidate\'s papers. Only whoever recruits the candidate can change them.'
+                : 'Check these against the candidate\'s papers: the letter is written with them. What you put right here is saved to the candidate too.')
+            ->schema([
+                NameInput::make('candidate_full_name')
+                    ->label('Full name')
+                    ->required()
+                    ->disabled($isLocked),
+                TextInput::make('candidate_mobile')
+                    ->label('Mobile')
+                    ->tel()
+                    ->maxLength(20)
+                    ->required()
+                    ->disabled($isLocked)
+                    ->rule(fn (Get $get, ?Model $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($candidate, $get, $record): void {
+                        // A number from before the check stands in the way of nothing; only a new one is checked.
+                        if ($value !== $candidate($get, $record)?->mobile) {
+                            (new MobileNumber)->validate($attribute, $value, $fail);
+                        }
+                    })
+                    ->dehydrateStateUsing(fn (?string $state): ?string => PhoneNumber::isMobile($state) ? PhoneNumber::stored($state) : $state),
+                TextInput::make('candidate_email')
+                    ->label('Email')
+                    ->email()
+                    ->maxLength(255)
+                    ->required()
+                    ->disabled($isLocked)
+                    ->helperText('The offer link goes to this address.'),
+            ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function employmentTypes(): array
+    {
+        return collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $type): array => [$type->value => $type->label()])->all();
     }
 
     /**
@@ -157,6 +253,41 @@ class OfferForm
     }
 
     /**
+     * How the candidate accepted: on the offer page, by ticking the consent and signing (owner, 2026-12-23).
+     */
+    private static function acceptance(): Section
+    {
+        $acceptance = fn (?Offer $record): ?OfferAcceptance => $record?->status === OfferStatus::Accepted
+            ? app(OfferResponseService::class)->acceptanceOf($record)
+            : null;
+
+        return Section::make('Accepted by the candidate')
+            ->visible(fn (?Offer $record): bool => $acceptance($record) !== null)
+            ->columns(['default' => 1, 'md' => 2])
+            ->schema([
+                TextEntry::make('acceptance_signed')
+                    ->label('Signed')
+                    ->state(fn (?Offer $record): ?string => ($signed = $acceptance($record)) === null ? null
+                        : 'Online, on '.$signed->signOff()->date().', '.($signed->proved_by === 'emailed code'
+                            ? 'through a copied link, with the code emailed to them'
+                            : 'through the link emailed to them')),
+                TextEntry::make('acceptance_letter')
+                    ->label('Signed copy of the letter')
+                    ->state(fn (?Offer $record): ?string => match ($acceptance($record)?->signed_letter_status) {
+                        OfferAcceptance::READY => 'Ready. Use "Download signed letter".',
+                        OfferAcceptance::PENDING => 'Being made. It is ready in a few minutes.',
+                        OfferAcceptance::FAILED => 'Could not be made. The acceptance and the signature are kept.',
+                        OfferAcceptance::UNAVAILABLE => 'None: the letter was sent before letters could be signed online.',
+                        default => null,
+                    }),
+                TextEntry::make('acceptance_consent')
+                    ->label('What they agreed to')
+                    ->state(fn (?Offer $record): ?string => $acceptance($record)?->consent)
+                    ->columnSpanFull(),
+            ]);
+    }
+
+    /**
      * After the release, and while the salary is with the approvers or approved.
      */
     private static function salaryIsLocked(?Offer $record): bool
@@ -165,15 +296,39 @@ class OfferForm
     }
 
     /**
-     * Designation/location the offer should default to, taken from the application's requisition.
+     * The position the offer should default to, taken from the application's requisition.
      *
-     * @return array{designation_id?: int, location_id?: int}
+     * @return array{designation_id?: int, department_id?: int, location_id?: int, employment_type?: string}
      */
     public static function requisitionDefaults(?CandidateApplication $application): array
     {
         return array_filter([
             'designation_id' => $application?->requisition?->designation_id,
+            'department_id' => $application?->requisition?->department_id,
             'location_id' => $application?->requisition?->location_id,
+            'employment_type' => $application?->requisition?->employment_type?->value,
         ]);
+    }
+
+    /**
+     * The candidate's details as the form has them, by the candidate's own column. A detail that could not be changed is
+     * not among them.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function candidateDetailsIn(array $data): array
+    {
+        return collect(self::CANDIDATE)->filter(fn (string $column, string $field): bool => array_key_exists($field, $data))->mapWithKeys(fn (string $column, string $field): array => [$column => $data[$field]])->all();
+    }
+
+    /**
+     * The candidate's details as RMS has them, for the form.
+     *
+     * @return array<string, string|null> self::CANDIDATE
+     */
+    public static function candidateDefaults(?CandidateApplication $application): array
+    {
+        return array_map(fn (string $column): ?string => $application?->candidate?->getAttribute($column), self::CANDIDATE);
     }
 }

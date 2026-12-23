@@ -16,6 +16,7 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 class CreateOffer extends CreateRecord
 {
@@ -42,6 +43,7 @@ class CreateOffer extends CreateRecord
             ...$this->data,
             'candidate_application_id' => $application->id,
             ...OfferForm::requisitionDefaults($application),
+            ...OfferForm::candidateDefaults($application),
         ];
     }
 
@@ -59,18 +61,26 @@ class CreateOffer extends CreateRecord
 
     /**
      * Routed through OfferService: the offer starts as Initiated, with its status history, and the application's stage
-     * follows it. Where salaries are approved first, it stays a draft and its salary goes to the first level.
+     * follows it. Where salaries are approved first, it stays a draft and its salary goes to the first level. What the
+     * recruiter put right about the candidate is saved with it, or not at all.
      *
      * @param  array<string, mixed>  $data
      */
     protected function handleRecordCreation(array $data): Model
     {
         $note = $data[OfferForm::APPROVAL_NOTE] ?? null;
-        unset($data[OfferForm::APPROVAL_NOTE]);
+        $candidate = OfferForm::candidateDetailsIn($data);
+        $data = array_diff_key($data, [OfferForm::APPROVAL_NOTE => true, ...OfferForm::CANDIDATE]);
 
-        return self::guarded('Offer could not be created', fn () => $this->needsApproval()
-            ? app(OfferService::class)->propose($data, Filament::auth()->user(), $note)
-            : app(OfferService::class)->raise($data, Filament::auth()->user()?->employee));
+        return self::guarded('Offer could not be created', fn () => DB::transaction(function () use ($data, $note, $candidate): Model {
+            if ($candidate !== []) {
+                app(OfferService::class)->correctCandidate(CandidateApplication::query()->findOrFail($data['candidate_application_id']), $candidate, Filament::auth()->user());
+            }
+
+            return $this->needsApproval()
+                ? app(OfferService::class)->propose($data, Filament::auth()->user(), $note)
+                : app(OfferService::class)->raise($data, Filament::auth()->user()?->employee);
+        }));
     }
 
     protected function getCreateFormAction(): Action

@@ -97,7 +97,7 @@ test('the form works out the year from the month, the month from the year, and t
         ->assertSchemaStateSet(['fixed_salary' => 540000.0])
         ->fillForm(['offered_ctc' => 480000])
         ->assertSchemaStateSet(['monthly_ctc' => 40000.0, 'fixed_salary' => 420000.0])
-        ->fillForm(['offer_expiry' => now()->addWeek()->toDateString(), 'expected_joining_date' => now()->addMonth()->toDateString()])
+        ->fillForm(['offer_expiry' => now()->addWeek()->toDateString(), 'expected_joining_date' => now()->addMonth()->toDateString(), 'details_checked' => true])
         ->call('create')
         ->assertHasNoFormErrors();
 

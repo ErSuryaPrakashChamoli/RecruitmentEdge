@@ -8,6 +8,7 @@
  */
 
 import { nameCase } from './name-case';
+import { signaturePad } from './signature-pad';
 
 const form = document.getElementById('information-form');
 
@@ -489,54 +490,12 @@ function start() {
 
     const signature = (() => {
         const canvas = $('[data-signature]');
-        const pen = canvas.getContext('2d');
         const field = canvas.closest('[data-field]');
-        let drawn = 0;
-        let last = null;
+        const pad = signaturePad(canvas, { onEnd: () => { if (pad.signed()) say(field, ''); } });
 
-        // Its size is only known once the step is on the screen. A phone turned sideways keeps the drawing.
-        const fit = () => {
-            if (drawn > 0 || canvas.clientWidth === 0) return;
-            canvas.width = canvas.clientWidth * 2;
-            canvas.height = canvas.clientHeight * 2;
-            clear();
-        };
-        const clear = () => {
-            drawn = 0;
-            pen.fillStyle = '#fff';
-            pen.fillRect(0, 0, canvas.width, canvas.height);
-            Object.assign(pen, { strokeStyle: '#0b1f44', lineWidth: 5, lineCap: 'round', lineJoin: 'round' });
-        };
-        const point = (event) => {
-            const box = canvas.getBoundingClientRect();
+        $('[data-clear]').addEventListener('click', pad.clear);
 
-            return [((event.clientX - box.left) / box.width) * canvas.width, ((event.clientY - box.top) / box.height) * canvas.height];
-        };
-
-        canvas.addEventListener('pointerdown', (event) => {
-            canvas.setPointerCapture(event.pointerId);
-            last = point(event);
-        });
-        canvas.addEventListener('pointermove', (event) => {
-            if (last === null) return;
-            const to = point(event);
-            pen.beginPath();
-            pen.moveTo(...last);
-            pen.lineTo(...to);
-            pen.stroke();
-            drawn += Math.hypot(to[0] - last[0], to[1] - last[1]);
-            last = to;
-        });
-        ['pointerup', 'pointercancel'].forEach((name) => canvas.addEventListener(name, () => {
-            last = null;
-            if (signed()) say(field, '');
-        }));
-        $('[data-clear]').addEventListener('click', clear);
-
-        // A dot or a slip of the finger is not a signature.
-        const signed = () => drawn > 150;
-
-        return { fit, signed, blob: () => new Promise((resolve) => { canvas.toBlob(resolve, 'image/png'); }) };
+        return pad;
     })();
 
     /* What is written stays on this phone for three days, or until it is sent. Never the photo, the signature or the Aadhaar number. */

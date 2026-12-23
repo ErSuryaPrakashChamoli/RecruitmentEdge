@@ -306,7 +306,7 @@ describe('what the letter names', function (): void {
             ->and($this->letters->mergeTagValues($offer->fresh())['work_arrangement'])->toBe('Office-based');
     });
 
-    test('the address comes from the candidate\'s own form, which the offer form does not show', function (): void {
+    test('the address comes from the candidate\'s own form, which the offer form shows to be checked', function (): void {
         $sheet = CandidateInformationSheet::factory()->received()->create(['candidate_id' => $this->application->candidate_id]);
         $line = $sheet->details()['address']['present']['line'];
         $offer = offerWithFullLetter(['offer_letter_template_id' => fullLetter()->id, 'letter_details' => null]);
@@ -316,8 +316,8 @@ describe('what the letter names', function (): void {
 
         Livewire::test(EditOffer::class, ['record' => $offer->id])
             ->assertFormFieldVisible('letter_details.candidate_address')
-            ->assertSee('From the candidate\'s information form')
-            ->assertDontSee($line);
+            ->assertSee('From the information form: ')
+            ->assertSee($line);
     });
 
     test('own wording for one offer is checked too', function (): void {
@@ -405,6 +405,7 @@ describe('the forms', function (): void {
                 'offer_expiry' => now()->addDays(7)->toDateString(),
                 'expected_joining_date' => now()->addDays(20)->toDateString(),
                 'offer_letter_template_id' => $plain->id,
+                'details_checked' => true,
             ])
             ->assertFormFieldHidden('letter_details.signatory_1')
             ->set('data.offer_letter_template_id', $letter->id)

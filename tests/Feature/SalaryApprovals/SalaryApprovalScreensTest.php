@@ -124,6 +124,7 @@ test('a recruiter makes an offer and its salary goes to the approvers instead of
             'expected_joining_date' => now()->addWeeks(3)->toDateString(),
             'offered_ctc' => 600000,
             'approval_note' => 'Earns 5 lakh now',
+            'details_checked' => true,
         ])
         ->assertSee(['Send salary for approval', 'Send & create another', 'Reporting manager', 'Finance desk'])
         ->call('create')
@@ -203,6 +204,7 @@ test('after the last approval the recruiter releases the offer with the approved
         ->assertCanSeeTableRecords([$offer])
         ->mountAction(TestAction::make('releaseOffer')->table($offer))
         ->assertMountedActionModalSee(['exactly as approved', 'PF, own share'])
+        ->fillForm(['details_checked' => true])
         ->callMountedAction()
         ->assertNotified('Offer released');
 

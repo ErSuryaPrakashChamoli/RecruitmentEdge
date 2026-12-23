@@ -18,7 +18,7 @@ use LogicException;
  */
 #[Fillable([
     'offer_id', 'offer_revision_id', 'revision', 'source', 'offer_letter_template_id', 'offer_letter_template_version_id',
-    'file_path', 'sha256', 'size', 'issued_by', 'issued_at',
+    'file_path', 'signable_path', 'sha256', 'size', 'issued_by', 'issued_at',
 ])]
 class OfferLetter extends Model
 {

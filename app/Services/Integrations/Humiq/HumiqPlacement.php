@@ -53,10 +53,10 @@ final readonly class HumiqPlacement
         $codes = $company !== null ? ['company' => $company] : [];
         $unmatched = [];
         $gone = [];
-        $type = $requisition?->employment_type;
+        $type = $offer->offeredEmploymentType();
         $values = [
             'location' => $offer->location ?? $requisition?->location,
-            'department' => $requisition?->department,
+            'department' => $offer->offeredDepartment(),
             'designation' => $offer->designation ?? $requisition?->designation,
             'shift' => $joining?->shift ?? $requisition?->workShift,
         ];

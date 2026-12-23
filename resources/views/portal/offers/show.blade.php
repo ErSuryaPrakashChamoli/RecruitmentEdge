@@ -22,7 +22,7 @@
             </dl>
 
             @if ($letterUrl)
-                <a href="{{ $letterUrl }}" class="mt-5 inline-block rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted">Download the offer letter (PDF)</a>
+                <a href="{{ $letterUrl }}" target="_blank" rel="noopener" data-open-letter class="mt-5 inline-block rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted">Open the offer letter (PDF)</a>
             @else
                 <p class="mt-5 text-sm text-ink-muted">Your offer letter is not ready to download yet. Please open this page again in a few minutes, or ask your recruiter for it.</p>
             @endif
@@ -32,6 +32,16 @@
     @if ($blocker !== null)
         <x-portal.card :title="$accepted ? 'Offer accepted' : 'Nothing to answer'">
             <p class="text-sm">{{ $blocker }}@if ($accepted && $offer->accepted_at) {{ filled($offer->candidateApplication->candidate->email) ? 'Next, we email you a link to fill in your joining details and upload your documents.' : 'Your recruiter will contact you about joining.' }}@endif</p>
+
+            @if ($acceptance)
+                <p class="mt-3 text-sm text-ink-muted">You signed it on {{ $acceptance->signOff()->date() }}.</p>
+
+                @if ($signedLetterUrl)
+                    <a href="{{ $signedLetterUrl }}" class="mt-4 inline-block rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90">Download your signed offer letter (PDF)</a>
+                @elseif ($acceptance->signed_letter_status === \App\Models\OfferAcceptance::PENDING)
+                    <p class="mt-3 text-sm">Your signed copy of the letter is being made. Please open this page again in a few minutes to download it.</p>
+                @endif
+            @endif
         </x-portal.card>
     @elseif ($answerUrl === null)
         <x-portal.card title="Your answer" :description="'Please read the offer letter first. Before you accept or decline, we make sure that it is you: we email a code to '.$maskedEmail.'.'">
@@ -52,15 +62,35 @@
             <p class="mt-4 text-xs text-ink-muted">Not your email address? Please contact your recruiter.</p>
         </x-portal.card>
     @else
-        <x-portal.card title="Your answer" description="Please read the offer letter first. Your answer is final: to change it later, contact your recruiter.">
-            <form method="POST" action="{{ $answerUrl }}" class="flex flex-col gap-4">
+        <x-portal.card title="Accept and sign" description="Your answer is final: to change it later, contact your recruiter.">
+            <form method="POST" action="{{ $answerUrl }}" id="offer-signing" data-read="{{ $hasReadLetter ? 'yes' : 'no' }}" class="flex flex-col gap-5">
                 @csrf
                 <input type="hidden" name="answer" value="accept">
-                <label class="flex items-start gap-3 text-sm">
-                    <input type="checkbox" name="agree" value="1" required class="mt-0.5 size-4">
-                    <span>I have read the offer and I accept it.</span>
-                </label>
-                <button type="submit" class="self-start rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90">Accept the offer</button>
+                <input type="hidden" name="signature" data-signature-value>
+
+                <ol class="flex flex-col gap-5 text-sm">
+                    <li class="flex flex-col gap-1">
+                        <span class="font-medium">1. Read the offer letter</span>
+                        <span data-read-note class="text-ink-muted">{{ $hasReadLetter ? 'You have opened the letter. Read it to the end before you sign.' : 'Open the offer letter above and read it to the end.' }}</span>
+                    </li>
+                    <li class="flex flex-col gap-2">
+                        <span class="font-medium">2. Agree to its terms</span>
+                        <label class="flex items-start gap-3">
+                            <input type="checkbox" name="agree" value="1" required data-consent class="mt-0.5 size-5 shrink-0 accent-brand">
+                            <span>{{ $consent }}</span>
+                        </label>
+                        <p data-consent-problem role="alert" class="text-sm text-danger empty:hidden"></p>
+                    </li>
+                    <li data-signing class="flex flex-col gap-2">
+                        <span class="font-medium">3. Sign</span>
+                        <p class="text-ink-muted">Sign in the box with your finger or mouse. Your signature goes into your place to sign in the letter.</p>
+                        <canvas data-signature role="img" aria-label="Box to sign in with your finger or mouse" class="h-44 w-full touch-none rounded-lg border-2 border-dashed border-line bg-white"></canvas>
+                        <button type="button" data-clear class="self-start px-1 py-1 text-sm font-medium text-brand underline">Clear and sign again</button>
+                        <p data-problem role="alert" class="text-sm text-danger empty:hidden"></p>
+                    </li>
+                </ol>
+
+                <button type="submit" data-submit class="self-start rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90">Sign and accept the offer</button>
             </form>
 
             <details class="mt-6 border-t border-line pt-4">
@@ -76,5 +106,6 @@
                 </form>
             </details>
         </x-portal.card>
+        @vite(['resources/js/offer-signature.js'])
     @endif
 </x-portal.layout>

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Offers\Tables;
 
+use App\Enums\EmploymentType;
 use App\Enums\OfferLetterTemplateFormat;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
@@ -15,9 +16,11 @@ use App\Filament\Resources\Offers\Schemas\OfferSalaryFields;
 use App\Filament\Support\LetterDetailFields;
 use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\AuditLog;
+use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Location;
 use App\Models\Offer;
+use App\Models\OfferAcceptance;
 use App\Models\OfferLetterTemplate;
 use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
@@ -37,7 +40,9 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ExportAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -133,6 +138,7 @@ class OffersTable
                 self::customizeOfferLetterAction(),
                 self::requestRevisionAction(),
                 self::downloadOfferLetterAction(),
+                self::downloadSignedLetterAction(),
                 SalaryApprovalActions::open(),
                 SalaryApprovalActions::takeBack(),
                 EditAction::make(),
@@ -165,12 +171,14 @@ class OffersTable
                 && (bool) auth()->user()?->can('release', $record))
             ->requiresConfirmation()
             ->modalDescription(fn (Offer $record): string => (filled($record->candidateApplication->candidate->email)
-                ? "We email {$record->candidateApplication->candidate->email} a private link to read this offer and accept or decline it."
+                ? 'The candidate reads the offer through a private link, ticks that they agree to its terms and signs it there.'
                 : 'The candidate has no email address, so no link can be sent. Add it to their record first.')
                 .' From now on its terms change only through a revision.')
             ->modalWidth(Width::TwoExtraLarge)
             ->schema([
                 ...self::whatGoesOut(),
+                self::sendLinkChoice(),
+                self::detailsChecked(),
                 Textarea::make('remarks'),
             ])
             ->action(fn (Offer $record, array $data) => self::performStatusChange($record, OfferStatus::Released, $data));
@@ -240,6 +248,7 @@ class OffersTable
             TextEntry::make('letter')
                 ->label('Offer letter')
                 ->state(fn (Offer $record): string => app(OfferLetterRenderer::class)->letterName($record)),
+            self::letterSaysEntry(),
             TextEntry::make('letter_blanks')
                 ->label('Still blank in the letter')
                 ->state(fn (Offer $record): string => implode(', ', app(OfferLetterDetails::class)->missing($record)))
@@ -261,8 +270,101 @@ class OffersTable
         ];
     }
 
+    /**
+     * How the candidate gets the link to the offer: by email from RMS, or from whoever releases it, who copies it.
+     */
+    public static function sendLinkChoice(): Radio
+    {
+        return Radio::make('send_link')
+            ->label('Send the candidate the link')
+            ->options(fn (Offer|OfferRevision $record): array => [
+                'email' => 'By email from RMS, to '.(($record instanceof OfferRevision ? $record->offer : $record)->candidateApplication->candidate->email ?: 'the candidate'),
+                'myself' => 'I will send it myself: I copy the link after the release and send it on WhatsApp, by text or any other way',
+            ])
+            ->default('email')
+            ->required()
+            ->helperText('Either way the candidate opens the letter, ticks that they agree and signs it on the offer page. With a copied link they also give a code we email them.');
+    }
+
+    /**
+     * Whether the candidate gets the link by email, as chosen when the offer was released.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function emailsLink(array $data): bool
+    {
+        return ($data['send_link'] ?? 'email') !== 'myself';
+    }
+
+    /**
+     * Released without the email: whoever released it is reminded where the link is.
+     */
+    public static function linkToCopyNotice(): void
+    {
+        Notification::make()
+            ->title('Now send the candidate the link')
+            ->body('Use "Copy offer link" on this offer and send it on WhatsApp, by text or any other way. No email was sent.')
+            ->info()
+            ->persistent()
+            ->send();
+    }
+
+    private static function letterSaysEntry(): TextEntry
+    {
+        return TextEntry::make('letter_says')
+            ->label('What the letter says')
+            ->state(self::letterSays(...))
+            ->listWithLineBreaks()
+            ->helperText('Something wrong? Close this, open the offer and put it right first.');
+    }
+
+    /**
+     * The tick that whoever releases the offer has checked what the letter says; it is not saved.
+     */
+    private static function detailsChecked(): Checkbox
+    {
+        return Checkbox::make('details_checked')
+            ->label('I have checked what the letter says against the candidate\'s papers')
+            ->accepted()
+            ->validationMessages(['accepted' => 'Check what the letter says, then tick this.'])
+            ->dehydrated(false);
+    }
+
+    /**
+     * The details of the candidate and of the position as the letter will have them, to be checked before it goes out.
+     *
+     * @return array<int, string>
+     */
+    private static function letterSays(Offer $record): array
+    {
+        $says = app(OfferLetterRenderer::class)->mergeTagValues($record);
+        $lines = [
+            'Candidate' => $says['candidate_name'],
+            'Email' => $says['candidate_email'],
+            'Mobile' => $says['candidate_mobile'],
+            'Address' => $says['candidate_address'],
+            'Designation' => $says['designation'],
+            'Department' => $says['department'],
+            'Work location' => $says['work_location'],
+            'Employment type' => $says['employment_type'],
+            'Reporting to' => $says['reporting_manager'],
+            'Joining date' => $says['expected_joining_date'],
+            'Offer valid until' => $says['offer_valid_until'],
+            ...auth()->user()?->can('compensation.view') ? ['Offered CTC' => $says['offered_ctc']] : [],
+        ];
+
+        // A detail the letter has no place for is left out, as is the address where RMS has none.
+        return collect($lines)
+            ->reject(fn (string $value): bool => in_array($value, [OfferLetterDetails::BLANK, '—', ''], true))
+            ->map(fn (string $value, string $label): string => "{$label}: {$value}")
+            ->values()
+            ->all();
+    }
+
     public static function changeStatusAction(): Action
     {
+        $releasing = fn (Get $get): bool => $get('to_status') === OfferStatus::Released->value;
+
         return Action::make('changeStatus')
             ->label('Change Status')
             ->icon('heroicon-o-arrow-path')
@@ -280,6 +382,9 @@ class OffersTable
                     ->searchable()
                     ->visible(fn (Get $get) => $get('to_status') === OfferStatus::Rejected->value)
                     ->required(fn (Get $get) => $get('to_status') === OfferStatus::Rejected->value),
+                self::letterSaysEntry()->visible($releasing),
+                self::sendLinkChoice()->visible($releasing),
+                self::detailsChecked()->visible($releasing),
                 Textarea::make('remarks'),
             ])
             ->action(fn (Offer $record, array $data) => self::performStatusChange($record, OfferStatus::from($data['to_status']), $data));
@@ -398,7 +503,11 @@ class OffersTable
             ->schema(fn (): array => [
                 Grid::make(['default' => 1, 'md' => 2])->schema([
                     Select::make('designation_id')->label('Designation')->options(fn () => Designation::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live(),
+                    Select::make('department_id')->label('Department')->options(fn () => Department::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live()
+                        ->placeholder(fn (Offer $record): string => 'As on the requisition: '.($record->candidateApplication?->requisition?->department?->name ?? 'none')),
                     Select::make('location_id')->label('Location')->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))->searchable()->live(),
+                    Select::make('employment_type')->label('Employment type')->options(collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $type): array => [$type->value => $type->label()])->all())->live()
+                        ->placeholder(fn (Offer $record): string => 'As on the requisition: '.($record->candidateApplication?->requisition?->employment_type?->label() ?? 'none')),
                     ...OfferCompensationFields::make(revision: true),
                     DatePicker::make('offer_expiry')->label('Offer valid until'),
                     DatePicker::make('expected_joining_date')->live(),
@@ -478,6 +587,38 @@ class OffersTable
     }
 
     /**
+     * The copy of the letter with the candidate's signature, once they have accepted and signed it on the offer page.
+     */
+    public static function downloadSignedLetterAction(): Action
+    {
+        // Looked up for accepted offers only, so the list does not ask for every row.
+        $acceptance = fn (Offer $record): ?OfferAcceptance => $record->status === OfferStatus::Accepted ? app(OfferResponseService::class)->acceptanceOf($record) : null;
+
+        return Action::make('downloadSignedLetter')
+            ->label('Download Signed Letter')
+            ->icon('heroicon-o-pencil-square')
+            ->color('gray')
+            // Like the letter itself: it states the full CTC.
+            ->visible(fn (Offer $record): bool => $acceptance($record)?->signed_letter_status === OfferAcceptance::READY
+                && (bool) auth()->user()?->can('view', $record) && (bool) auth()->user()?->can('compensation.view'))
+            ->action(function (Offer $record) use ($acceptance): ?StreamedResponse {
+                $pdf = $acceptance($record)?->signedLetter();
+
+                if ($pdf === null) {
+                    Notification::make()->title('Signed letter not found')->body('The signed copy is missing or no longer matches what was signed. The issued letter is still there.')->danger()->send();
+
+                    return null;
+                }
+
+                AuditLog::record($record, 'offer_letter_downloaded', null, ['signed_by_candidate' => true, 'revision' => $acceptance($record)->revision, 'format' => 'pdf']);
+
+                return response()->streamDownload(function () use ($pdf): void {
+                    echo $pdf;
+                }, "signed-offer-letter-{$record->offer_code}.pdf", ['Content-Type' => 'application/pdf']);
+            });
+    }
+
+    /**
      * Released is only offered to users who may release (OfferPolicy::release), and where the approvers decide on the
      * salary, an offer goes on from there with "Send salary for approval" and "Release Offer" only.
      *
@@ -504,7 +645,7 @@ class OffersTable
     public static function performStatusChange(Offer $record, OfferStatus $to, array $data): void
     {
         try {
-            $to === OfferStatus::Released ? app(OfferService::class)->sendOut($record, auth()->user()?->employee, $data['remarks'] ?? null) : app(OfferService::class)->moveTo(
+            $to === OfferStatus::Released ? app(OfferService::class)->sendOut($record, auth()->user()?->employee, $data['remarks'] ?? null, self::emailsLink($data)) : app(OfferService::class)->moveTo(
                 $record,
                 $to,
                 auth()->user()?->employee,
@@ -528,5 +669,9 @@ class OffersTable
             ->title($to === OfferStatus::Released ? 'Offer released' : 'Offer status updated')
             ->success()
             ->send();
+
+        if ($to === OfferStatus::Released && ! self::emailsLink($data)) {
+            self::linkToCopyNotice();
+        }
     }
 }

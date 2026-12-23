@@ -23,6 +23,12 @@
     </style>
 </head>
 <body>
+    @if (filled($watermark ?? null))
+        {!! \App\Services\LetterWatermark::html($watermark) !!}
+    @endif
+    @if (filled($logo ?? null))
+        <p style="margin: 0 0 6px;">{!! \App\Services\LetterLogo::html($logo) !!}</p>
+    @endif
     <h1>{{ \App\Services\Branding::tenantLegalName() }}</h1>
     <p class="subtitle">Offer Letter &mdash; {{ $offer->offer_code }}</p>
 
@@ -36,7 +42,7 @@
         <tr><th>Offer Code</th><td>{{ $offer->offer_code }}</td></tr>
         <tr><th>Candidate</th><td>{{ $application?->candidate?->full_name }}</td></tr>
         <tr><th>Designation</th><td>{{ $designation?->name ?? '—' }}</td></tr>
-        <tr><th>Department</th><td>{{ $requisition?->department?->name ?? '—' }}</td></tr>
+        <tr><th>Department</th><td>{{ $offer->offeredDepartment()?->name ?? '—' }}</td></tr>
         <tr><th>Location</th><td>{{ $location?->name ?? '—' }}</td></tr>
         <tr><th>Offer Date</th><td>{{ $offer->offer_date?->format('d M Y') ?? '—' }}</td></tr>
         <tr><th>Expected Date of Joining</th><td>{{ $offer->expected_joining_date?->format('d M Y') ?? '—' }}</td></tr>

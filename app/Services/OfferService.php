@@ -80,6 +80,13 @@ class OfferService
      */
     public const string DECLINED_REMARK = 'Offer rejected';
 
+    /**
+     * What of the candidate is checked, and put right, while their offer is made.
+     *
+     * @var array<int, string>
+     */
+    public const array CANDIDATE_DETAILS = ['full_name', 'mobile', 'email'];
+
     public function __construct(
         private readonly StageTransitionService $stageTransitions,
         private readonly CandidateJoiningService $joinings,
@@ -202,6 +209,42 @@ class OfferService
     }
 
     /**
+     * The candidate's name, mobile and email as the recruiter checked them against the candidate's papers while making the
+     * offer, so that the letter says them right (owner, 2026-12-23). What differs is saved to the candidate, and only by
+     * somebody who may change the candidate.
+     *
+     * @param  array<string, mixed>  $details  self::CANDIDATE_DETAILS
+     */
+    public function correctCandidate(CandidateApplication $application, array $details, User $actor): void
+    {
+        $candidate = $application->candidate()->firstOrFail();
+        $typed = array_map(fn (mixed $value): string => trim((string) $value), array_intersect_key($details, array_flip(self::CANDIDATE_DETAILS)));
+        $changes = array_filter($typed, fn (string $value, string $key): bool => $value !== '' && $value !== (string) $candidate->getAttribute($key), ARRAY_FILTER_USE_BOTH);
+
+        if ($changes === []) {
+            return;
+        }
+
+        if (! $actor->can('update', $candidate)) {
+            throw new DomainException('You may not change this candidate\'s details. Ask whoever recruits them to put them right.');
+        }
+
+        if (isset($changes['mobile']) && ! PhoneNumber::isMobile($changes['mobile'])) {
+            throw new DomainException(PhoneNumber::message());
+        }
+
+        if (isset($changes['email']) && filter_var($changes['email'], FILTER_VALIDATE_EMAIL) === false) {
+            throw new DomainException('The candidate\'s email address is not a valid one.');
+        }
+
+        $candidate->update([
+            ...$changes,
+            ...isset($changes['full_name']) ? ['full_name' => NameCase::person($changes['full_name'])] : [],
+            ...isset($changes['mobile']) ? ['mobile' => PhoneNumber::stored($changes['mobile'])] : [],
+        ]);
+    }
+
+    /**
      * "Send salary for approval" on a new offer: it stays a draft, and the candidate where they are, until the levels have
      * approved its salary.
      *
@@ -280,12 +323,14 @@ class OfferService
 
     /**
      * An offer whose salary is approved goes to the candidate, whether or not it was initiated before.
+     *
+     * @param  bool  $emailLink  false when whoever releases it sends the candidate the link themselves (owner, 2026-12-23)
      */
-    public function sendOut(Offer $offer, ?Employee $actor = null, ?string $remarks = null): Offer
+    public function sendOut(Offer $offer, ?Employee $actor = null, ?string $remarks = null, bool $emailLink = true): Offer
     {
         $requisitionId = $offer->candidateApplication->requisition_id;
 
-        return DB::transaction(function () use ($offer, $actor, $remarks, $requisitionId): Offer {
+        return DB::transaction(function () use ($offer, $actor, $remarks, $requisitionId, $emailLink): Offer {
             $this->openings->lock($requisitionId);
             RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
             RowLock::fresh($offer);
@@ -294,7 +339,7 @@ class OfferService
                 $this->moveTo($offer, OfferStatus::Initiated, $actor);
             }
 
-            return $this->moveTo($offer, OfferStatus::Released, $actor, $remarks);
+            return $this->moveTo($offer, OfferStatus::Released, $actor, $remarks, emailLink: $emailLink);
         });
     }
 
@@ -313,6 +358,7 @@ class OfferService
         ?Employee $actor = null,
         ?string $remarks = null,
         ?RecruitmentRejectionReason $rejectionReason = null,
+        bool $emailLink = true,
     ): Offer {
         if ($to === OfferStatus::Released && ! $this->canRelease($actor) && ! ($offer->hasApprovedSalary() && $actor?->user?->can('release', $offer))) {
             throw new DomainException('Releasing an offer requires the offers.release permission.');
@@ -329,7 +375,7 @@ class OfferService
         };
         $requisitionId = $openingStep !== null ? $offer->candidateApplication->requisition_id : null;
 
-        return DB::transaction(fn (): Offer => LifecycleGuard::allow(function () use ($offer, $to, $actor, $remarks, $rejectionReason, $openingStep, $requisitionId): Offer {
+        return DB::transaction(fn (): Offer => LifecycleGuard::allow(function () use ($offer, $to, $actor, $remarks, $rejectionReason, $openingStep, $requisitionId, $emailLink): Offer {
             $this->openings->lock($requisitionId);
             // Phase 8.7 (D8.7-005): decide on the offer's current status under its row lock, so two
             // concurrent moves (a double click, the candidate portal and a recruiter) cannot both
@@ -397,7 +443,7 @@ class OfferService
             if ($to === OfferStatus::Released) {
                 // Phase 8.6 (D8.6-010): the letter is issued with the release and served from storage.
                 $this->letters->issue($offer, null, $actor?->id);
-                OfferReleased::dispatch($offer);
+                OfferReleased::dispatch($offer, $emailLink);
             }
 
             // The HumIQ outbox event commits with this move (or not at all); recording never fails the move.
@@ -617,7 +663,7 @@ class OfferService
      * release. The revised terms become the offer's terms; the previous release is kept as a
      * superseded revision. The offer stays Released and awaits the candidate's answer again.
      */
-    public function releaseRevision(OfferRevision $revision, User $actor, ?string $remarks = null): OfferRevision
+    public function releaseRevision(OfferRevision $revision, User $actor, ?string $remarks = null, bool $emailLink = true): OfferRevision
     {
         $offer = $revision->offer;
 
@@ -625,7 +671,7 @@ class OfferService
             throw new DomainException('Releasing a revised offer requires the offers.release permission.');
         }
 
-        return DB::transaction(fn (): OfferRevision => LifecycleGuard::allow(function () use ($revision, $offer, $actor, $remarks): OfferRevision {
+        return DB::transaction(fn (): OfferRevision => LifecycleGuard::allow(function () use ($revision, $offer, $actor, $remarks, $emailLink): OfferRevision {
             // Phase 8.9 (P89-DQ-004): lock the offer (after its application) and decide on its latest
             // committed status — an acceptance that commits while this release waits is seen here, so
             // revised terms and a new letter are never written onto an accepted offer.
@@ -672,7 +718,7 @@ class OfferService
 
             $this->humiq->offerRevised($offer);
 
-            OfferRevisionReleased::dispatch($offer->id, $current->id, $current->revision, $actor->id);
+            OfferRevisionReleased::dispatch($offer->id, $current->id, $current->revision, $actor->id, $emailLink);
 
             return $current;
         }));

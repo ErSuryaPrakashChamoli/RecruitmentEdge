@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\EmploymentType;
 use App\Enums\OfferStatus;
 use App\Enums\SalaryApprovalStatus;
 use App\Models\Casts\StoredJson;
@@ -22,6 +23,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'offer_code',
     'candidate_application_id',
     'designation_id',
+    'department_id',
+    'employment_type',
     'location_id',
     'offered_ctc',
     'fixed_salary',
@@ -58,7 +61,7 @@ class Offer extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
+    public const array TERMS = ['designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
 
     /**
      * Compensation figures — recorded as changed in the audit log, never copied into it.
@@ -112,6 +115,7 @@ class Offer extends Model
     {
         return [
             'status' => OfferStatus::class,
+            'employment_type' => EmploymentType::class,
             'offered_ctc' => 'decimal:2',
             'fixed_salary' => 'decimal:2',
             'variable_salary' => 'decimal:2',
@@ -187,6 +191,32 @@ class Offer extends Model
     }
 
     /**
+     * The department chosen for this offer; none means the requisition's (offeredDepartment()).
+     *
+     * @return BelongsTo<Department, $this>
+     */
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class)->withTrashed();
+    }
+
+    /**
+     * The department the candidate joins: the offer's own, else the requisition's (owner, 2026-12-23).
+     */
+    public function offeredDepartment(): ?Department
+    {
+        return $this->department ?? $this->candidateApplication?->requisition?->department;
+    }
+
+    /**
+     * The employment type the candidate is offered: the offer's own, else the requisition's.
+     */
+    public function offeredEmploymentType(): ?EmploymentType
+    {
+        return $this->employment_type ?? $this->candidateApplication?->requisition?->employment_type;
+    }
+
+    /**
      * The salary structure chosen for this offer; none means the one for its position (Salary\OfferSalary).
      *
      * @return BelongsTo<SalaryStructure, $this>
@@ -248,6 +278,7 @@ class Offer extends Model
     {
         return [
             'designation_id' => Designation::class,
+            'department_id' => Department::class,
             'location_id' => Location::class,
         ];
     }

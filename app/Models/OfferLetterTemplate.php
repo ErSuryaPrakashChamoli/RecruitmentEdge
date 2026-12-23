@@ -29,6 +29,9 @@ use Illuminate\Support\Str;
  * fallback for every offer, so it can never be deleted or deactivated; its file can still be
  * replaced or restored.
  *
+ * A letter can carry the company's logo (logo_path, a picture on the private disk) and, unless switched off, a watermark of
+ * the company's name and "Confidential" across every page (owner, 2026-12-23).
+ *
  * A letter that names terms RMS has no field for (probation, notice) keeps their usual values in letter_details, and with
  * them who usually signs it for the company: as many people as company_signatures says. See OfferLetterDetails.
  *
@@ -40,7 +43,7 @@ use Illuminate\Support\Str;
  * too), and a superseded Word file is kept, never deleted. A template that offers or issued letters
  * refer to, or that has version history, is deactivated rather than deleted.
  */
-#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'design', 'footer', 'letter_details', 'company_signatures', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
+#[Fillable(['name', 'format', 'body', 'file_path', 'applies_to', 'attach_breakup', 'design', 'footer', 'logo_path', 'watermark', 'letter_details', 'company_signatures', 'is_default', 'is_active', 'is_system', 'version', 'created_by'])]
 class OfferLetterTemplate extends Model
 {
     /** @use HasFactory<OfferLetterTemplateFactory> */
@@ -49,12 +52,17 @@ class OfferLetterTemplate extends Model
     /**
      * @var array<string, mixed>
      */
-    protected $attributes = ['attach_breakup' => true, 'design' => 'plain'];
+    protected $attributes = ['attach_breakup' => true, 'design' => 'plain', 'watermark' => true];
 
     /**
      * Directory on the local (private) disk where Word template files are stored.
      */
     public const FILE_DIRECTORY = 'offer-letter-templates';
+
+    /**
+     * Where the logos of letters are kept, inside the organisation's own folder on the local (private) disk.
+     */
+    public const LOGO_AREA = 'offer-letter-logos';
 
     /**
      * The attributes whose change is a new version of the letter's content.
@@ -97,6 +105,11 @@ class OfferLetterTemplate extends Model
         });
 
         static::updated(function (OfferLetterTemplate $template): void {
+            // Letters already issued carry the picture in their PDF. Before the version is saved, which forgets the old path.
+            if ($template->wasChanged('logo_path') && filled($old = $template->getOriginal('logo_path'))) {
+                Storage::disk('local')->delete($old);
+            }
+
             if ($template->wasChanged(self::CONTENT_ATTRIBUTES)) {
                 $template->ensureCurrentVersion();
             }
@@ -113,9 +126,7 @@ class OfferLetterTemplate extends Model
         });
 
         static::deleted(function (OfferLetterTemplate $template): void {
-            if (filled($template->file_path)) {
-                Storage::disk('local')->delete($template->file_path);
-            }
+            Storage::disk('local')->delete(array_values(array_filter([$template->file_path, $template->logo_path])));
         });
     }
 
@@ -173,6 +184,7 @@ class OfferLetterTemplate extends Model
             'design' => OfferLetterDesign::class,
             'letter_details' => StoredJson::class,
             'company_signatures' => 'integer',
+            'watermark' => 'boolean',
             'is_default' => 'boolean',
             'is_active' => 'boolean',
             'is_system' => 'boolean',
@@ -219,6 +231,14 @@ class OfferLetterTemplate extends Model
     public function hasFile(): bool
     {
         return filled($this->file_path) && Storage::disk('local')->exists($this->file_path);
+    }
+
+    /**
+     * The file of the letter's logo, or null when it has none.
+     */
+    public function logoFile(): ?string
+    {
+        return filled($this->logo_path) && Storage::disk('local')->exists($this->logo_path) ? Storage::disk('local')->path($this->logo_path) : null;
     }
 
     public function absoluteFilePath(): string

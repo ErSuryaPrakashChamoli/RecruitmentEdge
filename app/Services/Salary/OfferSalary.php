@@ -35,7 +35,7 @@ final class OfferSalary
      *
      * @var array<int, string>
      */
-    public const array DEPENDS_ON = ['designation_id', 'location_id', 'offered_ctc', 'variable_salary', 'salary_structure_id', 'salary_options', 'expected_joining_date'];
+    public const array DEPENDS_ON = ['designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'variable_salary', 'salary_structure_id', 'salary_options', 'expected_joining_date'];
 
     /**
      * What is chosen for HumIQ and a formula can read, by the offer's column. No terms: once the offer is released a change
@@ -334,7 +334,7 @@ final class OfferSalary
      */
     private function position(array $terms, ?CandidateApplication $application): OfferPosition
     {
-        return OfferPosition::forTerms($application, $terms['designation_id'] ?? null, $terms['location_id'] ?? null);
+        return OfferPosition::forTerms($application, $terms);
     }
 
     /**

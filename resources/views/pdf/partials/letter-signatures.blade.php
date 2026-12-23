@@ -10,6 +10,9 @@
                     <div style="height: 48px; padding-top: 4px;">
                         @if ($side['picture'] !== null)
                             <img src="data:image/png;base64,{{ base64_encode((string) file_get_contents($side['picture'])) }}" alt="Signature of {{ $side['fields']['Name'] }}" style="width: {{ $width }}px; height: {{ $height }}px; margin-top: {{ 48 - $height }}px;">
+                        @elseif (isset($side['mark']))
+                            {{-- Where the candidate's signature goes once they sign (OfferLetterRenderer::withCandidate()). --}}
+                            {{ $side['mark'] }}
                         @endif
                     </div>
                     <p style="border-top: 1px solid #1f2937; width: 170px; margin: 0; padding: 4px 0 0; font-weight: bold;">{{ $side['line'] }}</p>

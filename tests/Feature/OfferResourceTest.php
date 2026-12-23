@@ -57,7 +57,7 @@ test('a user with offers.release can release an offer from the table', function 
     expect(OffersTable::statusOptionsFor($this->offer))->toHaveKey(OfferStatus::Released->value);
 
     Livewire::test(ListOffers::class)
-        ->callAction(TestAction::make('releaseOffer')->table($this->offer), data: ['remarks' => 'Approved by manager'])
+        ->callAction(TestAction::make('releaseOffer')->table($this->offer), data: ['remarks' => 'Approved by manager', 'details_checked' => true])
         ->assertNotified('Offer released');
 
     expect($this->offer->refresh()->status)->toBe(OfferStatus::Released)
@@ -69,7 +69,7 @@ test('a service rule violation while releasing shows a notification instead of a
     lifecycleFixture(fn () => $this->application->forceFill(['status' => ApplicationStatus::Rejected])->save());
 
     Livewire::test(ListOffers::class)
-        ->callAction(TestAction::make('releaseOffer')->table($this->offer))
+        ->callAction(TestAction::make('releaseOffer')->table($this->offer), data: ['details_checked' => true])
         ->assertNotified('Offer status could not be changed');
 
     expect($this->offer->refresh()->status)->toBe(OfferStatus::Initiated);
@@ -98,6 +98,7 @@ test('creating an offer from the panel initiates it and writes its status histor
             'offer_expiry' => now()->addDays(7)->toDateString(),
             'expected_joining_date' => now()->addMonth()->toDateString(),
             'offered_ctc' => 750000,
+            'details_checked' => true,
         ])
         ->call('create')
         ->assertHasNoFormErrors();

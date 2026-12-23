@@ -42,6 +42,7 @@ function offerFormWith(int $applicationId, int $locationId): array
         'offer_expiry' => now()->addDays(7)->toDateString(),
         'expected_joining_date' => '2027-02-01',
         'offered_ctc' => 600000,
+        'details_checked' => true,
     ];
 }
 
@@ -137,6 +138,7 @@ test('the release window shows the letter and the salary the candidate is about 
     Livewire::test(ListOffers::class)
         ->mountAction(TestAction::make('releaseOffer')->table($offer))
         ->assertMountedActionModalSee(['Letter for Bengaluru', 'House rent allowance', 'Take-home'])
+        ->fillForm(['details_checked' => true])
         ->callMountedAction()
         ->assertNotified('Offer released');
 
@@ -145,7 +147,7 @@ test('the release window shows the letter and the salary the candidate is about 
 
 test('a revision starts from the terms in force and carries its own breakup', function (): void {
     $offer = Offer::factory()->create(['candidate_application_id' => $this->application->id, 'location_id' => $this->bengaluru->id, 'status' => OfferStatus::Initiated, 'offered_ctc' => 600000, 'salary_options' => ['given' => ['gratuity' => false]]]);
-    Livewire::test(ListOffers::class)->callAction(TestAction::make('releaseOffer')->table($offer));
+    Livewire::test(ListOffers::class)->callAction(TestAction::make('releaseOffer')->table($offer), data: ['details_checked' => true]);
 
     Livewire::test(ListOffers::class)
         ->callAction(TestAction::make('requestRevision')->table($offer->refresh()), data: ['offered_ctc' => 900000, 'reason' => 'Counter offer'])

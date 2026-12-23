@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\EmploymentType;
 use App\Enums\OfferRevisionStatus;
 use App\Models\Casts\StoredJson;
 use App\Models\Concerns\BelongsToTenant;
 use App\Services\Salary\SalaryBreakup;
 use App\Services\SalaryApprovals\OfferedSalary;
+use BackedEnum;
 use Database\Factories\OfferRevisionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,7 +24,7 @@ use LogicException;
  * they may still change that (SalaryApprovals, which keeps what each of them changed).
  */
 #[Fillable([
-    'offer_id', 'revision', 'status', 'designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary',
+    'offer_id', 'revision', 'status', 'designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary',
     'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details', 'reason', 'requested_by', 'decided_by', 'decided_at',
 ])]
 class OfferRevision extends Model
@@ -35,7 +37,7 @@ class OfferRevision extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
+    public const array TERMS = ['designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
 
     /**
      * @var array<int, string>
@@ -51,6 +53,7 @@ class OfferRevision extends Model
     {
         return [
             'status' => OfferRevisionStatus::class,
+            'employment_type' => EmploymentType::class,
             'offered_ctc' => 'decimal:2',
             'fixed_salary' => 'decimal:2',
             'variable_salary' => 'decimal:2',
@@ -100,6 +103,14 @@ class OfferRevision extends Model
     }
 
     /**
+     * @return BelongsTo<Department, $this>
+     */
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class)->withTrashed();
+    }
+
+    /**
      * The request to approve its salary; none where it changes no pay, or where salaries need no approval.
      *
      * @return HasOne<SalaryApproval, $this>
@@ -124,9 +135,11 @@ class OfferRevision extends Model
      */
     public static function differences(array $first, array $second): array
     {
+        $text = fn (mixed $value): string => $value instanceof BackedEnum ? (string) $value->value : (string) ($value ?? '');
+
         return array_values(array_filter(self::TERMS, fn (string $term): bool => in_array($term, self::STORED_AS_JSON, true)
             ? ! StoredJson::same($first[$term] ?? null, $second[$term] ?? null)
-            : (string) ($first[$term] ?? '') !== (string) ($second[$term] ?? '')));
+            : $text($first[$term] ?? null) !== $text($second[$term] ?? null)));
     }
 
     /**

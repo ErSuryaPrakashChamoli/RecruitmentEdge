@@ -156,13 +156,14 @@ class LetterDetailFields
     }
 
     /**
-     * What the letter says when the field stays empty. The address is the candidate's own, so it is not shown here.
+     * What the letter says when the field stays empty. The address from the candidate's information form is shown too, so
+     * that it is checked before the letter goes out (owner, 2026-12-23).
      */
     private static function placeholder(string $key, ?string $automatic): ?string
     {
         return match (true) {
             $automatic === null => OfferLetterDetails::FIELDS[$key]['example'] ?? (isset(OfferLetterDetails::FIELDS[$key]['signs']) ? 'Choose who signs' : null),
-            $key === 'candidate_address' => 'From the candidate\'s information form',
+            $key === 'candidate_address' => "From the information form: {$automatic}",
             // A list shows its placeholder like a choice, so it says what it is.
             $key === 'work_arrangement', isset(OfferLetterDetails::FIELDS[$key]['signs']) => "Usual: {$automatic}",
             isset(OfferLetterDetails::FIELDS[$key]['unit']) => (string) (int) $automatic,
@@ -177,14 +178,15 @@ class LetterDetailFields
     {
         self::$worked ??= new WeakMap;
         $offer = $record instanceof Offer ? $record : null;
-        $form = [$get('offer_letter_template_id'), $offer === null ? $get('candidate_application_id') : null, $get('designation_id'), $get('location_id')];
+        $position = OfferCompensationFields::positionTerms($get, $record);
+        $form = [$get('offer_letter_template_id'), $offer === null ? $get('candidate_application_id') : null, $position['designation_id'] ?? null, $position['location_id'] ?? null, $position['department_id'] ?? null, $position['employment_type'] ?? null];
         $key = json_encode($form);
         $worked = self::$worked[$livewire] ?? [];
 
         if (! isset($worked[$key])) {
             $application = OfferCompensationFields::application($get, $record);
             $chosen = filled($form[0]) ? OfferLetterTemplate::query()->where('is_active', true)->find($form[0]) : null;
-            $template = $chosen ?? OfferLetterTemplate::for(OfferPosition::forTerms($application, $form[2], $form[3]));
+            $template = $chosen ?? OfferLetterTemplate::for(OfferPosition::forTerms($application, $position));
             $location = filled($form[3]) ? Location::withTrashed()->find($form[3]) : null;
             $details = app(OfferLetterDetails::class);
 
