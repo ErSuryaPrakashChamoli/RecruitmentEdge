@@ -87,7 +87,7 @@ test('the recruiter hears what somebody else decided about their candidate', fun
     $this->stages->reactivate($this->application, $this->manager->employee);
     $this->stages->reject($this->application, RecruitmentRejectionReason::factory()->create(['name' => 'Skill mismatch']), $this->manager->employee);
 
-    expect(bellOf($this->recruiter))->toBe([
+    expect(bellOf($this->recruiter))->toEqual([
         'Candidate put on hold' => "Asha Verma, for REQ-1 (Sales Executive), was put on hold by {$by}. Reason: Waiting for budget.",
         'Candidate is active again' => 'Asha Verma, for REQ-1 (Sales Executive), is active again. Stage: Sourced.',
         'Candidate rejected' => "Asha Verma, for REQ-1 (Sales Executive), was rejected by {$by}. Reason: Skill mismatch.",

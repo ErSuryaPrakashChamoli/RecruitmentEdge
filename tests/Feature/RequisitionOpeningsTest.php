@@ -88,7 +88,7 @@ function openingsApplication(RecruitmentRequisition $requisition, User $recruite
  */
 function openingsAlerts(User $user): array
 {
-    return $user->notifications()->where('data->title', 'like', '[Requisitions]%')->oldest()->get()->map(fn ($notification): string => $notification->data['title'].' '.$notification->data['body'])->all();
+    return $user->notifications()->where('data->title', 'like', '[Requisitions]%')->reorder('created_at')->get()->map(fn ($notification): string => $notification->data['title'].' '.$notification->data['body'])->all();
 }
 
 test('who takes up an opening, and how far they have come', function (CandidateStage $stage, ?OfferStatus $offer, ?JoiningStatus $joining, ApplicationStatus $status, ?OpeningStep $step): void {
@@ -303,6 +303,7 @@ describe('the recruiters are told', function (): void {
         expect(openingsAlerts($this->vikram))->toBe([]);
 
         $this->transitions->transitionTo($second, CandidateStage::Selected, $this->rina->employee);
+        $this->travel(1)->seconds();
         $this->transitions->reject($second, RecruitmentRejectionReason::factory()->create(), $this->rina->employee);
         $this->transitions->reject($first, RecruitmentRejectionReason::factory()->create(), $this->rina->employee);
 

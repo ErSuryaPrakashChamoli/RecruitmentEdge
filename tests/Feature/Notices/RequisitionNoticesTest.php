@@ -56,7 +56,7 @@ test('the requester is told that the requisition was approved, or why it came ba
     $this->approvals->approve($approved, $chro->employee);
     $this->approvals->sendBackToDraft($returned, $chro->employee, 'Budget is for one person');
 
-    expect(bellOf($requester))->toBe([
+    expect(bellOf($requester))->toEqual([
         'Requisition approved' => 'REQ-1 (Sales Executive) was approved. Open it so that recruiting can start.',
         'Requisition sent back to you' => 'REQ-2 (Sales Executive) was not approved. Change it and submit it again. Reason: Budget is for one person.',
     ])->and(bellOf($chro))->toBe([]);
@@ -88,7 +88,7 @@ test('the team hears why a running requisition stopped and that it goes on, and 
     $this->approvals->resume($requisition, $manager->employee);
     $this->approvals->close($requisition, $manager->employee, 'Hired internally');
 
-    expect(bellOf($recruiter))->toBe([
+    expect(bellOf($recruiter))->toEqual([
         'Requisition put on hold' => 'REQ-1 (Sales Executive) is on hold. Nobody new can be added to it for now. Reason: Budget review.',
         'Requisition is open again' => 'REQ-1 (Sales Executive) is no longer on hold. Continue with its candidates.',
         'Requisition closed' => 'REQ-1 (Sales Executive) is closed. Reason: Hired internally.',
