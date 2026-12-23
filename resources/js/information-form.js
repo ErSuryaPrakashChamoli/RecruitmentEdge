@@ -658,11 +658,37 @@ function start() {
         return post(url, data, true);
     }
 
+    // A resume the phone no longer lets the page read (picked from Google Drive or WhatsApp, or changed since it was chosen)
+    // would stop the whole upload as if there were no connection. It is read first, and sent from that copy; when it
+    // cannot be read, the candidate is asked to choose it again. The box is emptied, as the browser tells nothing when
+    // the same file is chosen once more. False: not readable, nothing is sent.
+    async function readResume() {
+        const file = resume();
+        if (!file) return null;
+
+        try {
+            return new File([await file.arrayBuffer()], file.name, { type: file.type });
+        } catch {
+            $('[data-resume]').value = '';
+            const field = $('[data-resume]').closest('[data-field]');
+            const step = field.closest('[data-step]');
+            if (step !== current) show(step);
+            say(field, 'Your resume could not be opened. Please choose it again.');
+            field.scrollIntoView({ block: 'center' });
+            problem.textContent = 'Please choose your resume again, then send the form.';
+
+            return false;
+        }
+    }
+
     async function send() {
+        const resumeCopy = await readResume();
+        if (resumeCopy === false) return;
+
         const data = new FormData(form);
         if (photo) data.set('photo', photo, 'photo.jpg');
         data.set('signature', await signature.blob(), 'signature.png');
-        if (resume()) data.set('resume', resume(), resume().name);
+        if (resumeCopy) data.set('resume', resumeCopy, resumeCopy.name);
 
         const response = await post(form.action, data);
         const answer = await response.json().catch(() => ({}));
