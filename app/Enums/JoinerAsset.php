@@ -40,6 +40,21 @@ enum JoinerAsset: string
     }
 
     /**
+     * The kind of asset, as the asset team groups what an employee holds.
+     */
+    public function category(): string
+    {
+        return match ($this) {
+            self::Laptop, self::Desktop, self::Monitor, self::Headset => 'IT equipment',
+            self::MobilePhone, self::SimCard => 'Phone',
+            self::EmailAccount, self::SystemAccess => 'Accounts',
+            self::IdCard, self::AccessCard => 'ID and access cards',
+            self::Seat => 'Workspace',
+            self::Other => 'Other',
+        };
+    }
+
+    /**
      * @return array<string, string>
      */
     public static function options(): array

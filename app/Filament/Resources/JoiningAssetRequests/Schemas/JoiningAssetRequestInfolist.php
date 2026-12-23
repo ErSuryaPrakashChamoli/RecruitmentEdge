@@ -6,6 +6,7 @@ use App\Enums\AssetRequestStatus;
 use App\Enums\HireSeparationStatus;
 use App\Enums\JoiningStatus;
 use App\Filament\Resources\JoiningAssetRequests\Tables\JoiningAssetRequestsTable;
+use App\Filament\Support\JoinerColumns;
 use App\Models\JoiningAssetRequest;
 use App\Services\Metrics\MetricPeriod;
 use Filament\Infolists\Components\TextEntry;
@@ -14,9 +15,10 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
 /**
- * What the asset team reads about one new joiner: who, when, which team and manager, what was asked for and given, and
- * what became of it; once the person leaves, the separation's state, reason and last working day. Nothing about pay,
- * contact details, documents or the remarks of a separation.
+ * What the asset team reads about one new joiner: who (with the photo of their information form), when, which department,
+ * HumIQ team and manager, their employee ID and official email, what was asked for and given, and what became of it;
+ * once the person leaves, the separation's state, reason and last working day. Nothing about pay, contact details, other
+ * documents or the remarks of a separation.
  */
 class JoiningAssetRequestInfolist
 {
@@ -37,15 +39,26 @@ class JoiningAssetRequestInfolist
                     TextEntry::make('separation.days_served')->label('Days after joining'),
                 ]),
             Section::make('New joiner')->columns(['default' => 2, 'lg' => 4])->schema([
+                TextEntry::make('photo')->hiddenLabel()
+                    ->visible(fn (JoiningAssetRequest $record): bool => JoinerColumns::photoUrl($record->joining) !== null)
+                    ->html()
+                    ->state(fn (JoiningAssetRequest $record): string => '<img src="'.e((string) JoinerColumns::photoUrl($record->joining)).'" alt="Photo" style="width: 6rem; height: 6rem; border-radius: 0.5rem; object-fit: cover">'),
                 TextEntry::make('joining.candidateApplication.candidate.full_name')->label('Name'),
                 TextEntry::make('position')->label('Position')
                     ->state(fn (JoiningAssetRequest $record): ?string => $record->joining->candidateApplication->requisition?->designation?->name)
                     ->placeholder('—'),
-                TextEntry::make('team')->label('Team')
+                TextEntry::make('employee_code')->label('Employee ID')
+                    ->state(fn (JoiningAssetRequest $record): ?string => $record->joining->employeeCode())
+                    ->placeholder('Not given yet'),
+                TextEntry::make('official_email')->label('Official email')->placeholder('—')->copyable(),
+                TextEntry::make('department')->label('Department')
                     ->state(fn (JoiningAssetRequest $record): ?string => collect([
                         $record->joining->candidateApplication->requisition?->department?->name,
                         $record->joining->candidateApplication->requisition?->location?->name,
                     ])->filter()->implode(', ') ?: null)
+                    ->placeholder('—'),
+                TextEntry::make('humiq_team')->label('Team')
+                    ->state(fn (JoiningAssetRequest $record): ?string => $record->joining->humiqChoiceName('team'))
                     ->placeholder('—'),
                 TextEntry::make('reports_to')->label('Reports to')
                     ->state(fn (JoiningAssetRequest $record): ?string => $record->joining->managerOnJoining()?->fullName())

@@ -100,34 +100,91 @@ class JoinerAssetActions
             ->modalHeading(fn (JoiningAssetRequest $record): string => 'Assets ready for '.($record->joining?->candidateApplication?->candidate?->full_name ?? 'the new joiner'))
             ->modalDescription('The recruiter is told, and can then complete the joining.')
             ->modalSubmitActionLabel('Assets are ready')
-            ->fillForm(fn (JoiningAssetRequest $record): array => [
-                'allocated' => collect($record->items ?? [])->map(fn (array $item): array => [
-                    'asset' => (JoinerAsset::tryFrom((string) ($item['asset'] ?? ''))?->label() ?? 'Other').(filled($item['details'] ?? null) ? " ({$item['details']})" : ''),
-                    'given' => $item['allocated'] ?? null,
-                ])->all(),
-            ])
+            ->fillForm(fn (JoiningAssetRequest $record): array => self::handoverFill($record))
             ->schema([
-                Repeater::make('allocated')
-                    ->label('What was given')
-                    ->helperText('Optional: the asset tag, serial number or account for each, so that it can be taken back later.')
-                    ->addable(false)
-                    ->deletable(false)
-                    ->reorderable(false)
-                    ->table([TableColumn::make('Asset'), TableColumn::make('Given')])
-                    ->compact()
-                    ->schema([
-                        TextInput::make('asset')->label('Asset')->disabled()->dehydrated(false),
-                        TextInput::make('given')->label('Given')->placeholder('e.g. Dell Latitude 5420, SN 4411')->maxLength(200),
-                    ]),
+                self::givenRepeater(),
+                self::officialEmailInput(),
                 Textarea::make('note')->label('Note for the recruiter')->placeholder('Optional, e.g. where to collect them')->rows(2)->maxLength(1000),
             ])
             ->action(function (JoiningAssetRequest $record, array $data): void {
-                $given = collect($data['allocated'] ?? [])->values()->map(fn (array $row): ?string => $row['given'] ?? null)->all();
-
-                self::guarded('Not saved', fn () => app(JoiningAssetService::class)->markReady($record, self::user(), $given, $data['note'] ?? null));
+                self::guarded('Not saved', fn () => app(JoiningAssetService::class)->markReady($record, self::user(), self::given($data), $data['note'] ?? null, $data['official_email'] ?? null));
 
                 Notification::make()->title('Marked ready')->body('The recruiter has been told.')->success()->send();
             });
+    }
+
+    /**
+     * For the asset team, once the assets are ready: put right what was given (a serial number noted later) or add the
+     * official email set up after the first day.
+     */
+    public static function updateHandoverAction(): Action
+    {
+        return Action::make('updateHandover')
+            ->label('Update what was given')
+            ->icon(Heroicon::OutlinedPencilSquare)
+            ->color('gray')
+            ->visible(fn (JoiningAssetRequest $record): bool => $record->status === AssetRequestStatus::Ready && (bool) auth()->user()?->can('prepare', $record))
+            ->modalHeading(fn (JoiningAssetRequest $record): string => 'What '.($record->joining?->candidateApplication?->candidate?->full_name ?? 'the person').' was given')
+            ->modalDescription('Kept with the assets they hold, so that they can be taken back when they leave. Nobody is notified.')
+            ->modalSubmitActionLabel('Save')
+            ->fillForm(fn (JoiningAssetRequest $record): array => self::handoverFill($record))
+            ->schema([self::givenRepeater(), self::officialEmailInput()])
+            ->action(function (JoiningAssetRequest $record, array $data): void {
+                self::guarded('Not saved', fn () => app(JoiningAssetService::class)->updateHandover($record, self::user(), self::given($data), $data['official_email'] ?? null));
+
+                Notification::make()->title('Saved')->success()->send();
+            });
+    }
+
+    /**
+     * @return array{allocated: list<array{asset: string, given: mixed}>, official_email: string|null}
+     */
+    private static function handoverFill(JoiningAssetRequest $record): array
+    {
+        return [
+            'allocated' => collect($record->items ?? [])->values()->map(fn (array $item): array => [
+                'asset' => (JoinerAsset::tryFrom((string) ($item['asset'] ?? ''))?->label() ?? 'Other').(filled($item['details'] ?? null) ? " ({$item['details']})" : ''),
+                'given' => $item['allocated'] ?? null,
+            ])->all(),
+            'official_email' => $record->official_email,
+        ];
+    }
+
+    private static function givenRepeater(): Repeater
+    {
+        return Repeater::make('allocated')
+            ->label('What was given')
+            ->helperText('Optional: the asset tag, serial number or account for each, so that it can be taken back later.')
+            ->addable(false)
+            ->deletable(false)
+            ->reorderable(false)
+            ->table([TableColumn::make('Asset'), TableColumn::make('Given')])
+            ->compact()
+            ->schema([
+                TextInput::make('asset')->label('Asset')->disabled()->dehydrated(false),
+                TextInput::make('given')->label('Given')->placeholder('e.g. Dell Latitude 5420, SN 4411')->maxLength(200),
+            ]);
+    }
+
+    private static function officialEmailInput(): TextInput
+    {
+        return TextInput::make('official_email')
+            ->label('Official email')
+            ->email()
+            ->maxLength(255)
+            ->placeholder('e.g. asha.rao@company.com')
+            ->helperText('Optional: the work address you set up for them.');
+    }
+
+    /**
+     * What was given for each item, in the order of the items.
+     *
+     * @param  array<string, mixed>  $data
+     * @return list<string|null>
+     */
+    private static function given(array $data): array
+    {
+        return collect($data['allocated'] ?? [])->values()->map(fn (array $row): ?string => $row['given'] ?? null)->all();
     }
 
     /**

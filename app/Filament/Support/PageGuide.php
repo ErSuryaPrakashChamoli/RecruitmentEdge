@@ -4,6 +4,7 @@ namespace App\Filament\Support;
 
 use App\Filament\Pages\AiCopilot;
 use App\Filament\Pages\EmailServerCheck;
+use App\Filament\Pages\EmployeeAssets;
 use App\Filament\Pages\HumiqIntegration;
 use App\Filament\Pages\IncentiveDashboard;
 use App\Filament\Pages\InterviewWorkspace;
@@ -13,6 +14,7 @@ use App\Filament\Pages\RecruitmentReports;
 use App\Filament\Pages\SalaryApprovalLevelsPage;
 use App\Filament\Pages\StatutoryRulesPage;
 use App\Filament\Pages\TemplateLibrary;
+use App\Filament\Pages\UpcomingJoiners;
 use App\Filament\Resources\AutomationRules\AutomationRuleResource;
 use App\Filament\Resources\CandidateApplications\CandidateApplicationResource;
 use App\Filament\Resources\CandidateCommunications\CandidateCommunicationResource;
@@ -76,7 +78,7 @@ class PageGuide
             ['label' => 'Screening', 'page' => CandidateApplicationResource::class, 'also' => [Pipeline::class]],
             ['label' => 'Interview', 'page' => InterviewResource::class, 'also' => [InterviewWorkspace::class]],
             ['label' => 'Offer', 'page' => OfferResource::class, 'also' => [SalaryApprovalResource::class]],
-            ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => [HireSeparationResource::class, JoiningAssetRequestResource::class]],
+            ['label' => 'Joining', 'page' => CandidateJoiningResource::class, 'also' => [HireSeparationResource::class, JoiningAssetRequestResource::class, UpcomingJoiners::class, EmployeeAssets::class]],
         ];
     }
 
@@ -327,7 +329,28 @@ class PageGuide
                     'If something cannot be ready in time, use "Not ready yet" with the reason and the date it will be ready.',
                     'When a joiner drops out or does not come, the request is revoked and you are told: take back anything already given.',
                     'When someone you prepared assets for leaves, you are told their last working day and why, and again if the day moves or they stay after all. "Leaving" lists them: collect what was given.',
+                    'Use "Update what was given" once the assets are ready to add a serial number or the official email you set up later.',
                 ],
+                'next' => UpcomingJoiners::class,
+            ],
+            UpcomingJoiners::class => [
+                'purpose' => 'Everybody who accepted an offer and is still to join: when, in which team and department, under which manager, and whether their assets were asked for.',
+                'steps' => [
+                    '"Next 7 days" shows who joins in the coming week; "Assets not asked" shows those the recruiter has not asked you to prepare for yet.',
+                    'Ask the recruiter of anyone you need to prepare for: the request comes to you in Joiner Assets.',
+                    'Open a row with assets asked for to answer the request.',
+                ],
+                'next' => EmployeeAssets::class,
+            ],
+            EmployeeAssets::class => [
+                'purpose' => 'The people hired through RMS who have joined: what they were given, their employee ID and official email, and when those leaving go.',
+                'steps' => [
+                    '"With assets" lists everyone you handed assets to, with the tag or serial number you noted.',
+                    '"Leaving" lists everybody whose separation stands with a last working day ahead, assets recorded or not: collect their assets by the exit date. You are also told when a separation is raised in RMS or HumIQ.',
+                    '"Left" lists those whose last working day has passed.',
+                    'People hired before RMS, and assets given outside it, are in HumIQ\'s asset register.',
+                ],
+                'next' => JoiningAssetRequestResource::class,
             ],
 
             // Daily work

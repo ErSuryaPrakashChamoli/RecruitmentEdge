@@ -55,14 +55,15 @@ class PrivateFileController extends Controller
      * referral's resume is stored on the candidate the referral creates (candidates.resume_path). The
      * interviewer of a candidate opens the photo and signature of their information form (owner,
      * 2026-12-22), which they read on the interview's page; never the resume, of which they get a copy
-     * with the phone numbers and email blacked out (InterviewResumeController).
+     * with the phone numbers and email blacked out (InterviewResumeController). The asset team opens the photo alone, of a
+     * person joining or joined (owner, 2026-12-23).
      *
      * @var list<array{model: class-string<Model>, column: string, authorize?: string, ability?: string}>
      */
     public const array OWNERS = [
         ['model' => CandidateDocument::class, 'column' => 'file_path'],
         ['model' => Candidate::class, 'column' => 'resume_path'],
-        ['model' => CandidateInformationSheet::class, 'column' => 'photo_path', 'ability' => 'openFiles'],
+        ['model' => CandidateInformationSheet::class, 'column' => 'photo_path', 'ability' => 'openPhoto'],
         ['model' => CandidateInformationSheet::class, 'column' => 'signature_path', 'ability' => 'openFiles'],
         ['model' => CandidateInformationSheet::class, 'column' => 'resume_path'],
         ['model' => AiDocument::class, 'column' => 'file_path'],

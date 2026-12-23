@@ -2,11 +2,14 @@
 
 namespace App\Policies;
 
+use App\Enums\JoiningStatus;
 use App\Models\CandidateInformationSheet;
+use App\Models\CandidateJoining;
 use App\Models\Interview;
 use App\Models\User;
 use App\Policies\Concerns\ForbidsDeletion;
 use App\Services\HierarchyService;
+use App\Services\JoiningAssetService;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -14,6 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
  * (CandidateInformationSheet::visibleTo is the matching list query). Once it is a candidate's, whoever may open that
  * candidate may read it too, on the candidate's page. The candidate it only matched opens it to nobody. The candidate's
  * interviewer reads it on the interview's page, masked (InterviewerBriefing), and opens its files: openFiles(), never view().
+ * The asset team sees the photo of a person joining or joined, on its own lists: openPhoto(), never the other files.
  */
 class CandidateInformationSheetPolicy
 {
@@ -55,6 +59,20 @@ class CandidateInformationSheetPolicy
             ->whereHas('candidateApplication', fn (Builder $query): Builder => $query->where('candidate_id', $sheet->candidate_id))
             ->get()
             ->contains(fn (Interview $interview): bool => $user->can('view', $interview));
+    }
+
+    /**
+     * The photo: for whoever may open the sheet's files, and for the asset team once the person has accepted an offer
+     * and is joining or has joined (owner, 2026-12-23), whom it shows on Upcoming Joiners and Employee Assets.
+     */
+    public function openPhoto(User $user, CandidateInformationSheet $sheet): bool
+    {
+        $joiningOrJoined = $user->can(JoiningAssetService::PERMISSION) && $sheet->candidate_id !== null && CandidateJoining::query()
+            ->whereIn('status', [JoiningStatus::Expected, JoiningStatus::Confirmed, JoiningStatus::Joined])
+            ->whereHas('candidateApplication', fn (Builder $query): Builder => $query->where('candidate_id', $sheet->candidate_id))
+            ->exists();
+
+        return $joiningOrJoined || $this->openFiles($user, $sheet);
     }
 
     /**

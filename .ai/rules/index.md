@@ -19,7 +19,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Providers/Filament/AdminPanelProvider.php,app/Filament/Pages/Auth/** | .ai/rules/auth.md |
 | app/Services/NotificationDispatchService.php,app/Services/Automation/**,app/Services/RecruiterActionService.php | .ai/rules/automation-services.md |
 | app/Services/Automation/** | .ai/rules/automation.md |
-| app/Services/JoiningAssetService.php,app/Models/JoiningAssetRequest.php,app/Filament/Resources/JoiningAssetRequests/**,app/Services/Notices/AssetNotices.php,app/Listeners/NotifyAssetTeam*.php,app/Policies/JoiningAssetRequestPolicy.php,app/Filament/Widgets/JoinerAssetsOverview.php,app/Services/CandidateJoiningService.php | .ai/rules/joining-assets.md |
+| app/Services/JoiningAssetService.php,app/Models/JoiningAssetRequest.php,app/Filament/Resources/JoiningAssetRequests/**,app/Services/Notices/AssetNotices.php,app/Listeners/NotifyAssetTeam*.php,app/Policies/JoiningAssetRequestPolicy.php,app/Filament/Widgets/JoinerAssetsOverview.php,app/Services/CandidateJoiningService.php,app/Filament/Pages/UpcomingJoiners.php,app/Filament/Pages/EmployeeAssets.php,app/Filament/Support/JoinerColumns.php | .ai/rules/joining-assets.md |
 | app/Services/Billing/Providers/** | .ai/rules/billing-providers.md |
 | app/Services/Billing/** | .ai/rules/billing.md |
 | app/Services/CandidateJoiningService.php,app/Filament/Resources/CandidateJoinings/**,database/factories/CandidateJoiningFactory.php | .ai/rules/candidate-joinings-factories.md |

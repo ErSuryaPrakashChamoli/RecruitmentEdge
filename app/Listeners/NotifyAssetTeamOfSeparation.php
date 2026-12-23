@@ -9,8 +9,8 @@ use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 
 /**
- * Tells the asset team that a joiner it prepared assets for is leaving, when the last working day moves, and when the
- * person stays after all. Discovered automatically.
+ * Tells the asset team that somebody RMS hired is leaving (assets recorded or not), when the last working day moves, and
+ * when the person stays after all. Discovered automatically.
  */
 class NotifyAssetTeamOfSeparation implements ShouldBeEncrypted, ShouldQueue
 {

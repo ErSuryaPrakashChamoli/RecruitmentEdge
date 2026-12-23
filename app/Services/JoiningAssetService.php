@@ -26,8 +26,9 @@ use Throwable;
  *
  * - raise() / change(): the recruiter (joining.confirm, the joining in their team) asks the asset team once the offer is
  *   accepted, while the person is still to join. A change after the assets were ready asks for them again.
- * - markReady() / markNotReady(): the asset team (assets.prepare) says the assets are ready, with what they gave, or not
- *   yet, with why and by when. They change nothing else.
+ * - markReady() / markNotReady(): the asset team (assets.prepare) says the assets are ready, with what they gave and the
+ *   official email they set up, or not yet, with why and by when; updateHandover() puts what was given right later.
+ *   They change nothing else.
  * - ensureReadyForJoining(): Mark Joined waits for "ready" (owner, 2026-12-23), unless letJoinWithout() recorded a
  *   reason given by someone holding pipeline.override. A joining without a request is not held, nor one HumIQ reports
  *   as joined (CandidateJoiningService::markJoined holdForAssets).
@@ -115,29 +116,48 @@ class JoiningAssetService
     /**
      * @param  array<int|string, mixed>  $allocated  what was given for each item, by its position in the list
      */
-    public function markReady(JoiningAssetRequest $request, User $actor, array $allocated = [], ?string $note = null): JoiningAssetRequest
+    public function markReady(JoiningAssetRequest $request, User $actor, array $allocated = [], ?string $note = null, ?string $officialEmail = null): JoiningAssetRequest
     {
         $this->assertMayAnswer($request, $actor);
+        $officialEmail = self::officialEmail($officialEmail);
 
-        return $this->locked($request, function (JoiningAssetRequest $request) use ($actor, $allocated, $note): JoiningAssetRequest {
+        return $this->locked($request, function (JoiningAssetRequest $request) use ($actor, $allocated, $note, $officialEmail): JoiningAssetRequest {
             $this->assertOpenForAnswer($request);
-
-            $items = collect($request->items ?? [])
-                ->map(fn (array $item, int $index): array => [...$item, 'allocated' => self::text($allocated[$index] ?? null, 200)])
-                ->values()
-                ->all();
 
             $request->fill([
                 'status' => AssetRequestStatus::Ready,
-                'items' => $items,
+                'items' => self::withAllocation($request, $allocated),
                 'answered_by' => $actor->id,
                 'answered_at' => now(),
                 'answer_note' => self::text($note, 1000),
+                'official_email' => $officialEmail,
                 'not_ready_reason' => null,
                 'ready_expected_on' => null,
             ])->save();
 
             JoiningAssetsChanged::dispatch((int) $request->id, JoiningAssetsChanged::READY, (int) $actor->id);
+
+            return $request;
+        });
+    }
+
+    /**
+     * What was given and the official email, put right or added once the assets are ready (a serial number noted later,
+     * an account set up after the first day). Nobody is told: it is the asset team's own record of what the person holds.
+     *
+     * @param  array<int|string, mixed>  $allocated  what was given for each item, by its position in the list
+     */
+    public function updateHandover(JoiningAssetRequest $request, User $actor, array $allocated, ?string $officialEmail): JoiningAssetRequest
+    {
+        $this->assertMayAnswer($request, $actor);
+        $officialEmail = self::officialEmail($officialEmail);
+
+        return $this->locked($request, function (JoiningAssetRequest $request) use ($allocated, $officialEmail): JoiningAssetRequest {
+            if ($request->status !== AssetRequestStatus::Ready) {
+                throw new DomainException('Only assets marked ready can be updated: use "Assets ready" first.');
+            }
+
+            $request->fill(['items' => self::withAllocation($request, $allocated), 'official_email' => $officialEmail])->save();
 
             return $request;
         });
@@ -360,6 +380,31 @@ class JoiningAssetService
         }
 
         return $clean->all();
+    }
+
+    /**
+     * The request's items with what was given beside each, in their order.
+     *
+     * @param  array<int|string, mixed>  $allocated  what was given for each item, by its position in the list
+     * @return list<array<string, mixed>>
+     */
+    private static function withAllocation(JoiningAssetRequest $request, array $allocated): array
+    {
+        return collect($request->items ?? [])
+            ->values()
+            ->map(fn (array $item, int $index): array => [...$item, 'allocated' => self::text($allocated[$index] ?? null, 200)])
+            ->all();
+    }
+
+    private static function officialEmail(?string $email): ?string
+    {
+        $email = self::text($email, 255);
+
+        if ($email !== null && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            throw new DomainException('The official email is not a valid email address.');
+        }
+
+        return $email !== null ? mb_strtolower($email) : null;
     }
 
     private static function text(mixed $value, int $length): ?string

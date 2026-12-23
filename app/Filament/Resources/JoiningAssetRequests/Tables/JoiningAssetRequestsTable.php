@@ -5,6 +5,7 @@ namespace App\Filament\Resources\JoiningAssetRequests\Tables;
 use App\Enums\AssetRequestStatus;
 use App\Enums\JoiningStatus;
 use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
+use App\Filament\Support\JoinerColumns;
 use App\Models\CandidateJoining;
 use App\Models\JoiningAssetRequest;
 use App\Services\Metrics\MetricPeriod;
@@ -20,27 +21,12 @@ class JoiningAssetRequestsTable
 {
     public static function configure(Table $table): Table
     {
+        $joining = fn (JoiningAssetRequest $record): CandidateJoining => $record->joining;
+
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
-                'joining.candidateApplication.candidate',
-                'joining.candidateApplication.recruiter',
-                'joining.candidateApplication.requisition.designation',
-                'joining.candidateApplication.requisition.department',
-                'joining.candidateApplication.requisition.location',
-                'joining.candidateApplication.requisition.reportingManager',
-                'joining.candidateApplication.requisition.hiringManager',
-                'joining.reportingManager',
-                'separation',
-            ]))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([...JoinerColumns::relations('joining'), 'separation']))
             ->columns([
-                TextColumn::make('joining.candidateApplication.candidate.full_name')
-                    ->label('New joiner')
-                    ->html()
-                    ->formatStateUsing(fn (JoiningAssetRequest $record) => view('filament.tables.columns.person-name', [
-                        'name' => $record->joining->candidateApplication->candidate->full_name,
-                        'subtitle' => $record->joining->candidateApplication->requisition?->designation?->name,
-                    ]))
-                    ->searchable(),
+                JoinerColumns::person($joining, 'joining.candidateApplication.candidate.full_name')->label('New joiner'),
                 TextColumn::make('joins_on')
                     ->label('Joins on')
                     ->state(fn (JoiningAssetRequest $record) => $record->joining->status === JoiningStatus::Joined ? $record->joining->actual_doj : $record->joining->expected_doj)
@@ -50,17 +36,9 @@ class JoiningAssetRequestsTable
                         CandidateJoining::query()->select('expected_doj')->whereColumn('candidate_joinings.id', 'joining_asset_requests.candidate_joining_id'),
                         $direction,
                     )),
-                TextColumn::make('team')
-                    ->label('Team')
-                    ->state(fn (JoiningAssetRequest $record): ?string => collect([
-                        $record->joining->candidateApplication->requisition?->department?->name,
-                        $record->joining->candidateApplication->requisition?->location?->name,
-                    ])->filter()->implode(', ') ?: null)
-                    ->placeholder('—'),
-                TextColumn::make('reports_to')
-                    ->label('Reports to')
-                    ->state(fn (JoiningAssetRequest $record): ?string => $record->joining->managerOnJoining()?->fullName())
-                    ->placeholder('—'),
+                JoinerColumns::department($joining),
+                JoinerColumns::team($joining),
+                JoinerColumns::reportsTo($joining),
                 TextColumn::make('assets')
                     ->label('Assets')
                     ->state(fn (JoiningAssetRequest $record): string => $record->itemSummary())
@@ -99,6 +77,7 @@ class JoiningAssetRequestsTable
                 ViewAction::make()->label('Open'),
                 JoinerAssetActions::markReadyAction(),
                 JoinerAssetActions::markNotReadyAction(),
+                JoinerAssetActions::updateHandoverAction(),
             ])
             ->emptyStateHeading('No assets to prepare')
             ->emptyStateDescription('Once an offer is accepted, the recruiter asks for the new joiner\'s assets from the joining. They appear here.')
