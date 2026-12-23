@@ -36,6 +36,8 @@ class RolePermissionSeeder extends Seeder
         'offers.release',
         'offer-letters.manage',
         'joining.confirm',
+        // Owner, 2026-12-23: the asset team sees who joins when and gets their assets ready (JoiningAssetService).
+        'assets.prepare',
         'targets.configure',
         'performance.configure',
         'performance.view',
@@ -95,6 +97,8 @@ class RolePermissionSeeder extends Seeder
         'access.review',
         'employees.separation.cancel',
         'compensation.view',
+        // 2026-12-22: separations of hires, sent to HumIQ for approval.
+        'separations.raise',
         // SaaS-4: the organisation's billing (CHRO only by default; a tenant admin is not a billing admin).
         'billing.view',
         'billing.manage',
@@ -123,6 +127,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_8_4_ROLE_PERMISSIONS['vp_hr'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['vp_hr'],
             ...self::OFFER_LETTER_ROLE_PERMISSIONS['vp_hr'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['vp_hr'],
         ],
         'manager' => [
             'requisitions.viewAny', 'requisitions.create', 'requisitions.update',
@@ -136,6 +141,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_7_ROLE_PERMISSIONS['manager'],
             ...self::PHASE_8_2_ROLE_PERMISSIONS['manager'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['manager'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['manager'],
         ],
         'assistant_manager' => [
             'requisitions.viewAny',
@@ -149,6 +155,7 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_7_ROLE_PERMISSIONS['assistant_manager'],
             ...self::PHASE_8_2_ROLE_PERMISSIONS['assistant_manager'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['assistant_manager'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['assistant_manager'],
         ],
         'recruiter' => [
             'requisitions.viewAny',
@@ -161,8 +168,19 @@ class RolePermissionSeeder extends Seeder
             ...self::PHASE_6_ROLE_PERMISSIONS['recruiter'],
             ...self::PHASE_7_ROLE_PERMISSIONS['recruiter'],
             ...self::PHASE_8_5_ROLE_PERMISSIONS['recruiter'],
+            ...self::SEPARATION_ROLE_PERMISSIONS['recruiter'],
         ],
         'employee' => self::PHASE_4_ROLE_PERMISSIONS['employee'],
+        ...self::JOINER_ASSET_ROLE_PERMISSIONS,
+    ];
+
+    /**
+     * The name a default role is created with when it is not its key. Seeded roles are otherwise named by their key.
+     *
+     * @var array<string, string>
+     */
+    private const array DEFAULT_ROLE_NAMES = [
+        'asset_team' => 'Asset Team',
     ];
 
     /**
@@ -332,6 +350,31 @@ class RolePermissionSeeder extends Seeder
     ];
 
     /**
+     * 2026-12-22 (owner's request): a person who joined and has left is separated by their recruiter, the managers above
+     * and whoever else is given separations.raise (such as a Hiring Manager role), then sent to HumIQ for approval.
+     * Applied to existing installs by the 2026_12_22_110000 migration. chro holds it through '*'.
+     *
+     * @var array<string, array<int, string>>
+     */
+    public const array SEPARATION_ROLE_PERMISSIONS = [
+        'vp_hr' => ['separations.raise'],
+        'manager' => ['separations.raise'],
+        'assistant_manager' => ['separations.raise'],
+        'recruiter' => ['separations.raise'],
+    ];
+
+    /**
+     * Owner, 2026-12-23: a ready-made "Asset Team" role holding only assets.prepare, so the people who get a new
+     * joiner's laptop, accounts and ID card ready see the joinings and their asset requests and nothing else. Applied
+     * to existing organisations by the 2026_12_23_110001 migration; chro holds the permission through '*'.
+     *
+     * @var array<string, array<int, string>>
+     */
+    public const array JOINER_ASSET_ROLE_PERMISSIONS = [
+        'asset_team' => ['assets.prepare'],
+    ];
+
+    /**
      * The permissions each default role starts with, keyed by role key ('*' resolved to every
      * permission). ProductionBaselineSeeder gives these to a default role it has to create.
      *
@@ -342,6 +385,14 @@ class RolePermissionSeeder extends Seeder
         return array_map(fn (array $permissions): array => $permissions === ['*'] ? self::PERMISSIONS : $permissions, self::ROLE_PERMISSIONS);
     }
 
+    /**
+     * The name the default role with this key is created with.
+     */
+    public static function defaultRoleName(string $key): string
+    {
+        return self::DEFAULT_ROLE_NAMES[$key] ?? $key;
+    }
+
     public function run(): void
     {
         foreach (self::PERMISSIONS as $permission) {
@@ -349,7 +400,7 @@ class RolePermissionSeeder extends Seeder
         }
 
         foreach (self::defaultRolePermissions() as $roleName => $permissions) {
-            $role = Role::findOrCreate($roleName);
+            $role = Role::findOrCreate(self::defaultRoleName($roleName));
 
             // Phase 8.4: seeded roles are identified by an immutable key; CHRO is protected.
             if ($role->key === null) {

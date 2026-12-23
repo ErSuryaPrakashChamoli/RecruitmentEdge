@@ -14,6 +14,7 @@ use App\Models\CandidateJoining;
 use App\Models\HumiqEmployeeLink;
 use App\Models\InboundWebhookEvent;
 use App\Models\IntegrationOutboxEvent;
+use App\Models\JoiningAssetRequest;
 use App\Models\Offer;
 use App\Models\RecruitmentRejectionReason;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
@@ -126,6 +127,16 @@ test('employee.joined marks the RMS joining joined on HumIQ\'s date, without tel
         ->and(CandidateJoining::query()->sole()->actual_doj->toDateString())->toBe($joinedOn)
         ->and(HumiqEmployeeLink::query()->sole())->joining_status->toBe(HumiqJoiningStatus::Joined)
         ->and(IntegrationOutboxEvent::query()->count())->toBe($sentBefore);
+});
+
+test('employee.joined is recorded even while the asset team has not said the assets are ready', function (): void {
+    $offer = humiqAcceptedOffer($this->humiq);
+    HumiqWorld::webhook($this->humiq->connection, 'employee.created', HumiqWorld::employeeCreated($offer), 'dlv_1');
+    JoiningAssetRequest::factory()->create(['candidate_joining_id' => CandidateJoining::query()->sole()->id]);
+
+    HumiqWorld::webhook($this->humiq->connection, 'employee.joined', ['employee_id' => 'hq_emp_42', 'employee_code' => 'EMP-0042', 'effective_date' => MetricPeriod::now()->toDateString()], 'dlv_2')->assertStatus(202);
+
+    expect(CandidateJoining::query()->sole())->status->toBe(JoiningStatus::Joined);
 });
 
 test('employee.not_joined closes the joining with the chosen reason; without one the webhook waits for an administrator', function (): void {

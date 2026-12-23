@@ -231,7 +231,9 @@ function staffMember(string $role, ?User $manager = null): User
 }
 
 /**
- * The notices in a person's bell: text by title, without the category in front of the title.
+ * The notices in a person's bell: text by title, without the category in front of the title, oldest first. Notices of the
+ * same second come back from MySQL in any order (their ids are random), so compare several with toEqual(), which ignores
+ * the order of the titles, or travel a second between them when the order is the point.
  *
  * @return array<string, string>
  */

@@ -143,7 +143,7 @@ test('a protected role\'s permissions cannot be edited, and recreating a role by
     $impostor = $this->roles->createRole('chro', [], $roleAdmin);
     $this->teamMember->assignRole($impostor);
 
-    expect($impostor->key)->toBeNull()
+    expect($impostor->key)->toBe('custom_chro')
         ->and($impostor->is_protected)->toBeFalse()
         ->and(app(AuthorityGuard::class)->effectiveChroIds()->all())->toBe([$this->chro->id]);
 });

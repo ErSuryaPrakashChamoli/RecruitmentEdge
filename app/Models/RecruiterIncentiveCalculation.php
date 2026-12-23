@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\HireSeparationStatus;
 use App\Enums\IncentiveBeneficiary;
 use App\Enums\IncentiveCalculationStatus;
 use App\Enums\IncentivePayoutType;
@@ -24,6 +25,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * `beneficiary_type` (Phase 4.1) says who the money is for: the application's recruiter, or — for
  * ReferralJoining rules — the referring employee (`employee_referral_id` then links the referral).
  * Recruiter-facing views (scorecards, team totals, statements) use scopeForRecruiters().
+ *
+ * `recovery_percent` / `recovery_note` (owner, 2026-12-22): the share of it the rule's retention or attrition clause
+ * took back because the hire left, and why; written only by IncentiveApprovalService::applySeparationRecoveries().
+ * At 100% it is forfeited: it no longer counts toward a slab and cannot be approved or paid.
  */
 #[Fillable([
     'incentive_rule_id',
@@ -65,6 +70,7 @@ class RecruiterIncentiveCalculation extends Model
             'period_start' => 'date',
             'period_end' => 'date',
             'retention_due_at' => 'date',
+            'recovery_percent' => 'decimal:2',
             'achievement' => 'decimal:2',
             'occurrence_count' => 'integer',
             'amount' => 'decimal:2',
@@ -87,6 +93,40 @@ class RecruiterIncentiveCalculation extends Model
         };
 
         return (float) $this->amount + (float) $adjustmentTotal;
+    }
+
+    /**
+     * The hire left and the rule's retention or attrition clause took all of it back.
+     */
+    public function isForfeited(): bool
+    {
+        return $this->recovery_percent !== null && (float) $this->recovery_percent >= 100;
+    }
+
+    /**
+     * The hire's separation that HumIQ has still to approve, when the rule would take something back for it: until
+     * HumIQ decides, the incentive is neither approved nor paid.
+     */
+    public function waitingSeparation(): ?HireSeparation
+    {
+        $separation = HireSeparation::query()
+            ->where('candidate_application_id', $this->candidate_application_id)
+            ->where('status', HireSeparationStatus::AwaitingHumiq)
+            ->latest('id')
+            ->first();
+
+        return $separation !== null && $this->incentiveRule?->recoveryFor((int) $separation->days_served) !== null ? $separation : null;
+    }
+
+    /**
+     * What was paid out beyond what the incentive is now worth (the hire left after it was paid): to be recovered from
+     * the earner. Zero when nothing was paid or nothing is owed.
+     */
+    public function amountToRecover(): float
+    {
+        $paid = (float) $this->payments()->sum('amount');
+
+        return $paid > 0 ? round(max(0.0, $paid - max(0.0, $this->effectiveAmount())), 2) : 0.0;
     }
 
     /**
@@ -194,6 +234,17 @@ class RecruiterIncentiveCalculation extends Model
     protected function withAdjustmentTotal(Builder $query): void
     {
         $query->withSum('adjustments', 'amount_delta');
+    }
+
+    /**
+     * Not forfeited because the hire left: only these count toward a slab and are re-priced by a higher one.
+     *
+     * @param  Builder<RecruiterIncentiveCalculation>  $query
+     */
+    #[Scope]
+    protected function notForfeited(Builder $query): void
+    {
+        $query->where(fn (Builder $query): Builder => $query->whereNull('recovery_percent')->orWhere('recovery_percent', '<', 100));
     }
 
     /**

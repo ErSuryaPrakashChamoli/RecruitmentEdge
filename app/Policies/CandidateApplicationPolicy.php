@@ -7,6 +7,12 @@ use App\Models\User;
 use App\Policies\Concerns\ForbidsDeletion;
 use App\Services\HierarchyService;
 
+/**
+ * Seeing and moving an application is for whoever reaches it (CandidateApplication::isVisibleTo(): the recruiter's
+ * reporting line, and since 2026-12-22 the line of the requisition's hiring manager). Editing it, moving it to another
+ * requisition and giving it to another recruiter stay with the recruiter's line, so that a hiring manager never takes
+ * candidates away from the team that recruits them.
+ */
 class CandidateApplicationPolicy
 {
     use ForbidsDeletion;
@@ -20,7 +26,7 @@ class CandidateApplicationPolicy
 
     public function view(User $user, CandidateApplication $candidateApplication): bool
     {
-        return $user->can('candidates.viewAny') && $this->hierarchy->canView($user, $candidateApplication->recruiter);
+        return $user->can('candidates.viewAny') && $candidateApplication->isVisibleTo($user);
     }
 
     public function create(User $user): bool
@@ -35,7 +41,7 @@ class CandidateApplicationPolicy
 
     public function transitionStage(User $user, CandidateApplication $candidateApplication): bool
     {
-        return $user->can('pipeline.transition') && $this->hierarchy->canView($user, $candidateApplication->recruiter);
+        return $user->can('pipeline.transition') && $candidateApplication->isVisibleTo($user);
     }
 
     /**

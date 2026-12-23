@@ -6,6 +6,8 @@ use App\Enums\IncentiveAdjustmentType;
 use App\Enums\IncentiveCalculationStatus;
 use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
 use App\Models\Employee;
+use App\Models\HireSeparation;
+use App\Models\RecruiterIncentiveAdjustment;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Models\User;
 use App\Services\Lifecycle\RowLock;
@@ -30,6 +32,10 @@ use Throwable;
  * committed status (RowLock), so a double click, two approvers or the matured-release command racing
  * a manual decision can never record two payments, two reversals or a transition from a status the
  * calculation has already left. Staff alerts are sent only after the transaction commits.
+ *
+ * Retention and attrition (owner, 2026-12-22): what a rule takes back because the hire left is written here too
+ * (applySeparationRecoveries()). An incentive whose hire's separation HumIQ has still to approve is not approved or
+ * paid until HumIQ decides, and one the rule took back in full is not sent for verification, approved or paid.
  */
 class IncentiveApprovalService
 {
@@ -191,6 +197,8 @@ class IncentiveApprovalService
                 throw new DomainException("This incentive is on a retention hold until {$calculation->retention_due_at->format('d M Y')}.");
             }
 
+            $this->guardHireStillCounts($calculation, $to);
+
             $calculation->forceFill(['status' => $to])->save();
 
             $calculation->approvals()->create([
@@ -204,6 +212,117 @@ class IncentiveApprovalService
 
             return $calculation;
         });
+    }
+
+    /**
+     * The hire left: an incentive the rule took back in full has nothing to pay, and one whose separation HumIQ has
+     * still to approve waits for HumIQ's decision before it is approved or paid.
+     */
+    private function guardHireStillCounts(RecruiterIncentiveCalculation $calculation, IncentiveCalculationStatus $to): void
+    {
+        $paying = [IncentiveCalculationStatus::Approved, IncentiveCalculationStatus::Payable, IncentiveCalculationStatus::Paid];
+
+        if ($calculation->isForfeited() && ($to === IncentiveCalculationStatus::PendingVerification || in_array($to, $paying, true))) {
+            throw new DomainException('Nothing is left to pay on this incentive: '.rtrim((string) $calculation->recovery_note, '.').'. Reject it, or reverse it if it was approved.');
+        }
+
+        if (in_array($to, $paying, true) && ($waiting = $calculation->waitingSeparation()) !== null) {
+            throw new DomainException("This incentive waits for HumIQ: separation {$waiting->reference} says the hire left after {$waiting->days_served} days. It can be approved or paid once HumIQ's HR has decided.");
+        }
+    }
+
+    /**
+     * Owner, 2026-12-22: what the rule's retention or attrition clause takes back because the hire left, one entry per
+     * separation of the hire. Each separation's recoveries are brought to `percent` % of what the incentive is worth
+     * without them (0 gives back what it took: the separation was withdrawn or turned down, or the last working day
+     * moved past the clause), as Recovery adjustments naming the separation, so the figure always follows the
+     * separation as it stands. A Rejected or Reversed incentive pays nothing and is left alone. The earner is told;
+     * whoever pays is told when a paid incentive is lowered, as the money is then to be recovered.
+     *
+     * @param  list<array{separation: HireSeparation, percent: float, reason: string, note: ?string}>  $recoveries
+     */
+    public function applySeparationRecoveries(RecruiterIncentiveCalculation $calculation, array $recoveries): RecruiterIncentiveCalculation
+    {
+        return DB::transaction(function () use ($calculation, $recoveries): RecruiterIncentiveCalculation {
+            RowLock::fresh($calculation);
+
+            if (in_array($calculation->status, [IncentiveCalculationStatus::Rejected, IncentiveCalculationStatus::Reversed], true)) {
+                return $calculation;
+            }
+
+            $share = null;
+            $note = null;
+
+            foreach ($recoveries as $recovery) {
+                $separationId = (int) $recovery['separation']->id;
+                $percent = (float) $recovery['percent'];
+
+                // Locking reads: the latest committed adjustments, whatever snapshot an outer transaction holds.
+                $taken = (float) $calculation->adjustments()->where('hire_separation_id', $separationId)->sharedLock()->sum('amount_delta');
+                $worth = (float) $calculation->amount + (float) $calculation->adjustments()
+                    ->where(fn ($query) => $query->whereNull('hire_separation_id')->orWhere('hire_separation_id', '!=', $separationId))
+                    ->sharedLock()
+                    ->sum('amount_delta');
+                $target = -round(max(0.0, $worth) * $percent / 100, 2);
+                $delta = round($target - $taken, 2);
+
+                if ($percent > 0 && $percent >= (float) ($share ?? 0)) {
+                    $share = $percent;
+                    $note = $recovery['note'];
+                }
+
+                if (abs($delta) < 0.01) {
+                    continue;
+                }
+
+                $adjustment = $calculation->adjustments()->create([
+                    'hire_separation_id' => $separationId,
+                    'adjustment_type' => IncentiveAdjustmentType::Recovery,
+                    'amount_delta' => $delta,
+                    'reason' => ($taken !== 0.0 && $target !== 0.0 ? 'Corrected: ' : '').$recovery['reason'],
+                    'created_by' => null,
+                ]);
+
+                DB::afterCommit(fn () => $this->notifyRecovery($calculation, $adjustment));
+            }
+
+            $calculation->forceFill([
+                'recovery_percent' => $share,
+                'recovery_note' => $note !== null ? mb_substr($note, 0, 255) : null,
+            ])->save();
+
+            return $calculation;
+        });
+    }
+
+    private function notifyRecovery(RecruiterIncentiveCalculation $calculation, RecruiterIncentiveAdjustment $adjustment): void
+    {
+        $delta = (float) $adjustment->amount_delta;
+        $amount = ClientCurrency::format(abs($delta));
+        $candidate = $calculation->candidate?->full_name;
+
+        $this->notices->tell(
+            [$calculation->employee?->user],
+            self::CATEGORY,
+            $delta < 0 ? 'Incentive taken back' : 'Incentive given back',
+            "{$amount} of your incentive for {$candidate} is ".($delta < 0 ? 'taken back' : 'given back').". {$adjustment->reason}",
+            $delta < 0 ? 'danger' : 'success',
+            $calculation,
+            "incentive-recovery-{$adjustment->id}",
+        );
+
+        if ($delta < 0 && $calculation->status === IncentiveCalculationStatus::Paid) {
+            $this->notices->tell(
+                $this->audience->withPermission('incentives.pay')->filter(fn (User $user): bool => $user->can('pay', $calculation)),
+                self::CATEGORY,
+                'Paid incentive to recover',
+                "{$calculation->employee?->fullName()} was paid an incentive for {$candidate}, who has left: {$amount} is to be recovered. {$adjustment->reason}",
+                'warning',
+                $calculation,
+                "incentive-recover-{$adjustment->id}",
+                alsoByEmail: true,
+            );
+        }
     }
 
     /**
@@ -378,8 +497,10 @@ class IncentiveApprovalService
      */
     public function releaseMatured(): int
     {
+        // A hire who left inside the retention period earned nothing: theirs stays out (reject it).
         $due = RecruiterIncentiveCalculation::query()
             ->where('status', IncentiveCalculationStatus::Calculated)
+            ->notForfeited()
             ->whereNotNull('retention_due_at')
             ->whereDate('retention_due_at', '<=', MetricPeriod::now()->toDateString())
             ->get();

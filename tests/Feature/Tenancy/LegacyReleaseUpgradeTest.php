@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Process;
  * Client #1: a database at the pre-SaaS release line (9cba8e3: 75 migrations, spatie teams off, no
  * employee role) upgrades through every later migration in one `migrate`, as production runs it —
  * a fresh process, outside any tenant. Its roles, role assignments, logins and reporting lines
- * survive unchanged and end up on Tenant #1.
+ * survive unchanged and end up on Tenant #1; its own role gets a key of its own (custom_…).
  */
 const LEGACY_RELEASE_LAST_MIGRATION = '2026_09_14_124342_create_interviewers_table';
 
@@ -102,10 +102,12 @@ test('an organisation on the pre-SaaS release upgrades through every migration k
             ['id' => 3, 'name' => 'manager', 'key' => 'manager', 'tenant_id' => $tenantId],
             ['id' => 4, 'name' => 'assistant_manager', 'key' => 'assistant_manager', 'tenant_id' => $tenantId],
             ['id' => 5, 'name' => 'recruiter', 'key' => 'recruiter', 'tenant_id' => $tenantId],
-            ['id' => 6, 'name' => 'hiring_partner', 'key' => null, 'tenant_id' => $tenantId],
+            ['id' => 6, 'name' => 'hiring_partner', 'key' => 'custom_hiring_partner', 'tenant_id' => $tenantId],
             ['id' => 7, 'name' => 'employee', 'key' => 'employee', 'tenant_id' => $tenantId],
+            ['id' => 8, 'name' => 'Asset Team', 'key' => 'asset_team', 'tenant_id' => $tenantId],
         ]);
         expect($rolePermissions('employee'))->toBe(['referrals.submit']);
+        expect($rolePermissions('Asset Team'))->toBe(['assets.prepare']);
         expect($rolePermissions('hiring_partner'))->toBe(['candidates.view']);
         expect($rolePermissions('recruiter'))->toContain('reports.export', 'portal.manage');
         expect($upgraded->table('model_has_roles')->orderBy('model_id')->orderBy('role_id')->get(['tenant_id', 'role_id', 'model_id'])->map(fn ($row): array => array_values((array) $row))->all())

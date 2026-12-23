@@ -159,7 +159,7 @@ final class HumiqWorld
      */
     public static function signedForHumiq(Request $request): bool
     {
-        return HumiqSignature::verify([IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET], $request->header(HumiqSignature::TIMESTAMP_HEADER)[0] ?? null, $request->body(), [$request->header(HumiqSignature::SIGNATURE_HEADER)[0] ?? null], 300);
+        return HumiqSignature::verify([IntegrationConnectionFactory::HUMIQ_SIGNING_SECRET], $request->header(HumiqSignature::TIMESTAMP_HEADER)[0] ?? null, $request->body(), [$request->header(HumiqSignature::SIGNATURE_HEADER)[0] ?? null], 300, now()->getTimestamp());
     }
 
     /**

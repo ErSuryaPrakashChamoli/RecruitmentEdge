@@ -10,6 +10,7 @@ use App\Models\AuditLog;
 use App\Models\IntegrationConnection;
 use App\Models\IntegrationOutboxAttempt;
 use App\Models\IntegrationOutboxEvent;
+use App\Services\HireSeparationService;
 use App\Services\Integrations\Connections\HumiqConnection;
 use App\Services\Notices\HandoverNotices;
 use Illuminate\Support\Facades\DB;
@@ -286,6 +287,11 @@ class HumiqDelivery
             if ($outcome === IntegrationOutboxStatus::Failed) {
                 AuditLog::record($event, 'humiq_event_failed', null, ['event_id' => $event->event_id, 'event_type' => $event->event_type->value, 'attempts' => $attempts, 'status' => $response->status, 'code' => $response->code]);
                 $this->notices->sendFailed($event);
+
+                // Contract 1.4: a separation HumIQ never took waits for nothing more; whoever raised it may raise it again.
+                if ($event->event_type === HumiqEventType::SeparationRaised) {
+                    DB::afterCommit(fn () => app(HireSeparationService::class)->notReceivedByHumiq($event, $response->message));
+                }
             }
         });
 

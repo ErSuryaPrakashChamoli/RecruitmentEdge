@@ -48,7 +48,7 @@ beforeEach(function (): void {
  */
 function humiqTenancySignedWith(Request $request, string $secret): bool
 {
-    return HumiqSignature::verify([$secret], $request->header(HumiqSignature::TIMESTAMP_HEADER)[0] ?? null, $request->body(), [$request->header(HumiqSignature::SIGNATURE_HEADER)[0] ?? null], 300);
+    return HumiqSignature::verify([$secret], $request->header(HumiqSignature::TIMESTAMP_HEADER)[0] ?? null, $request->body(), [$request->header(HumiqSignature::SIGNATURE_HEADER)[0] ?? null], 300, now()->getTimestamp());
 }
 
 test('each tenant\'s events go only to its own HumIQ account, with its own API key and signing secret', function (): void {

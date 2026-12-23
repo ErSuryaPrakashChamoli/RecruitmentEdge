@@ -57,6 +57,7 @@ final class TenantSchema
         'employees',
         'exports',
         'failed_import_rows',
+        'hire_separations',
         'hiring_health_snapshots',
         'hiring_memory_records',
         'hiring_outcome_snapshots',
@@ -75,6 +76,8 @@ final class TenantSchema
         'interviews',
         'job_distributions',
         'job_postings',
+        // Owner, 2026-12-23: what the asset team is asked to get ready for a new joiner.
+        'joining_asset_requests',
         'locations',
         // The email (SMTP) check: an administrator's connection tests and test emails, and the client's mail errors.
         'mail_checks',
@@ -717,6 +720,11 @@ final class TenantSchema
         'failed_import_rows' => [
             'import_id' => 'imports',
         ],
+        'hire_separations' => [
+            'candidate_application_id' => 'candidate_applications',
+            'candidate_id' => 'candidates',
+            'candidate_joining_id' => 'candidate_joinings',
+        ],
         'hiring_health_snapshots' => [
             'requisition_id' => 'recruitment_requisitions',
         ],
@@ -754,6 +762,9 @@ final class TenantSchema
         'job_postings' => [
             'requisition_id' => 'recruitment_requisitions',
         ],
+        'joining_asset_requests' => [
+            'candidate_joining_id' => 'candidate_joinings',
+        ],
         'offer_letter_conversions' => [
             'offer_id' => 'offers',
             'offer_letter_id' => 'offer_letters',
@@ -780,6 +791,7 @@ final class TenantSchema
             'candidate_application_id' => 'candidate_applications',
         ],
         'recruiter_incentive_adjustments' => [
+            'hire_separation_id' => 'hire_separations',
             'recruiter_incentive_calculation_id' => 'recruiter_incentive_calculations',
         ],
         'recruiter_incentive_approvals' => [

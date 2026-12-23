@@ -19,6 +19,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Providers/Filament/AdminPanelProvider.php,app/Filament/Pages/Auth/** | .ai/rules/auth.md |
 | app/Services/NotificationDispatchService.php,app/Services/Automation/**,app/Services/RecruiterActionService.php | .ai/rules/automation-services.md |
 | app/Services/Automation/** | .ai/rules/automation.md |
+| app/Services/JoiningAssetService.php,app/Models/JoiningAssetRequest.php,app/Filament/Resources/JoiningAssetRequests/**,app/Services/Notices/AssetNotices.php,app/Listeners/NotifyAssetTeam*.php,app/Policies/JoiningAssetRequestPolicy.php,app/Filament/Widgets/JoinerAssetsOverview.php,app/Services/CandidateJoiningService.php | .ai/rules/joining-assets.md |
 | app/Services/Billing/Providers/** | .ai/rules/billing-providers.md |
 | app/Services/Billing/** | .ai/rules/billing.md |
 | app/Services/CandidateJoiningService.php,app/Filament/Resources/CandidateJoinings/**,database/factories/CandidateJoiningFactory.php | .ai/rules/candidate-joinings-factories.md |
@@ -82,6 +83,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/OfferLetterRenderer.php,app/Services/WordToPdfConverter.php,app/Models/OfferLetterTemplate.php,app/Filament/Resources/OfferLetterTemplates/**,app/Services/OfferLetterDetails.php,app/Filament/Support/LetterDetailFields.php,app/Services/Salary/SalaryAnnexure.php,app/Services/TemplateLibrary/OfferLetterContent.php,app/Models/SigningAuthority.php,app/Services/SignaturePicture.php,app/Services/OfferLetterIssuanceService.php,app/Filament/Resources/SigningAuthorities/** | .ai/rules/offer-letter-templates.md |
 | app/Services/OfferService.php,app/Filament/Resources/Offers/**,app/Models/OfferStatusHistory.php | .ai/rules/offers-models.md |
 | app/Services/OfferService.php,app/Services/OfferLetterIssuanceService.php,app/Models/OfferLetterTemplate.php,app/Filament/Resources/Offers/** | .ai/rules/offers.md |
+| app/Services/HireSeparationService.php,app/Services/Notices/SeparationNotices.php,app/Services/Integrations/Humiq/HumiqSeparations.php,app/Models/HireSeparation.php,app/Policies/HireSeparationPolicy.php,app/Enums/HireSeparation*.php,app/Filament/Resources/HireSeparations/**,app/Services/IncentiveAttritionService.php | .ai/rules/separations.md |
 | app/Services/Openings/**,app/Enums/OpeningStep.php,app/Filament/Support/OpeningPlaces.php,app/Services/StageTransitionService.php,app/Services/OfferService.php,app/Services/OfferResponseService.php,app/Services/CandidateJoiningService.php,app/Services/ApplicationAssignmentService.php,app/Services/RequisitionService.php,app/Filament/Resources/RecruitmentRequisitions/** | .ai/rules/openings.md |
 | app/Services/Operations/**, app/Services/Operations/ProductionPreflight.php | .ai/rules/operations.md |
 | app/Services/Outcomes/**, app/Services/Outcomes/OutcomeLearningService.php | .ai/rules/outcomes.md |

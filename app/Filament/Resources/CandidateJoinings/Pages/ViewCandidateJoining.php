@@ -8,7 +8,11 @@ use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
+use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
+use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
+use App\Filament\Resources\JoiningAssetRequests\Tables\JoiningAssetRequestsTable;
 use App\Models\CandidateJoining;
+use App\Models\HireSeparation;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqCorrection;
 use App\Services\Integrations\Humiq\HumiqCorrections;
@@ -33,26 +37,53 @@ class ViewCandidateJoining extends ViewRecord
         return [
             CandidateJoiningsTable::onboardingDetailsAction(),
             RequestPreboardingAction::make(),
+            JoinerAssetActions::askAction(),
+            JoinerAssetActions::changeAction(),
             VerifyJoiningDetailsAction::make(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
+            RaiseSeparationAction::make(),
             EditAction::make(),
         ];
     }
 
     public function getSubheading(): ?Htmlable
     {
-        if (HumiqConnectionService::current() === null) {
+        $lines = [$this->assetLine(), $this->separationLine()];
+
+        if (HumiqConnectionService::current() !== null) {
+            $corrections = app(HumiqCorrections::class)->open((int) $this->joining()->candidate_application_id);
+            array_push($lines, $this->handoverLine(), ...$corrections->map(fn (HumiqCorrection $correction): string => "HumIQ asks for a new copy. {$correction->line()}"));
+        }
+
+        $lines = array_filter($lines);
+
+        return $lines !== [] ? new HtmlString(implode('<br>', array_map(e(...), $lines))) : null;
+    }
+
+    private function assetLine(): ?string
+    {
+        $request = $this->joining()->assetRequest;
+
+        if ($request === null) {
             return null;
         }
 
-        $corrections = app(HumiqCorrections::class)->open((int) $this->joining()->candidate_application_id);
-        $lines = array_filter([
-            $this->handoverLine(),
-            ...$corrections->map(fn (HumiqCorrection $correction): string => "HumIQ asks for a new copy. {$correction->line()}"),
-        ]);
+        $note = JoiningAssetRequestsTable::statusNote($request);
 
-        return $lines !== [] ? new HtmlString(implode('<br>', array_map(e(...), $lines))) : null;
+        return "Assets ({$request->itemSummary()}): {$request->status->label()}".($note !== null ? " — {$note}" : '');
+    }
+
+    /**
+     * The person has left: since when, how early, and where the separation stands.
+     */
+    private function separationLine(): ?string
+    {
+        $separation = HireSeparation::query()->live()->where('candidate_joining_id', $this->joining()->id)->latest('id')->first();
+
+        return $separation !== null
+            ? "Separation {$separation->reference}: left on {$separation->last_working_day->format('d M Y')}, {$separation->days_served} days after joining ({$separation->alert->label()}) — {$separation->status->label()}"
+            : null;
     }
 
     private function handoverLine(): ?string

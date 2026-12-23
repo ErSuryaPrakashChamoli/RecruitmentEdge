@@ -10,6 +10,7 @@ use App\Filament\Resources\HiringRisks\HiringRiskResource;
 use App\Filament\Resources\InformationSheets\InformationSheetResource;
 use App\Filament\Resources\Interviews\InterviewResource;
 use App\Filament\Resources\JobPostings\JobPostingResource;
+use App\Filament\Resources\JoiningAssetRequests\JoiningAssetRequestResource;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\RecruiterIncentiveCalculations\RecruiterIncentiveCalculationResource;
 use App\Filament\Resources\RecruitmentDailyTargets\RecruitmentDailyTargetResource;
@@ -23,6 +24,7 @@ use App\Models\EmployeeReferral;
 use App\Models\HiringRisk;
 use App\Models\Interview;
 use App\Models\JobPosting;
+use App\Models\JoiningAssetRequest;
 use App\Models\Offer;
 use App\Models\RecruiterIncentiveCalculation;
 use App\Models\RecruitmentDailyTarget;
@@ -44,6 +46,7 @@ final class AutomationLinks
             $subject instanceof Offer => OfferResource::getUrl('view', ['record' => $subject]),
             $subject instanceof SalaryApproval => SalaryApprovalResource::getUrl('view', ['record' => $subject]),
             $subject instanceof CandidateJoining => CandidateJoiningResource::getUrl('view', ['record' => $subject]),
+            $subject instanceof JoiningAssetRequest => JoiningAssetRequestResource::getUrl('view', ['record' => $subject]),
             $subject instanceof RecruitmentRequisition => RecruitmentRequisitionResource::getUrl('view', ['record' => $subject]),
             $subject instanceof EmployeeReferral => EmployeeReferralResource::getUrl('view', ['record' => $subject]),
             $subject instanceof CandidateCommunication => CandidateCommunicationResource::getUrl('view', ['record' => $subject]),

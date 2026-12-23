@@ -71,7 +71,9 @@ class PermissionGuide
             'label' => 'Joining & employees',
             'permissions' => [
                 'joining.confirm' => ['Confirm joining', 'Mark a candidate as joined and verify their joining documents.'],
+                'assets.prepare' => ['Prepare joiners\' assets', 'See who is joining when, their team and the assets asked for, and say when the assets are ready. Nothing else in the joining can be seen or changed.'],
                 'employees.convert' => ['Make employees', 'Turn a joined candidate into an employee record.'],
+                'separations.raise' => ['Raise separations', 'Record that a person who joined has left; HumIQ\'s HR approves it and settles the full and final.'],
                 'employees.separation.view' => ['See separations', 'See employees who are leaving and their last working day.'],
                 'employees.separation.manage' => ['Record separations', 'Record an employee\'s exit; their login ends after the last working day.'],
                 'employees.separation.cancel' => ['Cancel separations', 'Cancel an exit that was recorded.'],

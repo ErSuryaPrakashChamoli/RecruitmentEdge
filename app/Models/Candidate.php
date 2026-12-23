@@ -119,9 +119,10 @@ class Candidate extends Model
         // Phase 8.9 (P89-PERF-002): one IN over a derived table holding the union of both rules —
         // MySQL materialises it once and semi-joins, where the previous OR + EXISTS scanned every
         // candidate with a dependent subquery per row (7 s for a 30-person team at 1M candidates).
-        // Same candidates: an application (not deleted) owned in the hierarchy, or created by the user.
+        // Same candidates: an application (not deleted) the user reaches (CandidateApplication::visibleTo: owned in the
+        // hierarchy, or on a requisition whose hiring manager is in it), or created by the user.
         $visible = CandidateApplication::query()
-            ->whereIn('recruiter_id', $visibleIds)
+            ->visibleTo($user)
             ->select('candidate_id')
             ->toBase();
 

@@ -214,4 +214,42 @@ describe('the copy is made ahead', function (): void {
         $this->get(InterviewResumeController::url($this->interview))->assertStatus(503);
         $this->get(InterviewResumeController::url($this->interview))->assertStatus(503)->assertSee('could not be made');
     });
+
+    test('a copy that could not be made is tried again ten minutes later by the app\'s clock, not the file\'s', function (): void {
+        $this->travel(1)->days();
+        $this->mock(ResumeMasker::class, function (MockInterface $masker): void {
+            $masker->shouldReceive('mask')->twice()->andReturnNull();
+            $masker->shouldReceive('isAvailable')->andReturnTrue();
+        });
+        actingAs($this->interviewer);
+
+        $this->get(InterviewResumeController::url($this->interview))->assertStatus(503);
+        $this->travel(9)->minutes();
+        $this->get(InterviewResumeController::url($this->interview))->assertStatus(503);
+        $this->travel(2)->minutes();
+        $this->get(InterviewResumeController::url($this->interview))->assertStatus(503);
+    });
+
+    test('a copy being made is not started a second time, unless it has taken over three minutes by the app\'s clock', function (): void {
+        $this->travel(1)->days();
+        $tries = 0;
+        $this->mock(ResumeMasker::class, function (MockInterface $masker) use (&$tries): void {
+            $masker->shouldReceive('mask')->andReturnUsing(function () use (&$tries): string {
+                if (++$tries === 1) {
+                    app(MaskedResumes::class)->prepare($this->candidate);
+                    expect($tries)->toBe(1);
+
+                    $this->travel(4)->minutes();
+                    app(MaskedResumes::class)->prepare($this->candidate);
+                    expect($tries)->toBe(2);
+                }
+
+                return '%PDF-1.4 the copy';
+            });
+        });
+
+        app(MaskedResumes::class)->make($this->candidate);
+
+        expect($tries)->toBe(2);
+    });
 });

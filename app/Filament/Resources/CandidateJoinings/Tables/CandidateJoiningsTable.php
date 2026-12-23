@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Tables;
 
+use App\Enums\AssetRequestStatus;
 use App\Enums\CandidateStage;
 use App\Enums\DocumentationStatus;
 use App\Enums\DocumentStatus;
@@ -10,6 +11,9 @@ use App\Enums\JoiningStatus;
 use App\Filament\Exports\CandidateJoiningExporter;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
+use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
+use App\Filament\Resources\JoiningAssetRequests\Tables\JoiningAssetRequestsTable;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\RecruitmentRejectionReason;
@@ -19,6 +23,7 @@ use App\Services\EmployeeConversionService;
 use App\Services\HierarchyService;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqCorrections;
+use App\Services\JoiningAssetService;
 use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Filament\Actions\Action;
@@ -27,6 +32,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ExportAction;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
@@ -94,6 +100,14 @@ class CandidateJoiningsTable
                     ->formatStateUsing(fn (DocumentationStatus $state): string => $state->label())
                     ->color(fn (DocumentationStatus $state): string => $state->color())
                     ->placeholder('—'),
+                TextColumn::make('assets')
+                    ->label('Assets')
+                    ->badge()
+                    ->state(fn (CandidateJoining $record): ?AssetRequestStatus => $record->assetRequest?->status)
+                    ->formatStateUsing(fn (AssetRequestStatus $state): string => $state->label())
+                    ->color(fn (AssetRequestStatus $state): string => $state->color())
+                    ->description(fn (CandidateJoining $record): ?string => $record->assetRequest !== null ? JoiningAssetRequestsTable::statusNote($record->assetRequest) : null)
+                    ->placeholder('Not asked'),
                 TextColumn::make('documents_status')
                     ->label('Documents')
                     ->badge()
@@ -101,7 +115,7 @@ class CandidateJoiningsTable
                     ->color(fn (DocumentStatus $state) => $state->color())
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['candidateApplication.candidate.onboardingDetail', 'humiqHandover']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['candidateApplication.candidate.onboardingDetail', 'humiqHandover', 'assetRequest']))
             ->filters([
                 SelectFilter::make('status')
                     ->options(collect(JoiningStatus::cases())->mapWithKeys(fn (JoiningStatus $s) => [$s->value => $s->label()])),
@@ -136,6 +150,8 @@ class CandidateJoiningsTable
             ->recordActions([
                 self::onboardingDetailsAction(),
                 RequestPreboardingAction::make(),
+                JoinerAssetActions::askAction(),
+                JoinerAssetActions::changeAction(),
                 self::confirmAction(),
                 self::markJoinedAction(),
                 self::markNoShowAction(),
@@ -143,6 +159,7 @@ class CandidateJoiningsTable
                 self::markDocumentsCompletedAction(),
                 self::markOnboardingCompletedAction(),
                 self::convertToEmployeeAction(),
+                RaiseSeparationAction::make(),
                 EditAction::make(),
             ])
             ->toolbarActions([
@@ -192,10 +209,49 @@ class CandidateJoiningsTable
             ->icon('heroicon-o-check-circle')
             ->visible(fn (CandidateJoining $record) => in_array($record->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true))
             ->requiresConfirmation()
-            ->action(fn (CandidateJoining $record) => self::perform(
-                fn (CandidateJoiningService $service) => $service->markJoined($record, actor: auth()->user()?->employee),
+            // Owner, 2026-12-23: while the asset team has not said the assets are ready, the person joins only when
+            // someone who may let a candidate go ahead gives the reason.
+            ->modalDescription(fn (CandidateJoining $record): ?string => self::assetHold($record))
+            ->schema(fn (CandidateJoining $record): array => self::mayJoinWithoutAssets($record) ? [
+                Textarea::make('assets_go_ahead')
+                    ->label('Why should the person join before the assets are ready?')
+                    ->helperText('Kept on the asset request with your name, and told to the asset team.')
+                    ->required()
+                    ->maxLength(500)
+                    ->rows(2),
+            ] : [])
+            ->action(fn (CandidateJoining $record, array $data) => self::perform(
+                fn (CandidateJoiningService $service) => $service->markJoined(
+                    $record,
+                    actor: auth()->user()?->employee,
+                    assetsGoAheadBy: filled($data['assets_go_ahead'] ?? null) ? auth()->user() : null,
+                    assetsGoAheadReason: $data['assets_go_ahead'] ?? null,
+                ),
                 'Candidate marked as joined',
             ));
+    }
+
+    /**
+     * What Mark Joined says while the assets hold the joining, or null when nothing does.
+     */
+    private static function assetHold(CandidateJoining $record): ?string
+    {
+        $hold = JoiningAssetService::holdReason($record->assetRequest);
+
+        if ($hold === null) {
+            return null;
+        }
+
+        return self::mayJoinWithoutAssets($record)
+            ? $hold.' You may still let the person join, with a reason.'
+            : $hold.' Wait for the asset team, or ask someone with the "Let a candidate go ahead" permission.';
+    }
+
+    private static function mayJoinWithoutAssets(CandidateJoining $record): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && $record->assetRequest?->holdsJoining() === true && JoiningAssetService::mayLetJoinWithout($user, $record);
     }
 
     public static function markNoShowAction(): Action

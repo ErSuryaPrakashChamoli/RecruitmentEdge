@@ -15,6 +15,7 @@ use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 
 /**
@@ -138,6 +139,9 @@ class RoleAssignmentService
     }
 
     /**
+     * A role made here gets its key at once (customRoleKey()), so it can be chosen wherever roles are picked by key,
+     * such as a salary approval level.
+     *
      * @param  array<int, int|string>  $permissionIds
      */
     public function createRole(string $name, array $permissionIds, User $actor): Role
@@ -147,11 +151,11 @@ class RoleAssignmentService
         $this->assertHoldsPermissions($actor, $permissions, 'grant a role');
 
         return DB::transaction(function () use ($name, $permissions, $actor): Role {
-            $role = Role::query()->create(['name' => trim($name), 'guard_name' => 'web']);
+            $role = Role::query()->create(['name' => trim($name), 'key' => $this->customRoleKey($name), 'guard_name' => 'web']);
             $role->syncPermissions($permissions);
 
-            AuditLog::record($role, 'created', null, ['name' => $role->name, 'permissions' => $permissions->pluck('name')->sort()->values()->all()]);
-            Log::info('identity.role_created', ['role_id' => $role->id, 'actor_id' => $actor->id]);
+            AuditLog::record($role, 'created', null, ['name' => $role->name, 'key' => $role->key, 'permissions' => $permissions->pluck('name')->sort()->values()->all()]);
+            Log::info('identity.role_created', ['role_id' => $role->id, 'key' => $role->key, 'actor_id' => $actor->id]);
 
             return $role->refresh();
         });
@@ -299,6 +303,8 @@ class RoleAssignmentService
         });
     }
 
+    private const string CUSTOM_KEY_PREFIX = 'custom_';
+
     /**
      * The grants the Phase 4–8.5 permission migrations made to built-in roles by name.
      */
@@ -306,7 +312,7 @@ class RoleAssignmentService
         RolePermissionSeeder::PHASE_4_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_5_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_6_ROLE_PERMISSIONS,
         RolePermissionSeeder::PHASE_7_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_1_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_2_ROLE_PERMISSIONS,
         RolePermissionSeeder::PHASE_8_3_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_4_ROLE_PERMISSIONS, RolePermissionSeeder::PHASE_8_5_ROLE_PERMISSIONS,
-        RolePermissionSeeder::OFFER_LETTER_ROLE_PERMISSIONS,
+        RolePermissionSeeder::OFFER_LETTER_ROLE_PERMISSIONS, RolePermissionSeeder::JOINER_ASSET_ROLE_PERMISSIONS,
     ];
 
     /**
@@ -340,6 +346,24 @@ class RoleAssignmentService
         if (! $this->canGrant($actor, $role->loadMissing('permissions'))) {
             throw new DomainException("You cannot grant the {$role->name} role: it carries permissions you do not hold.");
         }
+    }
+
+    /**
+     * The key of a role made on the Roles page: custom_ and its name in small letters joined by underscores (Hiring
+     * Manager → custom_hiring_manager), with _2, _3 … when this client already has that key. The prefix keeps a custom
+     * role off every built-in key (chro, manager …), today's and later ones, so naming a role "CHRO" never gives it what
+     * that key means. Migration 2026_12_23_100000 gives older roles their key the same way.
+     */
+    private function customRoleKey(string $name): string
+    {
+        $base = self::CUSTOM_KEY_PREFIX.(rtrim(substr(Str::slug($name, '_'), 0, 40), '_') ?: 'role');
+        $key = $base;
+
+        for ($suffix = 2; Role::query()->forCurrentTenant()->where('key', $key)->exists(); $suffix++) {
+            $key = "{$base}_{$suffix}";
+        }
+
+        return $key;
     }
 
     private function assertCanManageRoles(User $actor): void

@@ -8,8 +8,10 @@ use App\Policies\Concerns\ForbidsDeletion;
 use App\Services\HierarchyService;
 
 /**
- * Interviews are managed with interviews.manage, within the person's hierarchy. An interviewer without it sees the
- * interviews assigned to them, to give their feedback, and changes nothing else.
+ * Interviews are managed with interviews.manage, within the person's hierarchy: the interviewer is in it, or the person
+ * reaches the candidate's application (CandidateApplication::isVisibleTo(), which takes in the requisition's hiring
+ * manager since 2026-12-22). An interviewer without it sees the interviews assigned to them, to give their feedback,
+ * and changes nothing else.
  */
 class InterviewPolicy
 {
@@ -40,14 +42,24 @@ class InterviewPolicy
 
     /**
      * The net pay proposed with the feedback of an interview: pay, so for whoever may see pay, for the interviewer who
-     * proposed it, and for the interviewers of the candidate's other rounds, earlier and later, who read the feedback of
-     * every round whole (owner, 2026-12-22: it is only a proposal).
+     * proposed it, for the interviewers of the candidate's other rounds, earlier and later, who read the feedback of
+     * every round whole (owner, 2026-12-22: it is only a proposal), and for the person named Hiring Manager on the
+     * candidate's requisition, in every round (owner, 2026-12-22). Only that person: the reach of the people above a
+     * hiring manager (CandidateApplication::visibleTo) does not carry pay.
      */
     public function viewProposedPay(User $user, Interview $interview): bool
     {
         return $interview->isInterviewer($user)
             || $user->can('compensation.view')
-            || $this->interviewsAnotherRound($user, $interview);
+            || $this->interviewsAnotherRound($user, $interview)
+            || $this->isHiringManagerOf($user, $interview);
+    }
+
+    private function isHiringManagerOf(User $user, Interview $interview): bool
+    {
+        $hiringManagerId = $interview->candidateApplication?->requisition?->hiring_manager_id;
+
+        return $user->employee_id !== null && $hiringManagerId !== null && (int) $hiringManagerId === (int) $user->employee_id;
     }
 
     /**
@@ -71,7 +83,7 @@ class InterviewPolicy
             return true;
         }
 
-        return $visible->contains($interview->candidateApplication?->recruiter_id)
-            || $visible->contains($interview->interviewer_id);
+        return $visible->contains($interview->interviewer_id)
+            || ($interview->candidateApplication?->isVisibleTo($user) ?? false);
     }
 }

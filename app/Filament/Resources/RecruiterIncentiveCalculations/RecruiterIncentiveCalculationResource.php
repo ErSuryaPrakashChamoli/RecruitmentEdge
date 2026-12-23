@@ -98,6 +98,32 @@ class RecruiterIncentiveCalculationResource extends Resource
                     TextEntry::make('amount')->label('Calculated Amount')->money(),
                     TextEntry::make('effective_amount')->label('Effective Amount (after adjustments)')->state(fn ($record) => $record->effectiveAmount())->money(),
                 ]),
+            // Owner, 2026-12-22: what the hire's staying does to it (the rule's retention and attrition clauses).
+            Section::make('Retention and attrition')
+                ->visible(fn (RecruiterIncentiveCalculation $record): bool => $record->retention_due_at !== null
+                    || $record->recovery_percent !== null
+                    || $record->incentiveRule?->retentionSummary() !== null)
+                ->columns(3)
+                ->schema([
+                    TextEntry::make('rule_terms')
+                        ->label('Rule')
+                        ->state(fn (RecruiterIncentiveCalculation $record): ?string => $record->incentiveRule?->retentionSummary())
+                        ->placeholder('No retention period or attrition clause'),
+                    TextEntry::make('retention_due_at')->label('Retention period ends')->date()->placeholder('—'),
+                    TextEntry::make('hire_left')
+                        ->label('Hire left')
+                        ->state(fn (RecruiterIncentiveCalculation $record): ?string => $record->recovery_note
+                            ?? (($waiting = $record->waitingSeparation()) !== null
+                                ? "Separation {$waiting->reference} (left after {$waiting->days_served} days) is waiting for HumIQ's approval: the incentive is not approved or paid until then."
+                                : null))
+                        ->placeholder('Still employed, as far as RMS knows')
+                        ->columnSpanFull(),
+                    TextEntry::make('amount_to_recover')
+                        ->label('To recover from the earner')
+                        ->state(fn (RecruiterIncentiveCalculation $record): float => $record->amountToRecover())
+                        ->money()
+                        ->visible(fn (RecruiterIncentiveCalculation $record): bool => $record->amountToRecover() > 0),
+                ]),
             Section::make('Status')
                 ->schema([
                     TextEntry::make('status')->badge()->color(fn (IncentiveCalculationStatus $state) => $state->color()),

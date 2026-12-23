@@ -51,7 +51,7 @@ test('the recruiter hears why an incentive was refused, reversed or adjusted', f
     $this->incentives->reverse(($this->incentive)(IncentiveCalculationStatus::Approved), 'Candidate resigned', $this->head->employee);
     $this->incentives->adjust(($this->incentive)(IncentiveCalculationStatus::Approved), -200, 'Shared with a colleague', $this->head->employee);
 
-    expect(bellOf($this->recruiter))->toBe([
+    expect(bellOf($this->recruiter))->toEqual([
         'Incentive rejected' => 'Your incentive for Asha Verma was rejected. Reason: Left within 30 days.',
         'Incentive reversed' => 'Your incentive for Asha Verma was reversed. Reason: Candidate resigned.',
         'Incentive adjusted' => 'Your incentive for Asha Verma was lowered. Reason: Shared with a colleague.',

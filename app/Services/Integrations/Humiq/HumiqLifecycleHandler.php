@@ -47,7 +47,9 @@ use Throwable;
  *   Joining reason (CandidateJoiningService::markDropout);
  * - employee.joining_date_changed (or joining.date_changed) → the pending joining's expected date;
  * - handover.on_hold, handover.rejected, document.correction_requested (contract 1.1) → HumIQ's
- *   acknowledgement of what RMS sent, kept on the event and the hand-over (HumiqAcknowledgements).
+ *   acknowledgement of what RMS sent, kept on the event and the hand-over (HumiqAcknowledgements);
+ * - employee.separation_started / _rejected / _withdrawn / _date_changed / _completed (contract 1.4) → the separation
+ *   of the hire, raised in RMS or in HumIQ (HumiqSeparations).
  *
  * Any other event is acknowledged (2xx at the receiver) and ignored here. When an event about a
  * hand-over cannot be applied, the hand-over is read back from HumIQ's status endpoint at once
@@ -67,6 +69,7 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
         private readonly CandidateJoiningService $joinings,
         private readonly HumiqAcknowledgements $acknowledgements,
         private readonly HandoverNotices $notices,
+        private readonly HumiqSeparations $separations,
     ) {}
 
     public function key(): string
@@ -107,6 +110,11 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
                 'handover.on_hold' => $this->acknowledgements->onHold($connection, $data, $type, $occurredAt),
                 'handover.rejected' => $this->acknowledgements->rejected($connection, $data, $type, $occurredAt),
                 'document.correction_requested' => $this->acknowledgements->correctionRequested($connection, $data, $type, $occurredAt),
+                'employee.separation_started' => $this->separations->started($this->requireLink($connection, $data), $data, $occurredAt),
+                'employee.separation_rejected' => $this->separations->rejected($this->requireLink($connection, $data), $data, $occurredAt),
+                'employee.separation_withdrawn' => $this->separations->withdrawn($this->requireLink($connection, $data), $data, $occurredAt),
+                'employee.separation_date_changed' => $this->separations->dateChanged($this->requireLink($connection, $data), $data, $occurredAt),
+                'employee.separation_completed' => $this->separations->completed($this->requireLink($connection, $data), $data, $occurredAt),
                 default => throw new InvalidPayload("RMS does not act on HumIQ [{$type}] events."),
             });
         } catch (InvalidPayload $e) {
@@ -270,7 +278,8 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
             throw new DomainException("HumIQ reports {$link->humiq_employee_code} joined, but RMS shows the joining as {$joining->status->label()}.");
         }
 
-        $this->joinings->markJoined($joining, $date);
+        // HumIQ reports a fact: the person has joined, assets ready or not (the asset team is not asked to agree).
+        $this->joinings->markJoined($joining, $date, holdForAssets: false);
 
         return ['outcome' => 'joined', 'employee_code' => $link->humiq_employee_code, 'joined_on' => $date->toDateString()];
     }

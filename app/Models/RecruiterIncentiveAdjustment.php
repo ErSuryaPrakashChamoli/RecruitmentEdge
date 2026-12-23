@@ -12,9 +12,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * An immutable correction/reversal against a calculation — never edits the original amount
- * (Section 28: an already-approved incentive is never silently overwritten).
+ * (Section 28: an already-approved incentive is never silently overwritten). A recovery names the hire's separation
+ * whose retention or attrition clause took the share back (hire_separation_id).
  */
-#[Fillable(['recruiter_incentive_calculation_id', 'adjustment_type', 'amount_delta', 'reason', 'created_by'])]
+#[Fillable(['recruiter_incentive_calculation_id', 'hire_separation_id', 'adjustment_type', 'amount_delta', 'reason', 'created_by'])]
 class RecruiterIncentiveAdjustment extends Model
 {
     /** @use HasFactory<RecruiterIncentiveAdjustmentFactory> */
@@ -36,6 +37,14 @@ class RecruiterIncentiveAdjustment extends Model
     public function calculation(): BelongsTo
     {
         return $this->belongsTo(RecruiterIncentiveCalculation::class, 'recruiter_incentive_calculation_id');
+    }
+
+    /**
+     * @return BelongsTo<HireSeparation, $this>
+     */
+    public function hireSeparation(): BelongsTo
+    {
+        return $this->belongsTo(HireSeparation::class);
     }
 
     /**

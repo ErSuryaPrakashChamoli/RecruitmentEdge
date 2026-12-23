@@ -56,6 +56,10 @@ use Illuminate\Support\Facades\DB;
  * application — has one calculation whatever the month it is priced in, checked under the same rule
  * lock. The manual path is calculateManually(): permission, hierarchy, the application lock and an
  * audit row for every request, refused or not. Formulas are unchanged.
+ *
+ * Retention and attrition (owner, 2026-12-22): an incentive the rule took back in full because the hire left
+ * (RecruiterIncentiveCalculation::isForfeited()) no longer counts toward a slab and is not re-priced by a higher one.
+ * Whatever is priced or re-priced for a hire who has left follows the rule's clause at once (IncentiveAttritionService).
  */
 class RecruiterIncentiveCalculator
 {
@@ -85,6 +89,7 @@ class RecruiterIncentiveCalculator
         private readonly RecruiterDailyMetricsService $metrics,
         private readonly IncentiveApprovalService $approvals,
         private readonly HierarchyService $hierarchy,
+        private readonly IncentiveAttritionService $attrition,
     ) {}
 
     /**
@@ -343,13 +348,15 @@ class RecruiterIncentiveCalculator
             $this->repriceSiblings($rule, $calculation, $slab, $achievement, $occurrenceCount);
         }
 
+        $this->attrition->syncCalculation($calculation);
+
         return $calculation;
     }
 
     /**
      * The count a Slab-by-count rule prices with. Incremental mode uses this occurrence's position in
      * the month (so earlier occurrences keep their band on recalculation); Retroactive mode uses the
-     * month's total so far. Rejected and Reversed calculations do not count.
+     * month's total so far. Rejected and Reversed calculations do not count, nor those forfeited because the hire left.
      */
     private function occurrenceCountFor(
         RecruitmentIncentiveRule $rule,
@@ -364,6 +371,7 @@ class RecruiterIncentiveCalculator
             ->whereDate('period_start', $periodStart)
             ->whereDate('period_end', $periodEnd)
             ->whereNotIn('status', self::EXCLUDED)
+            ->notForfeited()
             ->sharedLock();
 
         if ($existing === null) {
@@ -400,7 +408,8 @@ class RecruiterIncentiveCalculator
      * Retroactive upgrade: re-prices the month's other live calculations of this rule for the same
      * recruiter at the slab just reached. Calculated/Pending Verification ones are updated in place;
      * approved-or-later ones get a top-up adjustment instead, because their amount is never edited.
-     * Nothing is ever priced down, and earlier top-ups count toward the new price so none repeat.
+     * Nothing is ever priced down, and earlier top-ups count toward the new price so none repeat. One forfeited because
+     * the hire left is not topped up; one partly taken back is taken back on its new price.
      */
     private function repriceSiblings(
         RecruitmentIncentiveRule $rule,
@@ -418,6 +427,7 @@ class RecruiterIncentiveCalculator
             ->whereDate('period_end', $calculation->period_end)
             ->whereKeyNot($calculation->getKey())
             ->whereNotIn('status', self::EXCLUDED)
+            ->notForfeited()
             ->lockForUpdate()
             ->get();
 
@@ -433,6 +443,7 @@ class RecruiterIncentiveCalculator
                     ];
                     $this->auditReprice($sibling, $repriced);
                     $sibling->update($repriced);
+                    $this->retakeShare($sibling);
                 }
 
                 continue;
@@ -449,7 +460,18 @@ class RecruiterIncentiveCalculator
                     $newAmount - $pricedAt,
                     self::RETROACTIVE_ADJUSTMENT_REASON.' to '.$slab->bandLabel($rule).' ('.ClientCurrency::format($newAmount).')',
                 );
+                $this->retakeShare($sibling);
             }
+        }
+    }
+
+    /**
+     * A sibling whose hire left and gave part of it back gives back the same share of its new price.
+     */
+    private function retakeShare(RecruiterIncentiveCalculation $sibling): void
+    {
+        if ($sibling->recovery_percent !== null) {
+            $this->attrition->syncCalculation($sibling);
         }
     }
 
@@ -470,6 +492,7 @@ class RecruiterIncentiveCalculator
                 'slab_upgrade_mode' => $rule->slab_upgrade_mode?->value,
                 'achievement_metric' => $rule->achievement_metric?->value,
                 'retention_days' => $rule->retention_days,
+                'attrition_clauses' => $rule->attritionClauses(),
                 'effective_from' => $rule->effective_from?->toDateString(),
                 'effective_to' => $rule->effective_to?->toDateString(),
             ],

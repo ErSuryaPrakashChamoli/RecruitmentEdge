@@ -8,15 +8,19 @@ use App\Enums\InterviewRoundNumber;
 use App\Enums\Priority;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
+use App\Services\HierarchyService;
 use App\Services\PipelineTemplateService;
 use Database\Factories\CandidateApplicationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'application_code',
@@ -84,6 +88,61 @@ class CandidateApplication extends Model
             'last_activity_at' => 'datetime',
             'next_followup_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The applications a person reaches: those of the recruiters in their reporting line, and since 2026-12-22 (owner)
+     * those on the requisitions whose hiring manager is in it, so that a hiring manager sees, moves and interviews the
+     * candidates of their own requisitions whoever recruits them. The one definition behind the lists and the policies
+     * (isVisibleTo() for one application). Editing and reassigning stay with the recruiter's line (CandidateApplicationPolicy).
+     *
+     * The requisitions are read first and named in the query, so that a person who is nobody's hiring manager gets
+     * exactly the recruiter rule (and its index) as before.
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $user): void
+    {
+        $visibleIds = app(HierarchyService::class)->visibleEmployeeIdsFor($user);
+
+        if ($visibleIds === null) {
+            return;
+        }
+
+        $hiringRequisitionIds = self::requisitionIdsHiredFor($visibleIds);
+
+        $query->where(fn (Builder $reach): Builder => $reach
+            ->whereIn($reach->qualifyColumn('recruiter_id'), $visibleIds)
+            ->when($hiringRequisitionIds->isNotEmpty(), fn (Builder $reach): Builder => $reach->orWhereIn($reach->qualifyColumn('requisition_id'), $hiringRequisitionIds)));
+    }
+
+    /**
+     * The visibleTo() rule for this application.
+     */
+    public function isVisibleTo(User $user): bool
+    {
+        $hierarchy = app(HierarchyService::class);
+
+        if ($hierarchy->canView($user, $this->recruiter)) {
+            return true;
+        }
+
+        $visibleIds = $hierarchy->visibleEmployeeIdsFor($user);
+        $hiringManagerId = $this->requisition?->hiring_manager_id;
+
+        return $visibleIds !== null && $hiringManagerId !== null && $visibleIds->contains((int) $hiringManagerId);
+    }
+
+    /**
+     * The requisitions whose hiring manager is one of these employees.
+     *
+     * @param  Collection<int, int>  $employeeIds
+     * @return Collection<int, int>
+     */
+    private static function requisitionIdsHiredFor(Collection $employeeIds): Collection
+    {
+        return $employeeIds->isEmpty()
+            ? collect()
+            : RecruitmentRequisition::query()->whereIn('hiring_manager_id', $employeeIds)->pluck('id');
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Filament\Exports\RecruiterIncentiveCalculationExporter;
 use App\Filament\Resources\RecruiterIncentiveCalculations\Actions\IncentiveLifecycleActions;
 use App\Filament\Support\AmountInput;
 use App\Models\RecruiterIncentiveCalculation;
+use App\Models\RecruitmentIncentiveRule;
 use App\Services\IncentiveApprovalService;
 use Filament\Actions\Action;
 use Filament\Actions\ExportAction;
@@ -52,6 +53,12 @@ class RecruiterIncentiveCalculationsTable
                     ->label('Effective')
                     ->state(fn (RecruiterIncentiveCalculation $record) => $record->effectiveAmount())
                     ->money(),
+                TextColumn::make('recovery_percent')
+                    ->label('Hire left')
+                    ->formatStateUsing(fn (?string $state): string => RecruitmentIncentiveRule::formatPercent((float) $state).'% taken back')
+                    ->color('danger')
+                    ->placeholder('—')
+                    ->toggleable(),
                 TextColumn::make('status')
                     ->badge()
                     ->formatStateUsing(fn (IncentiveCalculationStatus $state) => $state->label())

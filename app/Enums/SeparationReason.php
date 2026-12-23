@@ -28,6 +28,34 @@ enum SeparationReason: string
     }
 
     /**
+     * The kind of exit HumIQ opens for it (HumIQ's exit types). HumIQ's HR may choose another when approving.
+     */
+    public function humiqType(): string
+    {
+        return match ($this) {
+            self::Resignation => 'resignation',
+            self::Termination => 'termination',
+            self::Abandoned => 'absconding',
+            self::ContractEnd => 'contract_expiry',
+            self::Layoff, self::Other => 'other',
+        };
+    }
+
+    /**
+     * The nearest reason for one of HumIQ's exit types (retirement, death and a mutual exit are "other" here).
+     */
+    public static function fromHumiqType(?string $type): self
+    {
+        return match ($type) {
+            'resignation' => self::Resignation,
+            'termination' => self::Termination,
+            'absconding' => self::Abandoned,
+            'contract_expiry' => self::ContractEnd,
+            default => self::Other,
+        };
+    }
+
+    /**
      * @return array<string, string>
      */
     public static function options(): array

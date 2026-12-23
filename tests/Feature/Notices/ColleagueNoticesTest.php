@@ -42,7 +42,7 @@ test('an employee follows the person they referred, without the reason of a reje
     $stages->transitionTo($application, CandidateStage::Selected, $this->recruiter->employee);
     $stages->reject($application, RecruitmentRejectionReason::factory()->create(['name' => 'Asked for too much']), $this->recruiter->employee);
 
-    expect(bellOf($referrer))->toBe([
+    expect(bellOf($referrer))->toEqual([
         'Your referral is being considered' => 'Anita Rao, whom you referred for REQ-1 (Sales Executive), is now in the hiring process.',
         'Your referral was selected' => 'Anita Rao, whom you referred for REQ-1 (Sales Executive), was selected. Thank you.',
         'Your referral was not selected' => 'Anita Rao, whom you referred for REQ-1 (Sales Executive), was not selected this time. Thank you for the referral.',
