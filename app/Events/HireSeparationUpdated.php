@@ -5,6 +5,7 @@ namespace App\Events;
 use App\Services\Notices\SeparationNotices;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Queue\SerializesModels;
 
 /**
  * A separation of a hire was raised (in RMS or HumIQ) or HumIQ moved it on. Ids only, sent after commit. DATE_CHANGED
@@ -16,7 +17,7 @@ use Illuminate\Foundation\Events\Dispatchable;
  */
 class HireSeparationUpdated implements ShouldDispatchAfterCommit
 {
-    use Dispatchable;
+    use Dispatchable, SerializesModels;
 
     public const string RAISED = 'raised';
 

@@ -5,6 +5,7 @@ namespace App\Events;
 use App\Services\Notices\AssetNotices;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Queue\SerializesModels;
 
 /**
  * Something happened to the assets asked for a new joiner (JoiningAssetService). Ids only, sent after commit.
@@ -13,7 +14,7 @@ use Illuminate\Foundation\Events\Dispatchable;
  */
 class JoiningAssetsChanged implements ShouldDispatchAfterCommit
 {
-    use Dispatchable;
+    use Dispatchable, SerializesModels;
 
     public const string RAISED = 'raised';
 
