@@ -54,7 +54,7 @@
                     <p class="text-sm text-ink-muted">The rest of your form stays as you sent it.</p>
                 </div>
             @endif
-            <p data-kept hidden class="rounded-lg bg-brand-soft px-3 py-2 text-sm text-ink">We kept what was filled in on this phone before. Not yours? <button type="button" data-restart class="font-semibold text-brand underline">Start again</button></p>
+            <p data-kept hidden class="rounded-lg bg-brand-soft px-3 py-2 text-sm text-ink">We kept what was filled in on this device before. Not yours? <button type="button" data-restart class="font-semibold text-brand underline">Start again</button></p>
         </header>
 
         @if ($form->asks('personal', 'aadhaar', 'family'))
@@ -62,7 +62,7 @@
                 <div>
                     <h1 data-heading tabindex="-1" class="text-2xl font-semibold outline-none">About you</h1>
                     @unless ($form->isCorrection())
-                        <p class="text-base text-ink-muted">This takes about five minutes. Your answers stay on this phone until you send them.</p>
+                        <p class="text-base text-ink-muted">This takes about five minutes. Your answers stay on this device until you send them.</p>
                     @endunless
                 </div>
                 @if ($form->asks('personal'))
@@ -204,7 +204,7 @@
                         <button type="button" data-camera class="{{ $button }} border border-brand text-brand">Take my photo</button>
                         <button type="button" data-shoot hidden class="{{ $button }} scroll-mb-28 bg-brand text-brand-ink">Click</button>
                         <label data-pick hidden class="{{ $button }} flex cursor-pointer items-center justify-center border border-brand text-center text-brand has-focus-visible:ring-2 has-focus-visible:ring-brand/40">
-                            Open the phone's camera
+                            <span class="pointer-fine:hidden">Open the phone's camera</span><span class="hidden pointer-fine:inline">Choose a photo</span>
                             <input type="file" accept="image/jpeg,image/png" capture="user" class="sr-only">
                         </label>
                     </div>
@@ -225,7 +225,7 @@
                 <div data-review class="flex flex-col gap-4 px-4 pb-4"></div>
                 <template data-review-step>
                     <section class="flex flex-col gap-2 border-t border-line pt-3">
-                        <div class="flex items-center justify-between gap-3"><h2 class="font-semibold"></h2><button type="button" class="px-2 py-1 text-sm font-medium text-brand underline">Change</button></div>
+                        <div class="flex items-center justify-between gap-3"><h2 class="font-semibold"></h2><button type="button" class="min-h-11 px-3 text-sm font-medium text-brand underline">Change</button></div>
                         <dl class="flex flex-col gap-1.5"></dl>
                     </section>
                 </template>
@@ -235,14 +235,14 @@
 
             <div data-field="signature" data-required class="flex flex-col gap-2">
                 <span data-label class="text-sm font-medium">Your signature</span>
-                <p class="text-sm text-ink-muted">By signing I confirm that everything in this form is true. Sign with your finger.</p>
-                <canvas data-signature role="img" aria-label="Box to sign in with your finger" class="h-44 w-full touch-none rounded-lg border-2 border-dashed border-line bg-white"></canvas>
-                <button type="button" data-clear class="self-start px-1 py-1 text-sm font-medium text-brand underline">Clear and sign again</button>
+                <p class="text-sm text-ink-muted">By signing I confirm that everything in this form is true. Sign with your <span class="pointer-fine:hidden">finger</span><span class="hidden pointer-fine:inline">mouse or touchpad</span>.</p>
+                <canvas data-signature role="img" aria-label="Box to sign in" class="h-44 w-full touch-none rounded-lg border-2 border-dashed border-line bg-white"></canvas>
+                <button type="button" data-clear class="min-h-11 self-start px-1 text-sm font-medium text-brand underline">Clear and sign again</button>
                 <p class="text-sm"><span data-error role="alert" class="text-danger"></span></p>
             </div>
 
             <div data-field="privacy_consent" data-required data-check="ticked">
-                <label class="flex items-start gap-2.5 text-base"><input type="checkbox" name="privacy_consent" value="1" class="mt-1 size-5 shrink-0 accent-brand"> <span data-label>{{ CareerApplicationService::privacyNotice() }}</span></label>
+                <label class="flex min-h-11 items-start gap-2.5 text-base"><input type="checkbox" name="privacy_consent" value="1" class="mt-1 size-5 shrink-0 accent-brand"> <span data-label>{{ CareerApplicationService::privacyNotice() }}</span></label>
                 <p class="text-sm"><span data-error role="alert" class="text-danger"></span></p>
             </div>
         </fieldset>

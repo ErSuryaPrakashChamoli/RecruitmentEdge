@@ -2,7 +2,7 @@
 @use('App\Services\ClientRegion')
 <div class="flex flex-col gap-4" data-address>
     <h3 class="font-semibold">{{ $title }}</h3>
-    @include('portal.form.field', ['name' => $name.'[line]', 'label' => 'House number, street and area', 'type' => 'text', 'check' => 'address', 'case' => 'words'])
+    @include('portal.form.field', ['name' => $name.'[line]', 'label' => 'House number, street and area', 'type' => 'lines', 'check' => 'address', 'case' => 'words'])
     @include('portal.form.field', ['name' => $name.'[city]', 'label' => 'City', 'type' => 'text', 'case' => 'person', 'list' => 'city-options'])
     @if ($india)
         @include('portal.form.field', ['name' => $name.'[state]', 'label' => 'State', 'type' => 'select', 'options' => array_combine($states, $states)])

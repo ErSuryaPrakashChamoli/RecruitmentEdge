@@ -1,5 +1,5 @@
 {{--
-    One question: $name as posted ("jobs[__i__][company]"), $label and $type (text, tel, email, amount, pin, marks, aadhaar, select, cards, month).
+    One question: $name as posted ("jobs[__i__][company]"), $label and $type (text, lines, tel, email, amount, pin, marks, aadhaar, select, cards, month).
     Optional: $case (person or words: the name puts itself right, name-case.js), $options (value => label), $required (default true), $help, $value, $placeholder, $check (a rule of information-form.js), $list, $autocomplete.
 --}}
 @php
@@ -46,6 +46,12 @@
                     @endforeach
                 </select>
             </div>
+            @break
+        @case('lines')
+            {{-- Text that runs long, like an address: it wraps and grows instead of scrolling out of sight, but stays one line of text. --}}
+            <textarea id="{{ $id }}" name="{{ $name }}" rows="2" maxlength="255" aria-describedby="{{ $id }}-note" data-one-line
+                @isset($case) data-case="{{ $case }}" autocapitalize="words" @endisset
+                placeholder="{{ $placeholder ?? '' }}" autocomplete="{{ $autocomplete ?? 'off' }}" class="{{ $control }} field-sizing-content min-h-18 resize-none">{{ $value ?? '' }}</textarea>
             @break
         @default
             <input id="{{ $id }}" name="{{ $name }}" value="{{ $value ?? '' }}" aria-describedby="{{ $id }}-note" maxlength="{{ $type === 'aadhaar' ? 14 : 255 }}"
