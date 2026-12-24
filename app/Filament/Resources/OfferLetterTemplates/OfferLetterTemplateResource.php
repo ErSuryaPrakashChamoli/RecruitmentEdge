@@ -5,6 +5,7 @@ namespace App\Filament\Resources\OfferLetterTemplates;
 use App\Filament\Resources\OfferLetterTemplates\Pages\CreateOfferLetterTemplate;
 use App\Filament\Resources\OfferLetterTemplates\Pages\EditOfferLetterTemplate;
 use App\Filament\Resources\OfferLetterTemplates\Pages\ListOfferLetterTemplates;
+use App\Filament\Resources\OfferLetterTemplates\Pages\PlaceholderGuide;
 use App\Filament\Resources\OfferLetterTemplates\Pages\ViewOfferLetterTemplate;
 use App\Filament\Resources\OfferLetterTemplates\Schemas\OfferLetterTemplateForm;
 use App\Filament\Resources\OfferLetterTemplates\Tables\OfferLetterTemplatesTable;
@@ -52,6 +53,7 @@ class OfferLetterTemplateResource extends Resource
         return [
             'index' => ListOfferLetterTemplates::route('/'),
             'create' => CreateOfferLetterTemplate::route('/create'),
+            'placeholders' => PlaceholderGuide::route('/placeholders'),
             'view' => ViewOfferLetterTemplate::route('/{record}'),
             'edit' => EditOfferLetterTemplate::route('/{record}/edit'),
         ];

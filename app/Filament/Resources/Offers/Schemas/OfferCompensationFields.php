@@ -13,6 +13,7 @@ use App\Models\Offer;
 use App\Services\ClientRegion;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\OfferCompensation;
+use App\Services\OfferPosition;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Component;
@@ -216,5 +217,30 @@ class OfferCompensationFields
         $chosen = $get('candidate_application_id');
 
         return filled($chosen) ? once(fn (): ?CandidateApplication => ApplicationPicker::selectableApplications()->with(['candidate', 'requisition'])->find($chosen)) : null;
+    }
+
+    /**
+     * The position on the form now. A form without a field of it, such as the approvers', keeps the offer's.
+     */
+    public static function position(Get $get, ?Model $record): OfferPosition
+    {
+        return OfferPosition::forTerms(self::application($get, $record), self::positionTerms($get, $record));
+    }
+
+    /**
+     * @return array<string, mixed> OfferPosition::TERMS
+     */
+    public static function positionTerms(Get $get, ?Model $record): array
+    {
+        $onForm = array_keys((array) $get(''));
+        $terms = $record instanceof Offer ? $record->only(OfferPosition::TERMS) : [];
+
+        foreach (OfferPosition::TERMS as $term) {
+            if (in_array($term, $onForm, true) || ! $record instanceof Offer) {
+                $terms[$term] = $get($term);
+            }
+        }
+
+        return $terms;
     }
 }

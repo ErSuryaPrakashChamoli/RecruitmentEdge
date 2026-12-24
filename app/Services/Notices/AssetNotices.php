@@ -6,6 +6,7 @@ use App\Enums\AssetRequestStatus;
 use App\Enums\HireSeparationStatus;
 use App\Events\HireSeparationUpdated;
 use App\Events\JoiningAssetsChanged;
+use App\Filament\Pages\EmployeeAssets;
 use App\Models\CandidateJoining;
 use App\Models\HireSeparation;
 use App\Models\JoiningAssetRequest;
@@ -17,8 +18,8 @@ use Illuminate\Support\Collection;
 /**
  * Who hears what about a new joiner's assets (owner's request, 2026-12-22). The asset team is asked, reminded, and
  * told when the joining date moves, when someone joins before the assets are ready, and when the person will not join
- * after all; later, when a joiner it prepared assets for leaves, when HumIQ moves the last working day, and when the
- * person stays after all. The recruiter who follows the joining (and whoever asked, if somebody else) hears the asset team's answer.
+ * after all; later, when anybody RMS hired leaves (raised in RMS or in HumIQ, with or without assets recorded), when
+ * HumIQ moves the last working day, and when the person stays after all. The recruiter who follows the joining (and whoever asked, if somebody else) hears the asset team's answer.
  * Never the pay, the candidate's contact details or their documents: the asset team sees only who joins, where and when.
  */
 class AssetNotices
@@ -115,34 +116,38 @@ class AssetNotices
      */
     public function separationChanged(int $separationId, string $change, ?int $actorUserId, ?string $previousLastWorkingDay = null): void
     {
-        $separation = HireSeparation::query()->find($separationId);
-        $request = $separation !== null
-            ? JoiningAssetRequest::query()->with(self::RELATIONS)->where('candidate_joining_id', $separation->candidate_joining_id)
-                ->where('status', '!=', AssetRequestStatus::Revoked->value)->first()
-            : null;
+        $separation = HireSeparation::query()
+            ->with(['joining.candidateApplication.candidate.humiqEmployeeLink', 'joining.candidateApplication.candidate.employee', 'joining.assetRequest'])
+            ->find($separationId);
+        $joining = $separation?->joining;
 
-        if ($request === null || $request->joining?->candidateApplication === null) {
+        if ($joining?->candidateApplication === null) {
             return;
         }
 
-        $name = self::name($request->joining);
+        $request = $joining->assetRequest?->status === AssetRequestStatus::Revoked ? null : $joining->assetRequest;
+        $about = $request ?? EmployeeAssets::getUrl(['tab' => EmployeeAssets::LEAVING]);
+        $code = $joining->employeeCode();
+        $name = self::name($joining);
+        $who = $code !== null ? "{$name} ({$code})" : $name;
         $lastDay = $separation->last_working_day;
 
         match ($change) {
             HireSeparationUpdated::RAISED => $this->toAssetTeam(
-                $request,
+                $about,
                 'Joiner leaving: collect their assets',
-                $name.($lastDay->toDateString() >= MetricPeriod::now()->toDateString() ? ' leaves on ' : ' left on ').$lastDay->format('d M Y')
-                    ." ({$separation->kindLabel()}). Separation: {$separation->status->label()}. Collect what was given: ".implode('; ', $request->itemLines()).'.',
+                $who.($lastDay->toDateString() >= MetricPeriod::now()->toDateString() ? ' leaves on ' : ' left on ').$lastDay->format('d M Y')
+                    ." ({$separation->kindLabel()}). Separation: {$separation->status->label()}. "
+                    .($request !== null ? 'Collect what was given: '.implode('; ', $request->itemLines()).'.' : 'No assets were handed over through RMS: collect whatever they hold.'),
                 'warning',
                 "assets-leaving-{$separation->id}",
                 $actorUserId,
                 byEmail: true,
             ),
             HireSeparationUpdated::DATE_CHANGED => $separation->status->isLive() ? $this->toAssetTeam(
-                $request,
+                $about,
                 'Last working day changed',
-                "{$name}'s last working day moved"
+                "{$who}'s last working day moved"
                     .($previousLastWorkingDay !== null ? ' from '.Carbon::parse($previousLastWorkingDay)->format('d M Y') : '')
                     ." to {$lastDay->format('d M Y')}. Collect their assets by then.",
                 'warning',
@@ -150,9 +155,9 @@ class AssetNotices
                 $actorUserId,
             ) : null,
             HireSeparationUpdated::REJECTED, HireSeparationUpdated::WITHDRAWN => $this->toAssetTeam(
-                $request,
+                $about,
                 'Joiner stays: separation called off',
-                "{$name} stays: the separation was ".($separation->status === HireSeparationStatus::Rejected ? 'not approved by HumIQ' : 'withdrawn').'. Leave their assets with them.',
+                "{$who} stays: the separation was ".($separation->status === HireSeparationStatus::Rejected ? 'not approved by HumIQ' : 'withdrawn').'. Leave their assets with them.',
                 'info',
                 "assets-stays-{$separation->id}",
                 $actorUserId,
@@ -245,9 +250,12 @@ class AssetNotices
         );
     }
 
-    private function toAssetTeam(JoiningAssetRequest $request, string $title, string $body, string $color, string $key, ?int $actorUserId, bool $byEmail = false): void
+    /**
+     * @param  JoiningAssetRequest|string  $about  the request, or the list a leaver without one is on
+     */
+    private function toAssetTeam(JoiningAssetRequest|string $about, string $title, string $body, string $color, string $key, ?int $actorUserId, bool $byEmail = false): void
     {
-        $this->notices->tell($this->assetTeam(), self::CATEGORY, $title, $body, $color, $request, $key, $actorUserId, alsoByEmail: $byEmail);
+        $this->notices->tell($this->assetTeam(), self::CATEGORY, $title, $body, $color, $about, $key, $actorUserId, alsoByEmail: $byEmail);
     }
 
     private function toRecruiters(JoiningAssetRequest $request, string $title, string $body, string $color, string $key, ?int $actorUserId, bool $byEmail = false): void

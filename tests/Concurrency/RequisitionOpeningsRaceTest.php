@@ -6,6 +6,7 @@ use App\Enums\RequisitionStatus;
 use App\Models\CandidateApplication;
 use App\Models\Offer;
 use App\Models\RecruitmentRequisition;
+use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferResponseService;
 use App\Services\OfferService;
 use App\Services\Openings\RequisitionOpenings;
@@ -92,10 +93,11 @@ test('two candidates accepting at once for the last opening leave one accepted o
     $offers = collect([1, 2])->map(fn (): Offer => Offer::factory()->create([
         'candidate_application_id' => raceForOpening($this->requisition, CandidateStage::OfferReleased)->id,
         'status' => OfferStatus::Released,
-    ]));
-    $accept = function (int $id): void {
+    ]))->each(fn (Offer $offer) => app(OfferLetterIssuanceService::class)->issue($offer));
+    $signature = drawnSignatureFile();
+    $accept = function (int $id) use ($signature): void {
         $offer = Offer::query()->find($id);
-        app(OfferResponseService::class)->accept($offer, app(OfferResponseService::class)->release($offer));
+        app(OfferResponseService::class)->accept($offer, app(OfferResponseService::class)->release($offer), $signature);
     };
 
     $race = Race::run(

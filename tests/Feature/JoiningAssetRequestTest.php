@@ -6,6 +6,8 @@ use App\Enums\JoiningStatus;
 use App\Enums\OfferStatus;
 use App\Enums\SeparationReason;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\EmployeeAssets;
+use App\Filament\Pages\UpcomingJoiners;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Pages\EditCandidateJoining;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
@@ -14,12 +16,15 @@ use App\Filament\Resources\JoiningAssetRequests\JoiningAssetRequestResource;
 use App\Filament\Resources\JoiningAssetRequests\Pages\ListJoiningAssetRequests;
 use App\Filament\Resources\JoiningAssetRequests\Pages\ViewJoiningAssetRequest;
 use App\Filament\Resources\Offers\OfferResource;
+use App\Filament\Widgets\JoinerAssetsOverview;
 use App\Mail\StaffNoticeMail;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\HireSeparation;
+use App\Models\HumiqCatalogue;
 use App\Models\JoiningAssetRequest;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\Role;
@@ -31,9 +36,11 @@ use App\Services\StageTransitionService;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Api\HumiqWorld;
@@ -368,14 +375,21 @@ test('a joiner who leaves is told to the asset team with the last working day, t
     Livewire::test(ListJoiningAssetRequests::class)->set('activeTab', 'leaving')->assertCanSeeTableRecords([$request]);
 });
 
-test('a leaver the asset team prepared nothing for, or whose request was revoked, is not told to it', function (bool $withRevokedRequest): void {
+test('a leaver with no assets recorded in RMS is still told to the asset team, and listed under Leaving', function (bool $withRevokedRequest): void {
     ['joining' => $joining, 'recruiter' => $recruiter] = assetJoining(joining: ['status' => JoiningStatus::Joined, 'expected_doj' => '2026-12-01', 'actual_doj' => '2026-12-01']);
     $withRevokedRequest ? assetRequestFor($joining, ['status' => AssetRequestStatus::Revoked]) : null;
     $assetTeam = assetTeamMember();
 
-    assetSeparationOf($joining, $recruiter);
+    app(HireSeparationService::class)->raise($joining, $recruiter, ['last_working_day' => '2026-12-14', 'reason' => SeparationReason::Resignation->value]);
 
-    expect(bellOf($assetTeam))->toBe([]);
+    expect(bellOf($assetTeam)['Joiner leaving: collect their assets'] ?? null)
+        ->toBe('Asha Rao leaves on 14 Dec 2026 (Resignation). Separation: Recorded in RMS. No assets were handed over through RMS: collect whatever they hold.')
+        ->and(bellLinkOf($assetTeam, 'Joiner leaving: collect their assets'))->toBe(EmployeeAssets::getUrl(['tab' => EmployeeAssets::LEAVING]));
+
+    actingAs($assetTeam);
+    Livewire::test(EmployeeAssets::class)->set('activeTab', EmployeeAssets::LEAVING)
+        ->assertCanSeeTableRecords([$joining])
+        ->assertTableColumnFormattedStateSet('exit_date', 'Dec 14, 2026', $joining);
 })->with(['no request' => [false], 'revoked request' => [true]]);
 
 test('a separation withdrawn tells the asset team that the person stays', function (): void {
@@ -411,6 +425,108 @@ test('an exit raised in HumIQ reaches the asset team, and so does a last working
     $exit('employee.separation_date_changed', '2026-12-26', 'dlv_moved', '2026-12-14T08:20:00+00:00');
 
     expect(bellOf($assetTeam)['Joiner leaving: collect their assets'] ?? null)
-        ->toBe("{$name} leaves on 20 Dec 2026 (Resignation). Separation: Exit under way in HumIQ. Collect what was given: Laptop; Email account.")
-        ->and(bellOf($assetTeam)['Last working day changed'] ?? null)->toBe("{$name}'s last working day moved from 20 Dec 2026 to 26 Dec 2026. Collect their assets by then.");
+        ->toBe("{$name} (EMP-0042) leaves on 20 Dec 2026 (Resignation). Separation: Exit under way in HumIQ. Collect what was given: Laptop; Email account.")
+        ->and(bellOf($assetTeam)['Last working day changed'] ?? null)->toBe("{$name} (EMP-0042)'s last working day moved from 20 Dec 2026 to 26 Dec 2026. Collect their assets by then.");
+});
+
+test('the asset team sees everybody due to join, asked for or not, with their team, department and manager', function (): void {
+    $humiq = HumiqWorld::build($this->tenant);
+    HumiqCatalogue::factory()->create(['integration_connection_id' => $humiq->connection->id]);
+    $manager = Employee::factory()->create(['first_name' => 'Neha', 'last_name' => 'Kapoor']);
+    ['joining' => $asked] = assetJoining(joining: ['humiq_position' => ['team' => 'PLAT'], 'reporting_manager_id' => $manager->id]);
+    ['joining' => $notAsked] = assetJoining('Ravi Kumar', ['mobile' => '9876501235', 'email' => 'ravi.kumar@example.com'], ['expected_doj' => '2026-12-30']);
+    ['joining' => $joined] = assetJoining('Meera Iyer', ['mobile' => '9876501236', 'email' => 'meera.iyer@example.com'], ['status' => JoiningStatus::Joined, 'actual_doj' => '2026-12-01']);
+    ['joining' => $noShow] = assetJoining('Kabir Singh', ['mobile' => '9876501237', 'email' => 'kabir.singh@example.com'], ['status' => JoiningStatus::NoShow]);
+    assetRequestFor($asked);
+    actingAs(assetTeamMember());
+
+    Livewire::test(UpcomingJoiners::class)
+        ->assertCanSeeTableRecords([$notAsked, $asked])
+        ->assertCanNotSeeTableRecords([$joined, $noShow])
+        ->assertTableColumnStateSet('humiq_team', 'Platform', $asked)
+        ->assertTableColumnStateSet('department', $asked->candidateApplication->requisition->department->name, $asked)
+        ->assertTableColumnStateSet('reports_to', 'Neha Kapoor', $asked)
+        ->assertTableColumnStateSet('asset_status', 'Waiting for the asset team', $asked)
+        ->assertTableColumnStateSet('asset_status', 'Not asked yet', $notAsked)
+        ->set('activeTab', 'next_7_days')->assertCanSeeTableRecords([$asked])->assertCanNotSeeTableRecords([$notAsked])
+        ->set('activeTab', 'not_asked')->assertCanSeeTableRecords([$notAsked])->assertCanNotSeeTableRecords([$asked]);
+
+    get(UpcomingJoiners::getUrl())->assertOk()->assertSee(['Asha Rao', 'Ravi Kumar'])->assertDontSee(['9876501234', 'asha.rao@example.com']);
+    Livewire::test(JoinerAssetsOverview::class)->assertSee('Joining in the next 7 days')->assertDontSee('with no assets asked for yet');
+});
+
+test('Upcoming Joiners and Employee Assets open for the asset team only', function (): void {
+    ['recruiter' => $recruiter] = assetJoining();
+
+    actingAs($recruiter);
+    get(UpcomingJoiners::getUrl())->assertForbidden();
+    get(EmployeeAssets::getUrl())->assertForbidden();
+
+    actingAs(assetTeamMember());
+    get(UpcomingJoiners::getUrl())->assertOk();
+    get(EmployeeAssets::getUrl())->assertOk();
+});
+
+test('Employee Assets lists who holds what, with the employee ID, official email and kind of asset', function (): void {
+    ['joining' => $holder, 'request' => $request] = assetLeaver();
+    $request->update(['official_email' => 'asha.rao@acme.test', 'items' => [
+        ['asset' => 'laptop', 'details' => null, 'allocated' => 'Dell Latitude 5420, SN 4411'],
+        ['asset' => 'email_account', 'details' => null, 'allocated' => null],
+    ]]);
+    Employee::factory()->create(['candidate_id' => $holder->candidateApplication->candidate_id, 'employee_code' => 'EMP-0101']);
+    ['joining' => $nothingGiven] = assetJoining('Ravi Kumar', ['mobile' => '9876501235', 'email' => 'ravi.kumar@example.com'], ['status' => JoiningStatus::Joined, 'actual_doj' => '2026-12-02']);
+    ['joining' => $upcoming] = assetJoining('Meera Iyer', ['mobile' => '9876501236', 'email' => 'meera.iyer@example.com']);
+    assetRequestFor($upcoming);
+    actingAs(assetTeamMember());
+
+    Livewire::test(EmployeeAssets::class)
+        ->assertCanSeeTableRecords([$holder])
+        ->assertCanNotSeeTableRecords([$nothingGiven, $upcoming])
+        ->assertTableColumnStateSet('employee_code', 'EMP-0101', $holder)
+        ->assertTableColumnStateSet('assetRequest.official_email', 'asha.rao@acme.test', $holder)
+        ->assertTableColumnStateSet('assets_given', ['Laptop — given: Dell Latitude 5420, SN 4411', 'Email account'], $holder)
+        ->assertTableColumnStateSet('asset_category', ['IT equipment', 'Accounts'], $holder)
+        ->searchTable('EMP-0101')->assertCanSeeTableRecords([$holder])
+        ->searchTable('')->set('activeTab', 'all')->assertCanSeeTableRecords([$holder, $nothingGiven])->assertCanNotSeeTableRecords([$upcoming]);
+});
+
+test('the asset team records the official email with the assets, and later puts right what was given, telling nobody', function (): void {
+    ['joining' => $joining, 'recruiter' => $recruiter] = assetJoining();
+    $request = assetRequestFor($joining);
+    $undoRepeaterFake = Repeater::fake();
+    actingAs(assetTeamMember());
+
+    Livewire::test(ListJoiningAssetRequests::class)
+        ->callAction(TestAction::make('assetsReady')->table($request), data: ['allocated' => [['given' => 'Dell 5420'], ['given' => null]], 'official_email' => 'not an address'])
+        ->assertHasFormErrors(['official_email']);
+    Livewire::test(ListJoiningAssetRequests::class)
+        ->callAction(TestAction::make('assetsReady')->table($request), data: ['allocated' => [['given' => 'Dell 5420'], ['given' => null]], 'official_email' => 'Asha.Rao@Acme.test'])
+        ->assertHasNoFormErrors();
+    $toldBefore = count(bellOf($recruiter));
+    Livewire::test(ViewJoiningAssetRequest::class, ['record' => $request->getRouteKey()])
+        ->callAction('updateHandover', data: ['allocated' => [['given' => 'Dell 5420, SN 4411'], ['given' => 'asha.rao@acme.test']], 'official_email' => 'asha.rao@acme.test'])
+        ->assertHasNoFormErrors()
+        ->assertNotified('Saved');
+    $undoRepeaterFake();
+
+    expect($request->fresh())
+        ->status->toBe(AssetRequestStatus::Ready)
+        ->official_email->toBe('asha.rao@acme.test')
+        ->and($request->fresh()->itemLines())->toBe(['Laptop — given: Dell 5420, SN 4411', 'Email account — given: asha.rao@acme.test'])
+        ->and(bellOf($recruiter))->toHaveCount($toldBefore);
+});
+
+test('the asset team sees the photo of a person joining, never the other files of their information form', function (): void {
+    ['joining' => $joining] = assetJoining();
+    ['joining' => $dropped] = assetJoining('Ravi Kumar', ['mobile' => '9876501235', 'email' => 'ravi.kumar@example.com'], ['status' => JoiningStatus::NoShow]);
+    $store = fn (string $name): string => UploadedFile::fake()->image($name)->store("tenants/{$this->tenant->id}/information-sheets/assets", 'local');
+    $sheet = CandidateInformationSheet::factory()->received()->create(['candidate_id' => $joining->candidateApplication->candidate_id, 'photo_path' => $store('photo.jpg'), 'signature_path' => $store('signature.png')]);
+    $droppedSheet = CandidateInformationSheet::factory()->received()->create(['candidate_id' => $dropped->candidateApplication->candidate_id, 'photo_path' => $store('photo.jpg')]);
+    $url = fn (string $path): string => Storage::disk('local')->temporaryUrl($path, now()->addMinutes(5));
+    actingAs(assetTeamMember());
+
+    get(UpcomingJoiners::getUrl())->assertOk()->assertSeeHtml('alt="Photo of Asha Rao"');
+    get($url($sheet->photo_path))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+    get($url($sheet->signature_path))->assertNotFound();
+    get($url($droppedSheet->photo_path))->assertNotFound();
 });

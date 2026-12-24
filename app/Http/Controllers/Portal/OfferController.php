@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Portal;
 
+use App\Enums\OfferStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Portal\AnswerOfferRequest;
 use App\Models\AuditLog;
@@ -12,6 +13,7 @@ use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\URL;
 
 /**
@@ -19,9 +21,15 @@ use Illuminate\Support\Facades\URL;
  * the credential, no sign-in is needed; a link that is not ours is a 404. Opening the link changes nothing, because mail
  * scanners open links too: only the form answers. Opened with a link the recruiter copied, the page asks for an emailed
  * code before it takes an answer.
+ *
+ * To accept, the candidate opens the letter on this browser first, ticks that they agree and signs (owner, 2026-12-23);
+ * afterwards the page gives them the copy of the letter with their signature.
  */
 class OfferController extends Controller
 {
+    /** The session remembers which issued letter this browser opened. */
+    private const string READ = 'offer_letter_read.';
+
     public function __construct(private readonly OfferResponseService $responses) {}
 
     public function show(Request $request, string $offer): Response
@@ -35,8 +43,13 @@ class OfferController extends Controller
         $offer = $this->offer($offer);
         $isCopied = $this->isCopied($request);
         $needsCode = $isCopied && ! $this->responses->isCandidate($offer, $request->session());
+        $acceptance = $offer->status === OfferStatus::Accepted ? $this->responses->acceptanceOf($offer) : null;
 
         return response()->view('portal.offers.show', [
+            'acceptance' => $acceptance,
+            'signedLetterUrl' => $acceptance?->signedLetter() !== null ? $this->responses->signed('portal.offers.signed-letter', $offer, $isCopied) : null,
+            'hasReadLetter' => $this->hasReadLetter($request, $offer),
+            'consent' => OfferResponseService::CONSENT,
             'offer' => $offer,
             'position' => $this->responses->position($offer),
             'blocker' => $this->responses->blocker($offer),
@@ -88,10 +101,34 @@ class OfferController extends Controller
         abort_if($pdf === null, 404);
 
         AuditLog::asCandidate($offer->candidateApplication->candidate, fn () => AuditLog::record($offer, 'offer_letter_downloaded', null, ['issued' => true, 'revision' => $letter->revision, 'format' => 'pdf']));
+        $request->session()->put(self::READ.$offer->id, $letter->id);
+
+        // Opened in the browser, to be read before it is signed; its viewer can still save it.
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "inline; filename=\"offer-letter-{$offer->offer_code}.pdf\"",
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    /**
+     * The copy of the letter with the candidate's signature in it.
+     */
+    public function signedLetter(Request $request, string $offer): Response
+    {
+        abort_unless($request->hasValidSignature(), 404);
+
+        $offer = $this->offer($offer);
+        $acceptance = $this->responses->acceptanceOf($offer);
+        $pdf = $acceptance?->signedLetter();
+
+        abort_if($pdf === null, 404);
+
+        AuditLog::asCandidate($offer->candidateApplication->candidate, fn () => AuditLog::record($offer, 'offer_letter_downloaded', null, ['signed_by_candidate' => true, 'revision' => $acceptance->revision, 'format' => 'pdf']));
 
         return response($pdf, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => "attachment; filename=\"offer-letter-{$offer->offer_code}.pdf\"",
+            'Content-Disposition' => "attachment; filename=\"signed-offer-letter-{$offer->offer_code}.pdf\"",
             'Cache-Control' => 'no-store, private',
         ]);
     }
@@ -110,16 +147,40 @@ class OfferController extends Controller
             return $this->back($offer, $isCopied)->withErrors(['code' => 'Please confirm that it is you with the emailed code first.']);
         }
 
+        if ($accepts && ! $this->hasReadLetter($request, $offer)) {
+            return $this->back($offer, $isCopied)->withErrors(['answer' => 'Please open the offer letter and read it before you sign.']);
+        }
+
+        $signature = $accepts ? $request->signatureFile() : null;
+
+        if ($accepts && $signature === null) {
+            return $this->back($offer, $isCopied)->withErrors(['signature' => 'Please sign in the box.']);
+        }
+
         try {
             $accepts
-                ? $this->responses->accept($offer, $release, $isCopied)
+                ? $this->responses->accept($offer, $release, (string) $signature, $isCopied, $request->ip(), $request->userAgent())
                 : $this->responses->decline($offer, $release, $request->validated('comment'), $isCopied);
         } catch (DomainException $e) {
             return $this->back($offer, $isCopied)->withErrors(['answer' => $e->getMessage()]);
+        } finally {
+            if ($signature !== null) {
+                File::delete($signature);
+            }
         }
 
         return $this->back($offer, $isCopied)
-            ->with('status', $accepts ? 'Thank you. You have accepted the offer.' : 'Thank you for letting us know. You have declined the offer.');
+            ->with('status', $accepts ? 'Thank you. You have accepted and signed the offer.' : 'Thank you for letting us know. You have declined the offer.');
+    }
+
+    /**
+     * Whether this browser opened the letter of the terms in force.
+     */
+    private function hasReadLetter(Request $request, Offer $offer): bool
+    {
+        $letter = $this->responses->letter($offer);
+
+        return $letter !== null && $request->session()->get(self::READ.$offer->id) === $letter->id;
     }
 
     /**

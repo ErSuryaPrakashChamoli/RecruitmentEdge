@@ -20,11 +20,12 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 /**
  * What the asset team is asked to have ready for one new joiner (owner's request, 2026-12-22): one per joining, written
  * only by JoiningAssetService. `items` is a list of {asset, details, allocated}: what the recruiter asked for and, once
- * ready, what the asset team gave. Audited on every change (no history table of its own).
+ * ready, what the asset team gave; `official_email` is the address the asset team set up (2026-12-23). Audited on every
+ * change (no history table of its own).
  */
 #[Fillable([
     'candidate_joining_id', 'status', 'items', 'notes', 'requested_by', 'requested_at', 'answered_by', 'answered_at', 'answer_note',
-    'not_ready_reason', 'ready_expected_on', 'go_ahead_by', 'go_ahead_at', 'go_ahead_reason', 'revoked_at', 'revoked_reason',
+    'official_email', 'not_ready_reason', 'ready_expected_on', 'go_ahead_by', 'go_ahead_at', 'go_ahead_reason', 'revoked_at', 'revoked_reason',
 ])]
 class JoiningAssetRequest extends Model
 {
@@ -79,6 +80,20 @@ class JoiningAssetRequest extends Model
         $labels = collect($this->items ?? [])->map(fn (array $item): string => JoinerAsset::tryFrom((string) ($item['asset'] ?? ''))?->label() ?? 'Other')->unique()->values();
 
         return $labels->count() > 1 ? $labels->slice(0, -1)->implode(', ').' and '.$labels->last() : (string) $labels->first();
+    }
+
+    /**
+     * "IT equipment, Accounts": the kinds of asset asked for, each once.
+     *
+     * @return list<string>
+     */
+    public function assetCategories(): array
+    {
+        return collect($this->items ?? [])
+            ->map(fn (array $item): string => (JoinerAsset::tryFrom((string) ($item['asset'] ?? '')) ?? JoinerAsset::Other)->category())
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

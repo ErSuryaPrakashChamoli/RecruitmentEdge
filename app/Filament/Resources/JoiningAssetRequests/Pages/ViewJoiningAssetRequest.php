@@ -27,6 +27,7 @@ class ViewJoiningAssetRequest extends ViewRecord
         return [
             JoinerAssetActions::markReadyAction(),
             JoinerAssetActions::markNotReadyAction(),
+            JoinerAssetActions::updateHandoverAction(),
             Action::make('openJoining')
                 ->label('Open joining')
                 ->icon(Heroicon::OutlinedUserPlus)

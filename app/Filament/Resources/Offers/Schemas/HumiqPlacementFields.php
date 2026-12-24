@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Offers\Schemas;
 
+use App\Enums\OfferLetterType;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
@@ -31,16 +32,17 @@ class HumiqPlacementFields
 
     /**
      * @param  bool  $matching  also ask for the HumIQ record of each RMS value HumIQ does not know (hand-over window)
+     * @param  bool  $withCompany  the offer form asks for the company with the letter instead (company())
      * @return array<int, Select|TextEntry>
      */
-    public static function make(bool $matching = false): array
+    public static function make(bool $matching = false, bool $withCompany = true): array
     {
         return [
             // First, because every other list depends on it.
-            self::select('humiq_company_code', 'company')
+            ...($withCompany ? [self::select('humiq_company_code', 'company')
                 ->visible(fn (): bool => count(self::lists()?->entries('company') ?? []) > 1)
                 ->helperText(fn (Get $get, ?Model $record): ?string => blank($get('humiq_company_code')) && isset(self::placement($get, $record)->codes['company']) ? 'Named like your organisation. Choose another if this person joins there.' : null)
-                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ! isset(self::placement($get, $record)->codes['company'])),
+                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ! isset(self::placement($get, $record)->codes['company']))] : []),
             ...($matching ? self::matches() : []),
             self::select('humiq_grade_code', 'grade')
                 ->placeholder('Not set')
@@ -50,11 +52,12 @@ class HumiqPlacementFields
                 ->required(fn (Get $get, ?Model $record): bool => self::needed('level', $get, $record)),
             ...($matching ? array_map(fn (string $list, Select $select): Select => $select->required(fn (Get $get, ?Model $record): bool => self::needed($list, $get, $record)), array_keys(HumiqLists::ON_JOINING), self::onJoining()) : []),
             self::select('humiq_structure_code', HumiqLists::STRUCTURE)
+                ->visible(fn (Get $get, ?Model $record): bool => (self::lists()?->entries(HumiqLists::STRUCTURE) ?? []) !== [] && ! self::isConsultant($get, $record))
                 ->options(fn (Get $get, ?Model $record): array => self::placement($get, $record)->structures ?? [])
                 ->helperText(fn (Get $get, ?Model $record): string => ($placement = self::placement($get, $record))?->structureProblem()
                     ?? $placement?->structureNote()
                     ?? 'HumIQ splits the yearly CTC with this structure. Only those that apply to this person on the joining date are listed.')
-                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ($placement = self::placement($get, $record)) !== null && count($placement->structures) > 1 && $placement->structure === null),
+                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ! self::isConsultant($get, $record) && ($placement = self::placement($get, $record)) !== null && count($placement->structures) > 1 && $placement->structure === null),
             TextEntry::make('humiq_receives')
                 ->label('What HumIQ receives')
                 ->columnSpanFull()
@@ -63,6 +66,55 @@ class HumiqPlacementFields
                 ->state(fn (Get $get, ?Model $record): array => self::placement($get, $record)?->summary() ?? [])
                 ->placeholder('Choose the application first.'),
         ];
+    }
+
+    /**
+     * The company the person joins and the letter is issued by, on the offer form: chosen from HumIQ's companies, the
+     * letter's usual one or the only one to begin with (owner, 2026-12-23: each letter type has its own company).
+     */
+    public static function company(): Select
+    {
+        return self::select('humiq_company_code', 'company')
+            ->label('Company')
+            ->placeholder('Choose')
+            ->default(fn (): ?string => count($companies = self::lists()?->entries('company') ?? []) === 1 ? (string) $companies[0]['code'] : null)
+            // An offer made before the company was asked starts from the one HumIQ would have taken.
+            ->formatStateUsing(function (?string $state, ?Model $record): ?string {
+                $lists = self::lists();
+
+                return match (true) {
+                    $lists === null => null,
+                    $lists->entry('company', $state) !== null => $state,
+                    $record instanceof Offer => HumiqPlacement::of($record, $lists)->codes['company'] ?? null,
+                    default => null,
+                };
+            })
+            ->helperText('The letter carries its legal name, and HumIQ adds the person to it.')
+            ->required();
+    }
+
+    /**
+     * What HumIQ keeps of an employee and RMS has no field for (category, team, cost centre …), chosen on the offer before
+     * it is made: whatever HumIQ asks for at the hand-over must be chosen, until the offer is accepted and these are the
+     * joining's to change.
+     *
+     * @return array<int, Select>
+     */
+    public static function onOffer(): array
+    {
+        return array_map(fn (string $list, Select $select): Select => $select->required(fn (Get $get, ?Model $record): bool => ! ($record instanceof Offer && $record->joining()->exists())
+            && in_array($list, app(HumiqHandovers::class)->required(), true)
+            && (self::lists()?->entries($list, self::placement($get, $record)->codes['company'] ?? null) ?? []) !== []), array_keys(HumiqLists::ON_JOINING), self::onJoining());
+    }
+
+    /**
+     * Whether the hire is an independent consultant, who has no salary for HumIQ to work out.
+     */
+    private static function isConsultant(Get $get, ?Model $record): bool
+    {
+        return $record instanceof CandidateJoining
+            ? (bool) $record->offer?->isConsultant()
+            : OfferLetterType::of($get('letter_type')) === OfferLetterType::Consultant;
     }
 
     /**
@@ -225,9 +277,14 @@ class HumiqPlacementFields
 
         return (new Offer)->forceFill([
             'designation_id' => $get('designation_id') ?: null,
+            'department_id' => $get('department_id') ?: null,
+            'employment_type' => $get('employment_type') ?: null,
             'location_id' => $get('location_id') ?: null,
             'expected_joining_date' => $get('expected_joining_date') ?: null,
             'salary_structure_id' => $get('salary_structure_id') ?: null,
+            'shift_id' => $get('shift_id') ?: null,
+            'letter_type' => OfferLetterType::of($get('letter_type')),
+            'humiq_position' => array_filter((array) $get('humiq_position'), filled(...)) ?: null,
         ])->setRelation('candidateApplication', $application);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\OfferLetterTemplates\Actions;
 
+use App\Filament\Resources\OfferLetterTemplates\OfferLetterTemplateResource;
 use App\Models\OfferLetterTemplate;
 use App\Services\OfferLetterRenderer;
 use App\Services\StandardOfferLetterDocument;
@@ -11,7 +12,9 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -56,7 +59,7 @@ class OfferLetterTemplateActions
             ->modalDescription('Upload the edited Word (.docx) file. It replaces the current file; placeholders such as ${candidate_name} are filled from each offer.')
             ->schema([
                 self::wordFileUpload('file')
-                    ->helperText('Allowed placeholders: '.self::placeholderList().'.')
+                    ->helperText(fn (): Htmlable => self::withGuideLink('Use only placeholders from the %s: an unknown one is refused.'))
                     ->required(),
             ])
             ->action(function (OfferLetterTemplate $record, array $data): void {
@@ -130,19 +133,40 @@ class OfferLetterTemplateActions
                 ->title('Unknown placeholders in the Word file')
                 ->body('These placeholders cannot be filled from an offer: '
                     .collect($unknown)->map(fn (string $tag): string => '${'.$tag.'}')->implode(', ')
-                    .'. Allowed placeholders: '.self::placeholderList().'.')
+                    .'. The placeholder guide lists the ones you can use.')
                 ->danger()
                 ->persistent()
+                ->actions([
+                    Action::make('placeholderGuide')
+                        ->label('Open the placeholder guide')
+                        ->url(OfferLetterTemplateResource::getUrl('placeholders'), shouldOpenInNewTab: true),
+                ])
                 ->send();
 
             throw new Halt;
         }
     }
 
-    public static function placeholderList(): string
+    /**
+     * The page listing every placeholder a Word letter can use, by kind.
+     */
+    public static function placeholderGuide(): Action
     {
-        return collect(array_keys(OfferLetterRenderer::MERGE_TAGS))
-            ->map(fn (string $tag): string => '${'.$tag.'}')
-            ->implode(', ');
+        return Action::make('placeholderGuide')
+            ->label('Placeholder guide')
+            ->icon('heroicon-o-book-open')
+            ->color('gray')
+            ->url(fn (): string => OfferLetterTemplateResource::getUrl('placeholders'));
+    }
+
+    /**
+     * The sentence with a link to the placeholder guide, opening in a new tab so a form or window stays as it is, in place
+     * of its %s.
+     */
+    public static function withGuideLink(string $sentence): Htmlable
+    {
+        $link = '<a href="'.e(OfferLetterTemplateResource::getUrl('placeholders')).'" target="_blank" rel="noopener" class="font-medium text-primary-600 underline dark:text-primary-400">placeholder guide</a>';
+
+        return new HtmlString(sprintf(e($sentence), $link));
     }
 }

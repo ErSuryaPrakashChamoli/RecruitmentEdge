@@ -8,6 +8,7 @@ use App\Filament\Pages\HumiqWebhooks;
 use App\Filament\Pages\IntegrationConnections;
 use App\Models\AuditLog;
 use App\Models\CandidateDocument;
+use App\Models\CandidateInformationSheet;
 use App\Models\Employee;
 use App\Models\HumiqEmployeeLink;
 use App\Models\InboundWebhookEvent;
@@ -170,6 +171,24 @@ test('salary slips, bank details and unclassified uploads are never handed over,
     expect($handedOver)->toContain('id_proof')
         ->and($sent)->toBe($handedOver)
         ->and(array_values(array_intersect($handedOver, ['salary_slip', 'bank_details', 'other'])))->toBe([]);
+});
+
+test('the photo on the candidate\'s latest information form is handed over as their photo, served like every document', function (): void {
+    HumiqWorld::fakeHumiq(HumiqWorld::accepted());
+    $offer = HumiqWorld::offer();
+    $candidateId = $offer->candidateApplication->candidate_id;
+    Storage::disk('local')->put('information-sheets/first.jpg', 'first photo');
+    Storage::disk('local')->put('information-sheets/again.jpg', 'photo sent again');
+    CandidateInformationSheet::factory()->received()->create(['candidate_id' => $candidateId, 'photo_path' => 'information-sheets/first.jpg', 'submitted_at' => now()->subDays(3)]);
+    CandidateInformationSheet::factory()->received()->create(['candidate_id' => $candidateId, 'photo_path' => 'information-sheets/again.jpg', 'submitted_at' => now()->subDay()]);
+    CandidateInformationSheet::factory()->create(['candidate_id' => $candidateId]);
+
+    $this->humiq->release($offer);
+
+    $photos = collect(HumiqWorld::sentEvents()[0]['data']['documents'])->where('type', 'photo')->values();
+    expect($photos)->toHaveCount(1)
+        ->and($photos[0])->toMatchArray(['file_name' => 'photo.jpg', 'sha256' => hash('sha256', 'photo sent again')]);
+    expect($this->get($photos[0]['url'])->assertOk()->streamedContent())->toBe('photo sent again');
 });
 
 test('every fetch of a document is counted and audited; an unsigned, altered or unknown link, or one while the connection is off, serves nothing', function (): void {

@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Enums\OfferLetterTemplateFormat;
+use App\Enums\OfferLetterType;
 use App\Models\OfferLetterTemplate;
 use App\Services\StandardOfferLetterDocument;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -36,6 +37,19 @@ class OfferLetterTemplateFactory extends Factory
     public function default(): static
     {
         return $this->state(fn (): array => ['is_default' => true]);
+    }
+
+    /**
+     * The engagement letter of an independent consultant, naming the category and listing every one of them.
+     */
+    public function consultant(): static
+    {
+        return $this->state(fn (): array => [
+            'name' => ucfirst(fake()->unique()->words(2, true)).' Consultant Letter',
+            'letter_type' => OfferLetterType::Consultant,
+            'body' => '<p>Dear <span data-type="mergeTag" data-id="candidate_name"></span>, <span data-type="mergeTag" data-id="company_name"></span> engages you as a consultant. Your category is <span data-type="mergeTag" data-id="consultant_category"></span>: <span data-type="mergeTag" data-id="assigned_target"></span> <span data-type="mergeTag" data-id="target_unit"></span> per <span data-type="mergeTag" data-id="target_period"></span>, <span data-type="mergeTag" data-id="referral_fee"></span> <span data-type="mergeTag" data-id="referral_fee_basis"></span>.</p><p><span data-type="mergeTag" data-id="consultant_categories"></span></p>',
+            'attach_breakup' => false,
+        ]);
     }
 
     /**

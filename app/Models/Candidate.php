@@ -228,6 +228,16 @@ class Candidate extends Model
     }
 
     /**
+     * The information sheet they filled in last, whose photo shows them in lists.
+     *
+     * @return HasOne<CandidateInformationSheet, $this>
+     */
+    public function latestInformationSheet(): HasOne
+    {
+        return $this->hasOne(CandidateInformationSheet::class)->ofMany(['id' => 'max'], fn (Builder $query) => $query->whereNotNull('submitted_at'));
+    }
+
+    /**
      * What the HR system needs to onboard them (preboarding).
      *
      * @return HasOne<CandidateOnboardingDetail, $this>

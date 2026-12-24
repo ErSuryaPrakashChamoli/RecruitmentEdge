@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\EmploymentType;
+use App\Enums\OfferLetterType;
 use App\Enums\OfferStatus;
 use App\Enums\SalaryApprovalStatus;
 use App\Models\Casts\StoredJson;
@@ -22,6 +24,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'offer_code',
     'candidate_application_id',
     'designation_id',
+    'department_id',
+    'employment_type',
     'location_id',
     'offered_ctc',
     'fixed_salary',
@@ -43,6 +47,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'offer_letter_template_id',
     'offer_letter_body',
     'letter_details',
+    'letter_type',
+    'consultant_category_id',
+    'reporting_manager_id',
+    'shift_id',
+    'humiq_position',
     'created_by',
 ])]
 class Offer extends Model
@@ -58,7 +67,15 @@ class Offer extends Model
      *
      * @var array<int, string>
      */
-    public const array TERMS = ['designation_id', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details'];
+    public const array TERMS = ['designation_id', 'department_id', 'employment_type', 'location_id', 'offered_ctc', 'fixed_salary', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'salary_breakup', 'offer_date', 'offer_expiry', 'expected_joining_date', 'offer_letter_template_id', 'offer_letter_body', 'letter_details', 'letter_type', 'consultant_category_id'];
+
+    /**
+     * What HumIQ is told about the hire at the hand-over and the letter does not say (owner, 2026-12-23): chosen before
+     * the offer is made, carried to the joining when it is accepted, and changed there after that. Not terms of the offer.
+     *
+     * @var array<int, string>
+     */
+    public const array HAND_OVER = ['reporting_manager_id', 'shift_id', 'humiq_position'];
 
     /**
      * Compensation figures — recorded as changed in the audit log, never copied into it.
@@ -112,6 +129,7 @@ class Offer extends Model
     {
         return [
             'status' => OfferStatus::class,
+            'employment_type' => EmploymentType::class,
             'offered_ctc' => 'decimal:2',
             'fixed_salary' => 'decimal:2',
             'variable_salary' => 'decimal:2',
@@ -119,11 +137,21 @@ class Offer extends Model
             'salary_options' => StoredJson::class,
             'salary_breakup' => StoredJson::class,
             'letter_details' => StoredJson::class,
+            'letter_type' => OfferLetterType::class,
+            'humiq_position' => 'array',
             'offer_date' => 'date',
             'offer_expiry' => 'date',
             'accepted_at' => 'datetime',
             'expected_joining_date' => 'date',
         ];
+    }
+
+    /**
+     * Whether this is the engagement of an independent consultant: no salary, CTC or salary approval.
+     */
+    public function isConsultant(): bool
+    {
+        return $this->letter_type === OfferLetterType::Consultant;
     }
 
     /**
@@ -187,6 +215,32 @@ class Offer extends Model
     }
 
     /**
+     * The department chosen for this offer; none means the requisition's (offeredDepartment()).
+     *
+     * @return BelongsTo<Department, $this>
+     */
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class)->withTrashed();
+    }
+
+    /**
+     * The department the candidate joins: the offer's own, else the requisition's (owner, 2026-12-23).
+     */
+    public function offeredDepartment(): ?Department
+    {
+        return $this->department ?? $this->candidateApplication?->requisition?->department;
+    }
+
+    /**
+     * The employment type the candidate is offered: a consultant's always, else the offer's own, else the requisition's.
+     */
+    public function offeredEmploymentType(): ?EmploymentType
+    {
+        return $this->letter_type?->employmentType() ?? $this->employment_type ?? $this->candidateApplication?->requisition?->employment_type;
+    }
+
+    /**
      * The salary structure chosen for this offer; none means the one for its position (Salary\OfferSalary).
      *
      * @return BelongsTo<SalaryStructure, $this>
@@ -213,6 +267,34 @@ class Offer extends Model
     public function offerLetterTemplate(): BelongsTo
     {
         return $this->belongsTo(OfferLetterTemplate::class);
+    }
+
+    /**
+     * The category a consultant is engaged in, with its target and referral fee.
+     *
+     * @return BelongsTo<ConsultantCategory, $this>
+     */
+    public function consultantCategory(): BelongsTo
+    {
+        return $this->belongsTo(ConsultantCategory::class);
+    }
+
+    /**
+     * Whom the person reports to, as chosen on the offer; the joining's own choice comes first once there is one.
+     *
+     * @return BelongsTo<Employee, $this>
+     */
+    public function reportingManager(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'reporting_manager_id');
+    }
+
+    /**
+     * @return BelongsTo<Shift, $this>
+     */
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
     }
 
     /**
@@ -248,6 +330,7 @@ class Offer extends Model
     {
         return [
             'designation_id' => Designation::class,
+            'department_id' => Department::class,
             'location_id' => Location::class,
         ];
     }

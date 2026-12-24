@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Offers\RelationManagers;
 
 use App\Enums\OfferRevisionStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
+use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Filament\Support\SalaryBreakupPanel;
 use App\Models\Offer;
@@ -82,10 +83,14 @@ class RevisionsRelationManager extends RelationManager
                     ->visible(fn (OfferRevision $record): bool => $record->status === OfferRevisionStatus::Pending && (bool) auth()->user()?->can('release', $this->offer()))
                     ->requiresConfirmation()
                     ->modalDescription('The revised terms replace the released terms; the earlier release stays on record as superseded.')
-                    ->schema([Textarea::make('remarks')->rows(2)])
+                    ->schema([OffersTable::sendLinkChoice(), Textarea::make('remarks')->rows(2)])
                     ->action(function (OfferRevision $record, array $data): void {
-                        self::guarded('Revision could not be released', fn () => app(OfferService::class)->releaseRevision($record, auth()->user(), $data['remarks'] ?? null));
+                        self::guarded('Revision could not be released', fn () => app(OfferService::class)->releaseRevision($record, auth()->user(), $data['remarks'] ?? null, OffersTable::emailsLink($data)));
                         Notification::make()->title('Revised offer released')->success()->send();
+
+                        if (! OffersTable::emailsLink($data)) {
+                            OffersTable::linkToCopyNotice();
+                        }
                     }),
                 Action::make('cancelRevision')
                     ->label('Cancel')

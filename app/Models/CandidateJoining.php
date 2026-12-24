@@ -9,6 +9,7 @@ use App\Enums\JoiningStatus;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
+use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\JoiningAssetService;
 use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonImmutable;
@@ -212,7 +213,7 @@ class CandidateJoining extends Model
     }
 
     /**
-     * The manager chosen for this hire; null: the requisition's (managerOnJoining()).
+     * The manager chosen for this hire; null: the offer's, else the requisition's (managerOnJoining()).
      *
      * @return BelongsTo<Employee, $this>
      */
@@ -223,14 +224,14 @@ class CandidateJoining extends Model
 
     public function workingShift(): ?Shift
     {
-        return $this->shift ?? $this->candidateApplication?->requisition?->workShift;
+        return $this->shift ?? $this->offer?->shift ?? $this->candidateApplication?->requisition?->workShift;
     }
 
     public function managerOnJoining(): ?Employee
     {
         $requisition = $this->candidateApplication?->requisition;
 
-        return $this->reportingManager ?? $requisition?->reportingManager ?? $requisition?->hiringManager;
+        return $this->reportingManager ?? $this->offer?->reportingManager ?? $requisition?->reportingManager ?? $requisition?->hiringManager;
     }
 
     /**
@@ -283,5 +284,40 @@ class CandidateJoining extends Model
     public function assetRequest(): HasOne
     {
         return $this->hasOne(JoiningAssetRequest::class, 'candidate_joining_id');
+    }
+
+    /**
+     * The person's separation that still stands, if they are leaving or have left (HireSeparationService).
+     *
+     * @return HasOne<HireSeparation, $this>
+     */
+    public function separation(): HasOne
+    {
+        return $this->hasOne(HireSeparation::class, 'candidate_joining_id')->live()->latest('id');
+    }
+
+    /**
+     * The code HumIQ gave the employee, or RMS's own employee code where there is no HumIQ.
+     */
+    public function employeeCode(): ?string
+    {
+        $candidate = $this->candidateApplication?->candidate;
+
+        return $candidate?->humiqEmployeeLink?->humiq_employee_code ?? $candidate?->employee?->employee_code;
+    }
+
+    /**
+     * The name of what was chosen for the person from one of HumIQ's lists on the joining (team, business unit, …), or its
+     * code while RMS has not read HumIQ's lists.
+     */
+    public function humiqChoiceName(string $list): ?string
+    {
+        $code = ((array) $this->humiq_position)[$list] ?? null;
+
+        if (blank($code)) {
+            return null;
+        }
+
+        return app(HumiqCatalogues::class)->lists()?->name($list, (string) $code) ?? (string) $code;
     }
 }

@@ -12,7 +12,7 @@ test('seeder creates every role with the expected default permissions', function
     $this->seed(RolePermissionSeeder::class);
 
     expect(Role::query()->pluck('name')->sort()->values()->all())
-        ->toBe(['assistant_manager', 'chro', 'employee', 'manager', 'recruiter', 'vp_hr']);
+        ->toBe(['Asset Team', 'assistant_manager', 'chro', 'employee', 'manager', 'recruiter', 'vp_hr']);
 
     $chro = Role::findByName('chro');
     expect($chro->permissions()->count())->toBe(Permission::count());
@@ -23,13 +23,17 @@ test('seeder creates every role with the expected default permissions', function
     expect($recruiter->hasPermissionTo('hierarchy.view-all'))->toBeFalse();
 
     expect(Role::findByName('employee')->permissions()->pluck('name')->all())->toBe(['referrals.submit']);
+
+    $assetTeam = Role::findByName('Asset Team');
+    expect($assetTeam->key)->toBe('asset_team')
+        ->and($assetTeam->permissions()->pluck('name')->all())->toBe(['assets.prepare']);
 });
 
 test('seeder is idempotent and can be re-run safely', function (): void {
     $this->seed(RolePermissionSeeder::class);
     $this->seed(RolePermissionSeeder::class);
 
-    expect(Role::query()->count())->toBe(6);
+    expect(Role::query()->count())->toBe(7);
 });
 
 test('the phase 6 permission migration grants automation permissions without removing custom role edits', function (): void {

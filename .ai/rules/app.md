@@ -16,3 +16,6 @@ Owner's requirement (2026-12-20): every word of a name starts with a capital, th
 
 ## A time kept in a file is written into it by the app's clock, never read from the file's modification time
 A file's lastModified() is the real clock of the disk, while now() is the app's (pinned by TEST_NOW, moved by travel(), or another server's). MaskedResumes compared the two and, with the clock pinned, a copy that failed a minute ago looked hours old (InterviewerResumeTest, 2026-12-23). Its markers now hold now()->getTimestamp() and are read back (writeMarker()/isRecent()). Do the same for any marker or cache file whose age decides something.
+
+## Every class in App\Events uses SerializesModels, even one that carries only ids
+tests/Feature/Reliability/QueuePayloadPrivacyTest.php (arch) requires the trait on every App\Events class, so a queued listener never stores a whole model; an ids-only event needs it too. The arch test names only the first class without it, so fixing one can reveal the next: HireSeparationUpdated hid JoiningAssetsChanged (2026-12-23, found by the full suite, not by either feature's own tests). Write a new event as `use Dispatchable, SerializesModels;`, as OfferAccepted does.

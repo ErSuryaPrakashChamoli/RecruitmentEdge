@@ -426,7 +426,7 @@ class StageTransitionService
             OfferStatus::Draft, OfferStatus::Initiated => match (true) {
                 $offer->latestSalaryApproval()?->status === SalaryApprovalStatus::Pending => "The salary of offer {$offer->offer_code} is waiting for approval. The offer can go to the candidate after that.",
                 $offer->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved => "The salary of offer {$offer->offer_code} is approved. Releasing the offer sends it to the candidate.",
-                $this->salaryApprovals->areNeeded() => "The salary of offer {$offer->offer_code} has to be approved first. Send it for approval from the offer.",
+                $this->salaryApprovals->areNeededFor($offer) => "The salary of offer {$offer->offer_code} has to be approved first. Send it for approval from the offer.",
                 $offer->status === OfferStatus::Draft => "Offer {$offer->offer_code} is still a draft: change its status to Initiated, then release it.",
                 default => "Offer {$offer->offer_code} is not released yet. Releasing it sends it to the candidate.",
             },

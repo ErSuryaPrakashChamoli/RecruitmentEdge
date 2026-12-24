@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Logging\SensitiveDataRedactor;
+use App\Services\Salary\WordSalaryLetter;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
@@ -12,11 +13,13 @@ use PhpOffice\PhpWord\Settings;
 use PhpOffice\PhpWord\Writer\PDF;
 use Symfony\Component\Process\ExecutableFinder;
 use Throwable;
+use ZipArchive;
 
 /**
  * Converts a filled Word offer letter to the PDF candidates receive. Headless LibreOffice keeps the
  * Word layout exactly; when it is not installed or fails, PhpWord's own DomPDF writer is used so the
- * candidate still gets a PDF, with simpler formatting.
+ * candidate still gets a PDF, with simpler formatting. That writer leaves out headers, so the watermark a letter has in
+ * them (WordSalaryLetter::addWatermark()) is put on its pages again.
  */
 class WordToPdfConverter
 {
@@ -102,7 +105,8 @@ class WordToPdfConverter
         try {
             /** @var PDF $writer */
             $writer = IOFactory::createWriter(IOFactory::load($docxPath), 'PDF');
-            $writer->getRenderer()->setEditCallback(fn (string $html): string => $this->withPicturesInTheirSize($this->withCurrencySignFont($html)));
+            $watermark = $this->watermarkOf($docxPath);
+            $writer->getRenderer()->setEditCallback(fn (string $html): string => $this->withWatermark($this->withPicturesInTheirSize($this->withCurrencySignFont($html)), $watermark));
             $writer->save($pdfPath);
 
             return (string) file_get_contents($pdfPath);
@@ -110,6 +114,37 @@ class WordToPdfConverter
             Settings::setOutputEscapingEnabled($escaping);
             File::delete($pdfPath);
         }
+    }
+
+    /**
+     * The words of the watermark the letter has in a header, or null for a letter without one.
+     */
+    private function watermarkOf(string $docxPath): ?string
+    {
+        $letter = new ZipArchive;
+
+        if ($letter->open($docxPath) !== true) {
+            return null;
+        }
+
+        try {
+            for ($index = 0; $index < $letter->numFiles; $index++) {
+                $part = (string) $letter->getNameIndex($index);
+
+                if (preg_match('#^word/header\d*\.xml$#', $part) && preg_match('/name="'.preg_quote(WordSalaryLetter::WATERMARK_NAME, '/').'" descr="([^"]*)"/', (string) $letter->getFromIndex($index), $found)) {
+                    return html_entity_decode($found[1], ENT_XML1 | ENT_QUOTES, 'UTF-8');
+                }
+            }
+
+            return null;
+        } finally {
+            $letter->close();
+        }
+    }
+
+    private function withWatermark(string $html, ?string $watermark): string
+    {
+        return $watermark === null ? $html : (preg_replace_callback('/<body\b[^>]*>/i', fn (array $body): string => $body[0].LetterWatermark::html($watermark), $html, 1) ?? $html);
     }
 
     /**

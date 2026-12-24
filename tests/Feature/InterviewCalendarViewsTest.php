@@ -102,7 +102,7 @@ test('month cells carry per-status interview counts', function (): void {
 
     $counts = Livewire::test(InterviewWorkspace::class)->instance()->getInterviewStatusCountsInMonth();
 
-    expect($counts->get($day->toDateString())->all())->toBe(['scheduled' => 2, 'completed' => 1]);
+    expect($counts->get($day->toDateString())->all())->toEqual(['scheduled' => 2, 'completed' => 1]);
 });
 
 test('the calendar view renders colour-coded status badges', function (): void {

@@ -42,7 +42,7 @@ class CandidateOfferLink extends Mailable implements ShouldBeEncrypted, ShouldQu
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Your offer from {$this->organisationName}: please read and answer");
+        return new Envelope(subject: "Your offer from {$this->organisationName}: please read and sign");
     }
 
     public function content(): Content

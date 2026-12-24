@@ -9,6 +9,7 @@ use App\Events\HandoverDocumentUploaded;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\CandidateDocument;
+use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationDocumentTransfer;
@@ -116,6 +117,19 @@ class HumiqCorrections
     {
         if ($candidate->wasChanged('resume_path') && filled($candidate->resume_path)) {
             $this->announce((int) $candidate->getKey());
+        }
+    }
+
+    /**
+     * A photo HumIQ sent back is replaced through the information form: the recruiter asks for changes and the candidate
+     * sends a new one (ApiServiceProvider).
+     */
+    public function informationSheetSaved(CandidateInformationSheet $sheet): void
+    {
+        $isNewPhoto = $sheet->wasRecentlyCreated || $sheet->wasChanged(['photo_path', 'submitted_at', 'candidate_id']);
+
+        if ($isNewPhoto && $sheet->candidate_id !== null && $sheet->submitted_at !== null && filled($sheet->photo_path)) {
+            $this->announce((int) $sheet->candidate_id);
         }
     }
 

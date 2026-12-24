@@ -16,7 +16,7 @@ class OfferLetterContent
 {
     private const string OPENING = '<p>Date: {offer_date}<br>Reference: {offer_code}</p><p>Dear {candidate_name},</p>';
 
-    private const string CLOSING = '<h3>Accepting this offer</h3><p>This offer is valid until <strong>{offer_valid_until}</strong>. To accept, please sign and return a copy of this letter before that date. If you have any question, please contact {recruiter_name}.</p><p>We look forward to welcoming you.</p><p>With the signature below, the candidate has read this letter and accepts the offer on these terms.</p><p>{signatures}</p>';
+    private const string CLOSING = '<h3>Accepting this offer</h3><p>This offer is valid until <strong>{offer_valid_until}</strong>. To accept, please open the private link in our email before that date, tick that you agree to these terms and sign there. If you have any question, please contact {recruiter_name}.</p><p>We look forward to welcoming you.</p><p>With the signature below, the candidate has read this letter and accepts the offer on these terms.</p><p>{signatures}</p>';
 
     /**
      * @return array<int, array{key: string, name: string, use_when: string, body: string, design?: OfferLetterDesign, footer?: string}>
@@ -138,7 +138,7 @@ class OfferLetterContent
             .$section('11. Accuracy of Information and Changes', 'You confirm that the information and documents submitted by you are true, complete and accurate. Any material misrepresentation, suppression of facts or submission of false documents may result in withdrawal of this offer or disciplinary action, up to and including termination, subject to applicable law. You must inform HR promptly of any change in your contact details or other relevant personal information.')
             .$section(
                 '12. Offer Validity and Acceptance',
-                'Please accept this offer through the private link in our email, and return a signed copy of this letter, on or before <strong>{offer_valid_until}</strong>. If we do not receive your acceptance by this date, this offer may be treated as withdrawn unless extended by the Company in writing. Your joining is expected on <strong>{expected_joining_date}</strong> at <strong>{reporting_time}</strong>. Please report to: <strong>{reporting_place}</strong>.',
+                'Please accept and sign this offer through the private link in our email on or before <strong>{offer_valid_until}</strong>. If we do not receive your acceptance by this date, this offer may be treated as withdrawn unless extended by the Company in writing. Your joining is expected on <strong>{expected_joining_date}</strong> at <strong>{reporting_time}</strong>. Please report to: <strong>{reporting_place}</strong>.',
                 'This letter sets out the principal terms of your offer. Any additional terms contained in a separate employment agreement, policy or undertaking issued by the Company will apply to the extent communicated to you and consistent with applicable law. Any change to this offer must be made in writing by an authorised representative of the Company.',
             )
             .'<p>We look forward to welcoming you to {company_name} and wish you success in your new role.</p>'

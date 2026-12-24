@@ -109,7 +109,7 @@ function photoOfSignature(int $width, int $height, ?array $ink, string $name = '
     return UploadedFile::fake()->createWithContent($name, (string) ob_get_clean());
 }
 
-/** The Word letter's text and the pictures in it. */
+/** The Word letter's text and the pictures in it, other than its watermark's. */
 function filledWordLetter(string $contents): array
 {
     $path = tempnam(sys_get_temp_dir(), 'word');
@@ -117,7 +117,7 @@ function filledWordLetter(string $contents): array
     $file = new ZipArchive;
     $file->open($path);
     $xml = (string) $file->getFromName('word/document.xml');
-    $pictures = array_filter(array_map(fn (int $index): string => (string) $file->getNameIndex($index), range(0, $file->numFiles - 1)), fn (string $name): bool => str_starts_with($name, 'word/media/'));
+    $pictures = array_filter(array_map(fn (int $index): string => (string) $file->getNameIndex($index), range(0, $file->numFiles - 1)), fn (string $name): bool => str_starts_with($name, 'word/media/') && $name !== 'word/media/rms-watermark.png');
     $file->close();
     unlink($path);
 
@@ -291,7 +291,9 @@ describe('on the letter', function (): void {
 
 describe('releasing', function (): void {
     test('the letter that is sent carries the signatures, and the audit log says whose', function (): void {
-        $offer = offerToSign(letterSignedBy([$this->meera, $this->ravi]));
+        $letter = letterSignedBy([$this->meera, $this->ravi]);
+        $letter->update(['watermark' => false]);
+        $offer = offerToSign($letter);
         $this->offers->moveTo($offer, OfferStatus::Released, $this->user->employee);
         $sent = app(OfferLetterIssuanceService::class)->pdfFor($offer->fresh());
 
@@ -371,7 +373,7 @@ describe('the forms', function (): void {
     test('for one offer somebody else can sign', function (): void {
         $offer = offerToSign(letterSignedBy([$this->meera, $this->ravi]));
         $anita = SigningAuthority::factory()->signed()->create(['name' => 'Anita Rao', 'designation' => 'Managing Director']);
-        $offer->update(['designation_id' => $offer->candidateApplication->requisition->designation_id, 'location_id' => $offer->candidateApplication->requisition->location_id]);
+        $offer->update(['designation_id' => $offer->candidateApplication->requisition->designation_id, 'location_id' => $offer->candidateApplication->requisition->location_id, 'reporting_manager_id' => Employee::factory()->create()->id]);
 
         Livewire::test(EditOffer::class, ['record' => $offer->id])
             ->assertFormFieldHidden('letter_details.signatory_3')

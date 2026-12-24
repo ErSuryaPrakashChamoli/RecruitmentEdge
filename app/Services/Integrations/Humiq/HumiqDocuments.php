@@ -6,6 +6,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Models\Candidate;
 use App\Models\CandidateDocument;
+use App\Models\CandidateInformationSheet;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Offer;
@@ -21,8 +22,9 @@ use Illuminate\Support\Str;
  * The documents an offer event hands over to HumIQ — never inline, never a public or permanent link:
  *
  * - attach(): inside the event's transaction, one transfer row per file (the offer letter as issued,
- *   the résumé and the candidate documents of humiq.documents.types that were not rejected — never
- *   a salary slip or bank details), each
+ *   the résumé, the photo on the candidate's latest information form (type `photo`, which HumIQ keeps
+ *   as their passport-size photograph) and the candidate documents of humiq.documents.types that were
+ *   not rejected — never a salary slip or bank details), each
  *   with its SHA-256 and the event's link expiry (at most 24 hours);
  * - forPayload(): at send time, `{id, type, file_name, url, sha256, mime_type, size_bytes, verified}`
  *   per transfer (contract 1.1; a transfer written before 1.1 keeps its original `{type, file_name,
@@ -108,6 +110,12 @@ class HumiqDocuments
             $documents[] = ['resume', IntegrationDocumentTransfer::SOURCE_RESUME, $candidate->id, $candidate->resume_path, null, null];
         }
 
+        $sheet = $candidate->latestInformationSheet()->first(['candidate_information_sheets.id', 'candidate_information_sheets.photo_path']);
+
+        if (filled($sheet?->photo_path)) {
+            $documents[] = ['photo', IntegrationDocumentTransfer::SOURCE_INFORMATION_SHEET_PHOTO, $sheet->id, $sheet->photo_path, null, null];
+        }
+
         CandidateDocument::query()->where('candidate_id', $candidate->id)->whereIn('document_type', self::types())
             ->where(fn ($query) => $query->whereNull('status')->orWhere('status', '!=', DocumentStatus::Rejected->value))
             ->orderBy('id')->get()
@@ -177,6 +185,7 @@ class HumiqDocuments
             IntegrationDocumentTransfer::SOURCE_OFFER_LETTER_CONVERSION => OfferLetterConversion::query()->whereKey($transfer->source_id)->value('document_path'),
             IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT => CandidateDocument::query()->whereKey($transfer->source_id)->value('file_path'),
             IntegrationDocumentTransfer::SOURCE_RESUME => Candidate::query()->withTrashed()->whereKey($transfer->source_id)->value('resume_path'),
+            IntegrationDocumentTransfer::SOURCE_INFORMATION_SHEET_PHOTO => CandidateInformationSheet::query()->whereKey($transfer->source_id)->value('photo_path'),
             default => null,
         };
 
