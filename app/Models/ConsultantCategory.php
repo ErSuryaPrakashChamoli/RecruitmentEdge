@@ -12,10 +12,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * A category an independent consultant is engaged in (owner, 2026-12-23): its target, what counts towards it and the
- * referral fee paid. The recruiter chooses one on a consultant's offer; the letter names it and lists every active
- * category in its Annexure A. Kept by whoever manages the letters, and deactivated rather than deleted, because offers
- * name it.
+ * A category a person is hired in, with its target and what counts towards it (owner, 2026-12-23; for every offer,
+ * employee or consultant, since 2026-12-24). The recruiter chooses one on the offer; the letter names it and can list
+ * every active category. The pay is the salary structure's, so the referral fee columns are no longer filled or read.
+ * Kept by whoever manages the letters, and deactivated rather than deleted, because offers name it.
  */
 #[Fillable(['name', 'description', 'target', 'target_unit', 'target_period', 'qualifying_basis', 'referral_fee', 'referral_fee_basis', 'sort_order', 'is_active'])]
 class ConsultantCategory extends Model
@@ -26,8 +26,8 @@ class ConsultantCategory extends Model
     /** What a target is counted over, as the letter says it: "25 qualified leads per month". */
     public const array PERIODS = ['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'quarter' => 'Quarter', 'year' => 'Year'];
 
-    /** The columns of the letter's table of categories (Annexure A1). */
-    public const array LETTER_COLUMNS = ['Category', 'Target', 'Qualifying Basis', 'Referral Fee'];
+    /** The columns of the letter's table of categories (Annexure A1). The pay is the salary structure's (owner, 2026-12-24). */
+    public const array LETTER_COLUMNS = ['Category', 'Target', 'Qualifying Basis'];
 
     /** What the table says while no category is active. */
     public const string NONE_YET = 'No category is set up yet.';
@@ -35,7 +35,7 @@ class ConsultantCategory extends Model
     protected static function booted(): void
     {
         static::deleting(function (): void {
-            throw new DomainException('Consultant categories are deactivated, never deleted.');
+            throw new DomainException('Categories are deactivated, never deleted.');
         });
     }
 
@@ -55,7 +55,7 @@ class ConsultantCategory extends Model
     /**
      * The rows of the letter's table of categories, in LETTER_COLUMNS: every active category in its place.
      *
-     * @return list<array{0: string, 1: string, 2: string, 3: string}>
+     * @return list<array{0: string, 1: string, 2: string}>
      */
     public static function letterRows(): array
     {
@@ -63,7 +63,6 @@ class ConsultantCategory extends Model
             $category->name,
             $category->targetInWords(),
             $category->qualifying_basis,
-            "{$category->referral_fee} {$category->referral_fee_basis}",
         ])->values()->all();
     }
 

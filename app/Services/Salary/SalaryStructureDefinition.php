@@ -2,6 +2,7 @@
 
 namespace App\Services\Salary;
 
+use App\Enums\PayBasis;
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentCategory;
 use App\Enums\SalaryComponentType;
@@ -258,9 +259,10 @@ final class SalaryStructureDefinition
 
     /**
      * The structures an administrator can start from. The first three are HumIQ's: its Standard structure, the ready-made one
-     * of its structure builder, and the one its payroll is tested with. Keep them as they are there.
+     * of its structure builder, and the one its payroll is tested with. Keep them as they are there. The two for consultants
+     * (owner, 2026-12-24) pay referral fees less TDS: the 10% is only a start, the administrator sets the rate that applies.
      *
-     * @return array<string, array{label: string, components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>}>
+     * @return array<string, array{label: string, components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>, pay_basis?: PayBasis}>
      */
     public static function presets(): array
     {
@@ -309,6 +311,26 @@ final class SalaryStructureDefinition
                 'components' => [self::earning('Monthly pay', SalaryComponentCategory::Basic, SalaryCalculation::Balance)],
                 'statutory' => [],
             ],
+            'consultant_fixed' => [
+                'label' => 'Consultant, fixed pay: referral fees less TDS (10%, set the rate that applies), nothing statutory',
+                'components' => [
+                    self::earning('Referral fees', SalaryComponentCategory::Other, SalaryCalculation::Balance),
+                    self::ofType(SalaryComponentType::Deduction, self::earning('TDS', SalaryComponentCategory::Other, SalaryCalculation::Formula, formula: 'referral_fees * 0.10')),
+                ],
+                'statutory' => [],
+                'pay_basis' => PayBasis::Fixed,
+            ],
+            'consultant_commission' => [
+                'label' => 'Consultant on commission: business × commission % = referral fees, less TDS (10%, set the rate that applies)',
+                'components' => [
+                    self::ofType(SalaryComponentType::Input, self::earning('Business per month', SalaryComponentCategory::Other, SalaryCalculation::PerOffer, editable: true)),
+                    self::ofType(SalaryComponentType::Input, self::earning('Commission percent', SalaryComponentCategory::Other, SalaryCalculation::PerOffer, editable: true)),
+                    self::earning('Referral fees', SalaryComponentCategory::Other, SalaryCalculation::Formula, formula: 'business_per_month * commission_percent / 100'),
+                    self::ofType(SalaryComponentType::Deduction, self::earning('TDS', SalaryComponentCategory::Other, SalaryCalculation::Formula, formula: 'referral_fees * 0.10')),
+                ],
+                'statutory' => [],
+                'pay_basis' => PayBasis::Commission,
+            ],
         ];
     }
 
@@ -349,6 +371,17 @@ final class SalaryStructureDefinition
             'maximum' => null,
             'editable' => $editable,
         ];
+    }
+
+    /**
+     * A component of a starting point as another kind.
+     *
+     * @param  array<string, mixed>  $component
+     * @return array<string, mixed>
+     */
+    private static function ofType(SalaryComponentType $type, array $component): array
+    {
+        return [...$component, 'type' => $type->value];
     }
 
     /**

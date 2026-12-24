@@ -270,7 +270,7 @@ class Offer extends Model
     }
 
     /**
-     * The category a consultant is engaged in, with its target and referral fee.
+     * The category the person is hired in, with its target.
      *
      * @return BelongsTo<ConsultantCategory, $this>
      */

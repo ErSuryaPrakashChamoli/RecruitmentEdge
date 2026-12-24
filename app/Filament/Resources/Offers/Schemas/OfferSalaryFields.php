@@ -134,7 +134,12 @@ class OfferSalaryFields
             ->label('Salary structure')
             ->options($options)
             ->placeholder(fn (Get $get, ?Model $record): string => ($automatic = SalaryStructure::for(self::position($get, $record))) !== null ? "Automatic: {$automatic->name}" : 'Choose')
-            ->helperText('The structure for this position is taken by itself. Choose another only for this person.')
+            ->helperText(function (Get $get, ?Model $record) use ($options): string {
+                $chosen = filled($get('salary_structure_id')) && array_key_exists((int) $get('salary_structure_id'), $options($record)) ? SalaryStructure::query()->find($get('salary_structure_id')) : null;
+                $inUse = $chosen ?? SalaryStructure::for(self::position($get, $record));
+
+                return ($inUse !== null ? "{$inUse->pay_basis->label()}. " : '').'The structure for this position is taken by itself. Choose another only for this person.';
+            })
             ->visible(fn (Get $get, ?Model $record): bool => count($options($record)) > 1 || filled($get('salary_structure_id')) || SalaryStructure::for(self::position($get, $record)) === null)
             ->live();
     }

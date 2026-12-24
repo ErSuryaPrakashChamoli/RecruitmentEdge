@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PayBasis;
 use App\Enums\SalaryCalculation;
 use App\Models\Casts\StoredJson;
 use App\Models\Concerns\Auditable;
@@ -23,8 +24,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * be worked out. An offer keeps its own copy of the result, so changing a structure never alters a released offer.
  *
  * At most one is the default. An offer gets the one made for its position, else the default (OfferSalary).
+ *
+ * pay_basis says whether it pays a fixed amount or a commission (owner, 2026-12-24): what the letter calls it.
  */
-#[Fillable(['name', 'components', 'statutory', 'applies_to', 'humiq_structure_code', 'is_default', 'is_active', 'created_by'])]
+#[Fillable(['name', 'pay_basis', 'components', 'statutory', 'applies_to', 'humiq_structure_code', 'is_default', 'is_active', 'created_by'])]
 class SalaryStructure extends Model
 {
     /** @use HasFactory<SalaryStructureFactory> */
@@ -83,11 +86,14 @@ class SalaryStructure extends Model
         return $this->offers()->exists() || OfferRevision::query()->where('salary_structure_id', $this->getKey())->exists();
     }
 
+    protected $attributes = ['pay_basis' => 'fixed'];
+
     protected function casts(): array
     {
         return [
             'components' => StoredJson::class,
             'statutory' => StoredJson::class,
+            'pay_basis' => PayBasis::class,
             'is_default' => 'boolean',
             'is_active' => 'boolean',
         ];

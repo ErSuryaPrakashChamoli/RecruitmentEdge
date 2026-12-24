@@ -40,7 +40,6 @@ final readonly class HumiqPlacement
         public ?string $structure,
         private string $currency,
         private string $joiningDate,
-        private bool $salaried = true,
     ) {}
 
     /**
@@ -88,10 +87,6 @@ final readonly class HumiqPlacement
 
         $currency = $tenant->currency ?: 'INR';
         $date = $joiningDate ?? $offer->expected_joining_date?->toDateString() ?? MetricPeriod::now()->toDateString();
-
-        if ($offer->isConsultant()) {
-            return new self($lists, $codes, $unmatched, $gone, [], null, $currency, $date, salaried: false);
-        }
 
         $structures = $lists->structureOptions($codes, $currency, $date);
         $only = count($structures) === 1 ? (string) array_key_first($structures) : null;
@@ -177,10 +172,6 @@ final readonly class HumiqPlacement
 
     public function structureProblem(): ?string
     {
-        if (! $this->salaried) {
-            return null;
-        }
-
         if ($this->structure !== null) {
             return $this->lists->structureProblem($this->structure, $this->codes, $this->currency, $this->joiningDate);
         }

@@ -52,12 +52,12 @@ class HumiqPlacementFields
                 ->required(fn (Get $get, ?Model $record): bool => self::needed('level', $get, $record)),
             ...($matching ? array_map(fn (string $list, Select $select): Select => $select->required(fn (Get $get, ?Model $record): bool => self::needed($list, $get, $record)), array_keys(HumiqLists::ON_JOINING), self::onJoining()) : []),
             self::select('humiq_structure_code', HumiqLists::STRUCTURE)
-                ->visible(fn (Get $get, ?Model $record): bool => (self::lists()?->entries(HumiqLists::STRUCTURE) ?? []) !== [] && ! self::isConsultant($get, $record))
+                ->visible(fn (): bool => (self::lists()?->entries(HumiqLists::STRUCTURE) ?? []) !== [])
                 ->options(fn (Get $get, ?Model $record): array => self::placement($get, $record)->structures ?? [])
                 ->helperText(fn (Get $get, ?Model $record): string => ($placement = self::placement($get, $record))?->structureProblem()
                     ?? $placement?->structureNote()
                     ?? 'HumIQ splits the yearly CTC with this structure. Only those that apply to this person on the joining date are listed.')
-                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ! self::isConsultant($get, $record) && ($placement = self::placement($get, $record)) !== null && count($placement->structures) > 1 && $placement->structure === null),
+                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ($placement = self::placement($get, $record)) !== null && count($placement->structures) > 1 && $placement->structure === null),
             TextEntry::make('humiq_receives')
                 ->label('What HumIQ receives')
                 ->columnSpanFull()
@@ -105,16 +105,6 @@ class HumiqPlacementFields
         return array_map(fn (string $list, Select $select): Select => $select->required(fn (Get $get, ?Model $record): bool => ! ($record instanceof Offer && $record->joining()->exists())
             && in_array($list, app(HumiqHandovers::class)->required(), true)
             && (self::lists()?->entries($list, self::placement($get, $record)->codes['company'] ?? null) ?? []) !== []), array_keys(HumiqLists::ON_JOINING), self::onJoining());
-    }
-
-    /**
-     * Whether the hire is an independent consultant, who has no salary for HumIQ to work out.
-     */
-    private static function isConsultant(Get $get, ?Model $record): bool
-    {
-        return $record instanceof CandidateJoining
-            ? (bool) $record->offer?->isConsultant()
-            : OfferLetterType::of($get('letter_type')) === OfferLetterType::Consultant;
     }
 
     /**

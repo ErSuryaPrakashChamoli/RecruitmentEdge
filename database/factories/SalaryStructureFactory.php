@@ -2,6 +2,8 @@
 
 namespace Database\Factories;
 
+use App\Enums\EmploymentType;
+use App\Enums\PayBasis;
 use App\Models\SalaryStructure;
 use App\Services\Salary\SalaryStructureDefinition;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -40,6 +42,19 @@ class SalaryStructureFactory extends Factory
     public function minimumBasic(): static
     {
         return $this->state(self::preset('minimum_basic'));
+    }
+
+    /**
+     * A consultant's: referral fees less TDS, nothing statutory, for the employment type Consultant. On commission, the
+     * referral fees are the business typed on the offer times the commission percent typed there.
+     */
+    public function consultant(PayBasis $basis = PayBasis::Fixed): static
+    {
+        return $this->state([
+            ...self::preset($basis === PayBasis::Commission ? 'consultant_commission' : 'consultant_fixed'),
+            'pay_basis' => $basis,
+            'applies_to' => ['employment_types' => [EmploymentType::Consultant->value]],
+        ]);
     }
 
     /**

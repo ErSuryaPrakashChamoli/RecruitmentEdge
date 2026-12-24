@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\SalaryStructures\Schemas;
 
+use App\Enums\PayBasis;
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentCategory;
 use App\Enums\SalaryComponentType;
@@ -81,11 +82,19 @@ class SalaryStructureForm
                                 $start = self::startingPoint((string) $state);
 
                                 if ($start !== null) {
+                                    $set('pay_basis', ($start['pay_basis'] ?? PayBasis::Fixed)->value);
                                     $set('components', SalaryStructureDefinition::forForm($start['components']));
                                     $set('ctc_mode', $start['components'] !== [] && SalaryStructureDefinition::addsUp($start['components']) ? self::ADD_UP : self::SPLIT);
                                     $set('statutory', self::statutoryForForm($start['statutory']));
                                 }
                             }),
+                        Radio::make('pay_basis')
+                            ->label('Pay')
+                            ->options(PayBasis::options())
+                            ->descriptions(PayBasis::descriptions())
+                            ->default(PayBasis::Fixed->value)
+                            ->helperText('What the letter calls it. The components below decide the amounts.')
+                            ->required(),
                         Toggle::make('is_default')
                             ->label('Default structure')
                             ->helperText('For every offer whose position has no structure of its own. Only one can be the default.'),
@@ -335,14 +344,14 @@ class SalaryStructureForm
     }
 
     /**
-     * @return array{components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>}|null
+     * @return array{components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>, pay_basis?: PayBasis}|null
      */
     private static function startingPoint(string $chosen): ?array
     {
         if (str_starts_with($chosen, self::COPY)) {
             $structure = SalaryStructure::query()->find(Str::after($chosen, self::COPY));
 
-            return $structure !== null ? ['components' => $structure->components, 'statutory' => $structure->statutory] : null;
+            return $structure !== null ? ['components' => $structure->components, 'statutory' => $structure->statutory, 'pay_basis' => $structure->pay_basis] : null;
         }
 
         return $chosen === self::EMPTY ? ['components' => [], 'statutory' => []] : SalaryStructureDefinition::presets()[$chosen] ?? null;

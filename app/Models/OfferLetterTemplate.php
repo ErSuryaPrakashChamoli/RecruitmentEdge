@@ -88,7 +88,6 @@ class OfferLetterTemplate extends Model
 
                 // The default is what an employment offer gets when no letter fits it.
                 $template->is_default = false;
-                $template->attach_breakup = false;
             }
 
             if ($template->isDirty(['letter_details', 'company_signatures'])) {

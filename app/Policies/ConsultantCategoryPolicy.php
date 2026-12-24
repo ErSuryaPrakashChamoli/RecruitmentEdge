@@ -7,8 +7,8 @@ use App\Models\User;
 use App\Policies\Concerns\ForbidsDeletion;
 
 /**
- * The consultant categories, with their targets and referral fees, are part of the consultant's letter, so they are kept by
- * whoever manages the offer letters (`offer-letters.manage`). Everyone else only chooses one for an offer.
+ * The categories, with their targets, are part of the letters, so they are kept by whoever manages the offer letters
+ * (`offer-letters.manage`). Everyone else only chooses one for an offer.
  */
 class ConsultantCategoryPolicy
 {

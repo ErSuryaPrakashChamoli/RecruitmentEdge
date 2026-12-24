@@ -85,7 +85,6 @@ class OfferLetterTemplateForm
                             ->label('Add the salary breakup')
                             ->helperText('As an annexure on a page of its own. Not added when the letter has the "Salary breakup" or "Annexure A" tag.')
                             ->default(true)
-                            ->visible(fn (Get $get): bool => OfferLetterType::of($get('letter_type')) === OfferLetterType::Employment)
                             ->inline(false),
                     ]),
                 PositionFields::section('Who gets this letter', 'letter'),

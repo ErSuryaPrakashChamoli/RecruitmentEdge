@@ -13,8 +13,9 @@ use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;
 
 /*
- * The categories independent consultants are engaged in (owner, 2026-12-23): kept by whoever manages the offer letters,
- * each with its target and referral fee, chosen on a consultant's offer and listed in the letter's Annexure A.
+ * The categories people are hired in (owner, 2026-12-23; every offer, employee or consultant, since 2026-12-24): kept by
+ * whoever manages the offer letters, each with its target, chosen on the offer and listed in the letter's Annexure A. The
+ * pay comes from the salary structure, so a category has no referral fee.
  */
 
 beforeEach(function (): void {
@@ -26,7 +27,7 @@ function consultantCategoryManager(string $role = 'chro'): User
     return User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole($role);
 }
 
-test('whoever manages the letters adds a category with its target and referral fee', function (): void {
+test('whoever manages the letters adds a category with its target, and no referral fee', function (): void {
     actingAs(consultantCategoryManager());
 
     Livewire::test(ManageConsultantCategories::class)
@@ -37,8 +38,6 @@ test('whoever manages the letters adds a category with its target and referral f
             'target_unit' => 'qualified leads',
             'target_period' => 'month',
             'qualifying_basis' => 'Leads logged in with consent',
-            'referral_fee' => '500',
-            'referral_fee_basis' => 'per disbursed loan',
             'sort_order' => 1,
         ])
         ->assertHasNoActionErrors();
@@ -47,6 +46,7 @@ test('whoever manages the letters adds a category with its target and referral f
 
     expect($category->name)->toBe('Silver Partner')
         ->and($category->targetInWords())->toBe('25 qualified leads per month')
+        ->and($category->referral_fee)->toBeNull()
         ->and($category->is_active)->toBeTrue();
 });
 
@@ -61,8 +61,6 @@ test('two categories of one organisation cannot have the same name', function ()
             'target_unit' => 'loans',
             'target_period' => 'month',
             'qualifying_basis' => 'Disbursed loans',
-            'referral_fee' => '1%',
-            'referral_fee_basis' => 'of the disbursed amount',
             'sort_order' => 0,
         ])
         ->assertHasActionErrors(['name']);

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\SalaryStructures\Tables;
 
+use App\Enums\PayBasis;
 use App\Enums\StatutoryItem;
 use App\Models\SalaryStructure;
 use App\Services\ClientRegion;
@@ -19,6 +20,11 @@ class SalaryStructuresTable
                 TextColumn::make('name')
                     ->searchable()
                     ->sortable(),
+                TextColumn::make('pay_basis')
+                    ->label('Pay')
+                    ->badge()
+                    ->formatStateUsing(fn (PayBasis $state): string => $state->label())
+                    ->color(fn (PayBasis $state): string => $state === PayBasis::Commission ? 'warning' : 'gray'),
                 TextColumn::make('used_for')
                     ->label('Used for')
                     ->wrap()

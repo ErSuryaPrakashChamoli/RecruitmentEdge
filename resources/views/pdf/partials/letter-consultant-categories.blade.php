@@ -4,7 +4,7 @@
     <thead>
         <tr>
             @foreach (ConsultantCategory::LETTER_COLUMNS as $column)
-                <th style="text-align: left; width: {{ [22, 26, 28, 24][$loop->index] }}%; padding: 5px 7px; border: 1px solid #94a3b8; background: #12294b; color: #ffffff; font-weight: bold;">{{ $column }}</th>
+                <th style="text-align: left; width: {{ [28, 32, 40][$loop->index] }}%; padding: 5px 7px; border: 1px solid #94a3b8; background: #12294b; color: #ffffff; font-weight: bold;">{{ $column }}</th>
             @endforeach
         </tr>
     </thead>
@@ -17,7 +17,7 @@
             </tr>
         @empty
             <tr>
-                <td colspan="4" style="padding: 4px 7px; border: 1px solid #94a3b8; color: #475569;">{{ ConsultantCategory::NONE_YET }}</td>
+                <td colspan="3" style="padding: 4px 7px; border: 1px solid #94a3b8; color: #475569;">{{ ConsultantCategory::NONE_YET }}</td>
             </tr>
         @endforelse
     </tbody>

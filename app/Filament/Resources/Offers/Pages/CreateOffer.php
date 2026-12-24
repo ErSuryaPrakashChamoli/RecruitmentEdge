@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\Offers\Pages;
 
-use App\Enums\OfferLetterType;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
@@ -107,11 +106,8 @@ class CreateOffer extends CreateRecord
         return null;
     }
 
-    /**
-     * Whether the salary goes to the approvers first: never for a consultant, who has none.
-     */
     private function needsApproval(): bool
     {
-        return app(SalaryApprovals::class)->areNeededFor(OfferLetterType::of($this->data['letter_type'] ?? null));
+        return app(SalaryApprovals::class)->areNeeded();
     }
 }
