@@ -127,7 +127,8 @@ class OfferLetterTemplateForm
                                     }
                                 }
                             })
-                            ->saveUploadedFileUsing(fn (TemporaryUploadedFile $file): string => LetterLogo::store((string) $file->getRealPath())),
+                            ->saveUploadedFileUsing(fn (TemporaryUploadedFile $file): string => LetterLogo::store((string) $file->getRealPath()))
+                            ->preventFilePathTampering(allowFilePathUsing: OfferLetterTemplateActions::storedByThisPage()),
                         Toggle::make('watermark')
                             ->label('Watermark')
                             ->helperText('The company\'s name and "CONFIDENTIAL", light grey and slanting, again and again across every page.')

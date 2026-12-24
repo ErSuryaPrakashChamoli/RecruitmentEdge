@@ -20,6 +20,7 @@ use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferLetterRenderer;
 use App\Services\OfferService;
 use App\Services\Operations\ProductionPreflight;
+use App\Services\Tenancy\TenantStorage;
 use App\Services\WordToPdfConverter;
 use Database\Seeders\RecruitmentReferenceDataSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
@@ -153,6 +155,72 @@ test('an admin can create a new Word template by uploading a file', function ():
 
     expect($template->isWord())->toBeTrue()
         ->and($template->hasFile())->toBeTrue();
+});
+
+test('a new Word letter with a placeholder an offer cannot fill is refused before it is stored, and the corrected file then saves', function (): void {
+    $stored = fn (): array => Storage::disk('local')->allFiles(TenantStorage::path(OfferLetterTemplate::FILE_DIRECTORY));
+    $before = $stored();
+
+    $page = Livewire::test(CreateOfferLetterTemplate::class)
+        ->fillForm([
+            'name' => 'Consultant Engagement Letter',
+            'format' => OfferLetterTemplateFormat::Word->value,
+            'file_path' => wordUploadWith('Your band is ${salary_band}'),
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['file_path'])
+        ->assertNotified('Unknown placeholders in the Word file');
+
+    expect($stored())->toBe($before);
+
+    // As the admin does: remove the refused file, then choose the corrected one.
+    $page->set('data.file_path', [])
+        ->fillForm(['file_path' => wordUploadWith('Dear ${candidate_name}, welcome aboard.')])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(OfferLetterTemplate::query()->where('name', 'Consultant Engagement Letter')->firstOrFail()->hasFile())->toBeTrue();
+});
+
+test('pressing Create again after a save was stopped keeps the logo and Word file already stored, instead of calling them a path that is not permitted', function (): void {
+    $refused = true;
+    OfferLetterTemplate::creating(function () use (&$refused): void {
+        if ($refused) {
+            throw new DomainException('Something else in the letter needs changing.');
+        }
+    });
+
+    $page = Livewire::test(CreateOfferLetterTemplate::class)
+        ->fillForm([
+            'name' => 'Consultant Engagement Letter',
+            'format' => OfferLetterTemplateFormat::Word->value,
+            'file_path' => wordUploadWith('Dear ${candidate_name}, welcome aboard.'),
+            'logo_path' => UploadedFile::fake()->image('logo.png', 600, 200),
+        ])
+        ->call('create')
+        ->assertNotified('Not saved');
+
+    $refused = false;
+    $page->call('create')->assertHasNoFormErrors();
+
+    $template = OfferLetterTemplate::query()->where('name', 'Consultant Engagement Letter')->firstOrFail();
+
+    expect($template->hasFile())->toBeTrue()
+        ->and(Storage::disk('local')->exists((string) $template->logo_path))->toBeTrue();
+});
+
+test('a template still refuses a stored file it did not upload itself', function (): void {
+    $page = Livewire::test(CreateOfferLetterTemplate::class)
+        ->fillForm([
+            'name' => 'Copied Letter',
+            'format' => OfferLetterTemplateFormat::Word->value,
+        ])
+        ->set('data.file_path', ['tampered' => $this->standard->file_path])
+        ->call('create')
+        ->assertHasFormErrors(['file_path']);
+
+    expect(OfferLetterTemplate::query()->where('name', 'Copied Letter')->exists())->toBeFalse()
+        ->and(fn () => $page->set('storedUploadPaths', [$this->standard->file_path]))->toThrow(CannotUpdateLockedPropertyException::class);
 });
 
 test('a Word template is filled from the offer and sent to the candidate as a PDF', function (): void {
