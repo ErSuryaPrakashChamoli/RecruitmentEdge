@@ -153,6 +153,13 @@ describe('the recruiter\'s own link', function (): void {
             ->assertDontSee($someoneElses->code);
     });
 
+    test('a long address wraps in its box on a narrow phone instead of running out of sight', function (): void {
+        $this->get(informationSheetLink(Employee::factory()->create()))
+            ->assertOk()
+            ->assertSee('<textarea id="f-address-present-line" name="address[present][line]"', false)
+            ->assertSee('<textarea id="f-address-permanent-line" name="address[permanent][line]"', false);
+    });
+
     test('it stops working when the recruiter has left', function (): void {
         $recruiter = Employee::factory()->create();
         $link = informationSheetLink($recruiter);
@@ -392,7 +399,7 @@ describe('a form sent to one person', function (): void {
 
         $this->travel(61)->minutes();
         $this->get($link)->assertStatus(410)->assertSee('This link has expired')->assertSee($recruiter->fullName())->assertDontSee('id="information-form"', false);
-        $this->postJson($link, informationSheetAnswers())->assertStatus(410)->assertJsonPath('message', 'This link has expired. Ask your recruiter to send it again. Your answers stay on this phone.');
+        $this->postJson($link, informationSheetAnswers())->assertStatus(410)->assertJsonPath('message', 'This link has expired. Ask your recruiter to send it again. Your answers stay on this device.');
         expect($sheet->refresh())->submitted_at->toBeNull()->status()->toBe(InformationSheetStatus::Expired);
 
         $links->sendAgain($sheet, []);

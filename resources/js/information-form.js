@@ -315,7 +315,7 @@ function start() {
             return message !== '';
         });
         wrong[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        $('input, select, button, canvas', wrong[0] ?? document.createElement('div'))?.focus({ preventScroll: true });
+        $('input, select, textarea, button, canvas', wrong[0] ?? document.createElement('div'))?.focus({ preventScroll: true });
 
         return wrong.length === 0;
     }
@@ -587,6 +587,11 @@ function start() {
         saveDraft();
     });
 
+    // A box that wraps long text (an address) still holds one line: Enter adds no line break.
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.matches('textarea[data-one-line]')) event.preventDefault();
+    });
+
     // A name puts itself right when its field is left, not while a phone's keyboard is still composing the word.
     form.addEventListener('change', (event) => {
         if (!event.target.matches('[data-case]')) return;
@@ -639,7 +644,7 @@ function start() {
         try {
             await send();
         } catch {
-            problem.textContent = 'No connection. Your answers are safe on this phone. Please try again.';
+            problem.textContent = 'No connection. Your answers are safe on this device. Please try again.';
         } finally {
             nextButton.disabled = backButton.disabled = false;
             if (current === path().at(-1)) nextButton.textContent = nextButton.dataset.send;
@@ -714,7 +719,7 @@ function start() {
         problem.textContent = [409, 410].includes(response.status) ? answer.message
             : response.status === 429 ? 'Many people are sending forms right now. Please wait a minute and try again.'
                 : response.status === 413 ? 'Your resume is too large. Please choose a smaller file.'
-                    : 'The form could not be sent. Your answers are safe on this phone. Please try again in a minute.';
+                    : 'The form could not be sent. Your answers are safe on this device. Please try again in a minute.';
     }
 
     /* Begin */

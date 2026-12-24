@@ -29,7 +29,7 @@ class ResolveInformationSheetForm
 
         if ($sheet !== null && $sheet->isOpen() && ! $sheet->linkWorks()) {
             return $request->expectsJson()
-                ? response()->json(['message' => 'This link has expired. Ask your recruiter to send it again. Your answers stay on this phone.'], 410)
+                ? response()->json(['message' => 'This link has expired. Ask your recruiter to send it again. Your answers stay on this device.'], 410)
                 : response()->view('portal.form.closed', ['expiredFrom' => $recruiter->fullName()], 410);
         }
 
