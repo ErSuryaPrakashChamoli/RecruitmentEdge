@@ -31,6 +31,7 @@ use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
+use Filament\Notifications\Notification;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -308,4 +309,27 @@ test('opening a candidate remembers them for the search, newest first and withou
     }
 
     expect(RecentCandidates::ids())->toBe([$this->application->candidate_id, $second->id]);
+});
+
+test('a candidate given to another team leads back to the candidates list with the reason, not to a 404', function (): void {
+    $recruiter = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('recruiter');
+    $application = CandidateApplication::factory()->create(['recruiter_id' => $recruiter->employee_id]);
+    $link = CandidateResource::getUrl('view', ['record' => $application->candidate_id, 'actionComponent' => "application-{$application->id}"]);
+
+    actingAs($recruiter)->get($link)->assertOk();
+
+    lifecycleFixture(fn () => $application->forceFill(['recruiter_id' => Employee::factory()->create()->id])->save());
+
+    $this->get($link)->assertRedirect(CandidateResource::getUrl());
+    $this->get(CandidateResource::getUrl())->assertOk();
+    Notification::assertNotified('This candidate cannot be opened');
+    $this->get(CandidateResource::getUrl('edit', ['record' => $application->candidate_id]))->assertRedirect(CandidateResource::getUrl());
+});
+
+test('someone who may not see candidates at all is led to their home page', function (): void {
+    $user = User::factory()->create(['employee_id' => Employee::factory()->create()->id]);
+
+    expect(actingAs($user)->get(CandidateResource::getUrl('view', ['record' => $this->application->candidate_id]))->headers->get('Location'))
+        ->not->toBeNull()
+        ->not->toBe(CandidateResource::getUrl());
 });

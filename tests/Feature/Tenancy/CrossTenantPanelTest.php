@@ -4,6 +4,7 @@ use App\Enums\AccessState;
 use App\Enums\TenantStatus;
 use App\Filament\Pages\AccessReview;
 use App\Filament\Resources\AuditLogs\Pages\ListAuditLogs;
+use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Candidates\Pages\ListCandidates;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Livewire\CommandPalette;
@@ -55,8 +56,6 @@ test('another tenant\'s records are a 404 inside a tenant, by id, on every kind 
     $bravo = $this->bravo;
 
     foreach ([
-        "/admin/alpha/candidates/{$bravo->candidate->id}",
-        "/admin/alpha/candidates/{$bravo->candidate->id}/edit",
         "/admin/alpha/candidate-applications/{$bravo->application->id}",
         "/admin/alpha/recruitment-requisitions/{$bravo->requisition->id}",
         "/admin/alpha/offers/{$bravo->offer->id}",
@@ -67,6 +66,15 @@ test('another tenant\'s records are a 404 inside a tenant, by id, on every kind 
         "/admin/alpha/automation-rules/{$bravo->rule->id}/edit",
     ] as $url) {
         expect($this->get($url)->status())->toBe(404, $url);
+    }
+});
+
+test('another tenant\'s candidate leads back to the own list, exactly as one that does not exist', function (): void {
+    foreach ([$this->bravo->candidate->id, 999999] as $id) {
+        foreach (["/admin/alpha/candidates/{$id}", "/admin/alpha/candidates/{$id}/edit"] as $url) {
+            $this->get($url)->assertRedirect(CandidateResource::getUrl())->assertDontSee('BRAVO');
+            Notification::assertNotified('This candidate cannot be opened');
+        }
     }
 });
 
