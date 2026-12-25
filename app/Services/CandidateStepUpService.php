@@ -51,6 +51,17 @@ class CandidateStepUpService
         return $this->newCode($candidate, self::OFFER_ANSWER, onPage: true);
     }
 
+    /**
+     * The one code every offer page shows until email is connected (OFFER_DUMMY_CODE), or null when it is not set to six
+     * digits. Used for a code on the page only, never for an emailed one.
+     */
+    public static function dummyCode(): ?string
+    {
+        $code = trim((string) config('portal.step_up.offer_dummy_code'));
+
+        return preg_match('/^\d{6}$/', $code) === 1 ? $code : null;
+    }
+
     private function newCode(CandidatePortalAccount|Candidate $account, string $purpose, bool $onPage): string
     {
         $this->ensurePurpose($purpose);
@@ -65,7 +76,7 @@ class CandidateStepUpService
 
         RateLimiter::hit($limiterKey, (int) config('portal.step_up.issue_window_minutes') * 60);
 
-        $code = str_pad((string) random_int(0, 999_999), 6, '0', STR_PAD_LEFT);
+        $code = ($onPage ? self::dummyCode() : null) ?? str_pad((string) random_int(0, 999_999), 6, '0', STR_PAD_LEFT);
         $issueId = (string) Str::uuid();
         $ttlMinutes = (int) config('portal.step_up.code_ttl_minutes');
 
