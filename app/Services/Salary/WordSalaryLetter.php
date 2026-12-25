@@ -39,6 +39,25 @@ class WordSalaryLetter extends TemplateProcessor
     private const array A4 = [11906, 16838];
 
     /**
+     * A part of the letter, its list of relationships with a closing tag. Some programs write an empty list as
+     * `<Relationships/>`; PhpWord and addWatermark() add pictures before `</Relationships>`, so the file broke or the
+     * picture was lost.
+     *
+     * @param  string  $fileName
+     * @return string
+     */
+    protected function readPartWithRels($fileName)
+    {
+        $part = parent::readPartWithRels($fileName);
+
+        if (isset($this->tempDocumentRelations[$fileName])) {
+            $this->tempDocumentRelations[$fileName] = (string) preg_replace('/<Relationships\b([^>]*?)\s*\/>/', '<Relationships$1></Relationships>', $this->tempDocumentRelations[$fileName], 1);
+        }
+
+        return $part;
+    }
+
+    /**
      * Puts the logo where the placeholder is, or at the top of the first page when the letter has no place for it. With
      * no logo the placeholder is left empty.
      */

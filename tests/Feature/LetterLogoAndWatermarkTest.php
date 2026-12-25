@@ -247,6 +247,28 @@ describe('a Word letter', function (): void {
         expect($document)->not->toContain('${', 'v:imagedata');
     });
 
+    test('whose header has an empty list of pictures, closed in one tag, still gets the logo and the watermark in it', function (): void {
+        $letter = wordLetterWith(['Dear ${candidate_name},'], header: '${company_logo}', with: ['logo_path' => storedLogo()]);
+        $file = new ZipArchive;
+        $file->open($letter->absoluteFilePath());
+        $file->addFromString('word/_rels/header1.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>');
+        $file->close();
+        $offer = offerWithLetter($letter);
+
+        $pictures = simplexml_load_string(partsOfFilledLetter($this->letters, $offer)['word/_rels/header1.xml.rels']);
+
+        expect($pictures)->not->toBeFalse()
+            ->and($pictures->children())->toHaveCount(2);
+
+        $path = $this->letters->fillWordTemplate($letter, $offer);
+
+        try {
+            expect(app(WordToPdfConverter::class)->convertWithPhpWord($path))->toStartWith('%PDF');
+        } finally {
+            File::delete($path);
+        }
+    });
+
     test('keeps its watermark when made a PDF without LibreOffice', function (bool $watermark, int $pictures): void {
         $offer = offerWithLetter(wordLetterWith(['Dear ${candidate_name},'], with: ['watermark' => $watermark]));
         $path = $this->letters->fillWordTemplate($offer->offerLetterTemplate, $offer);
