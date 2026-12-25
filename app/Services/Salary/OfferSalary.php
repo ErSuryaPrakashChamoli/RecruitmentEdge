@@ -227,6 +227,7 @@ final class OfferSalary
             inIndia: ClientRegion::isIndia() ? IndianStates::includesLocation($location) : $location !== null && filled($location->country) && IndianStates::includesLocation($location),
             position: $about,
             aboveExemptAge: $options['above_exempt_age'] ?? false,
+            consultant: $position?->employmentType === EmploymentType::Consultant->value || $structure->isForConsultantsOnly(),
         ));
 
         if ($location?->exists) {

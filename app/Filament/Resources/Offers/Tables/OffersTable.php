@@ -246,7 +246,7 @@ class OffersTable
      */
     private static function whatGoesOut(): array
     {
-        $breakup = fn (Offer $record): ?SalaryBreakup => $record->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved ? $record->breakup() : SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null);
+        $breakup = fn (Offer $record): ?SalaryBreakup => $record->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved ? $record->breakup() : $record->shownBreakup(SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null));
 
         $signedBy = fn (Offer $record): array => array_values(array_map(fn (SigningAuthority $person): string => $person->label(), array_filter(app(OfferLetterRenderer::class)->signatoriesOf($record))));
 

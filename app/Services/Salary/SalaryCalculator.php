@@ -29,6 +29,20 @@ final class SalaryCalculator
 {
     public const string NO_AMOUNTS = 'No amounts are typed yet. The CTC is added up from them.';
 
+    /**
+     * How the warning about each statutory item left out against the law starts, by StatutoryItem value.
+     *
+     * @var array<string, string>
+     */
+    public const array LEFT_OUT = [
+        'pf' => 'PF is left out.',
+        'esi' => 'ESI is left out.',
+        'gratuity' => 'Gratuity is left out of the breakup.',
+        'bonus' => 'The statutory bonus is left out.',
+        'pt' => 'Professional tax is left out.',
+        'lwf' => 'The labour welfare fund is left out.',
+    ];
+
     public function __construct(private readonly StatutoryRules $rules) {}
 
     /**
@@ -372,12 +386,25 @@ final class SalaryCalculator
     }
 
     /**
-     * What the law would ask for although it was left out for this person. Said, never stopped.
+     * Whether a warning says that a statutory item is left out against the law (self::LEFT_OUT).
+     */
+    public static function saysLeftOut(string $warning): bool
+    {
+        return array_any(self::LEFT_OUT, fn (string $opening): bool => str_starts_with($warning, $opening));
+    }
+
+    /**
+     * What the law would ask for although it was left out for this person. Said, never stopped. Nothing for a consultant:
+     * no employee, so the wage laws do not reach their fees (owner, 2026-12-25).
      *
      * @return array<int, string>
      */
     private function leftOutAgainstTheLaw(SalaryTerms $terms, SalaryMonth $month): array
     {
+        if ($terms->consultant) {
+            return [];
+        }
+
         $said = [];
 
         foreach (StatutoryItem::cases() as $item) {
@@ -389,12 +416,12 @@ final class SalaryCalculator
             $state = IndianStates::name($terms->state);
 
             $said[] = match ($item) {
-                StatutoryItem::ProvidentFund => $month->pfWages <= $rule->number('wage_ceiling') ? 'PF is left out. By law it is compulsory on wages up to '.self::money($rule->number('wage_ceiling')).' a month in a company it applies to (20 or more people).' : null,
-                StatutoryItem::StateInsurance => $month->esiLimitWages <= StatutoryMath::insuranceCeiling($rule, $terms->withDisability) ? 'ESI is left out. By law it covers wages up to '.self::money(StatutoryMath::insuranceCeiling($rule, $terms->withDisability)).' a month where the scheme runs (10 or more people).' : null,
-                StatutoryItem::Gratuity => $terms->offers($item) ? 'Gratuity is left out of the breakup. The law still asks for it after '.(int) $rule->number('minimum_years', 5).' years of service ('.(int) $rule->number('fixed_term_minimum_years', 1).' on a fixed term).' : null,
-                StatutoryItem::StatutoryBonus => $terms->offers($item) && $month->bonusWages <= $rule->number('eligibility_ceiling') ? 'The statutory bonus is left out. By law it is due every year on wages up to '.self::money($rule->number('eligibility_ceiling')).' a month.' : null,
-                StatutoryItem::ProfessionalTax => $this->rules->levies($item, $terms->state, $terms->on) && ($tax = $this->rules->for($item, $terms->state, $terms->on)) !== null && array_sum(StatutoryMath::professionalTax($month->wagesFor(SalaryCount::ProfessionalTax), $tax, $terms->woman, $terms->aboveExemptAge)) > 0 ? "Professional tax is left out. {$state} levies it on this pay." : null,
-                StatutoryItem::LabourWelfareFund => $this->rules->levies($item, $terms->state, $terms->on) ? "The labour welfare fund is left out. {$state} asks for it." : null,
+                StatutoryItem::ProvidentFund => $month->pfWages <= $rule->number('wage_ceiling') ? self::LEFT_OUT['pf'].' By law it is compulsory on wages up to '.self::money($rule->number('wage_ceiling')).' a month in a company it applies to (20 or more people).' : null,
+                StatutoryItem::StateInsurance => $month->esiLimitWages <= StatutoryMath::insuranceCeiling($rule, $terms->withDisability) ? self::LEFT_OUT['esi'].' By law it covers wages up to '.self::money(StatutoryMath::insuranceCeiling($rule, $terms->withDisability)).' a month where the scheme runs (10 or more people).' : null,
+                StatutoryItem::Gratuity => $terms->offers($item) ? self::LEFT_OUT['gratuity'].' The law still asks for it after '.(int) $rule->number('minimum_years', 5).' years of service ('.(int) $rule->number('fixed_term_minimum_years', 1).' on a fixed term).' : null,
+                StatutoryItem::StatutoryBonus => $terms->offers($item) && $month->bonusWages <= $rule->number('eligibility_ceiling') ? self::LEFT_OUT['bonus'].' By law it is due every year on wages up to '.self::money($rule->number('eligibility_ceiling')).' a month.' : null,
+                StatutoryItem::ProfessionalTax => $this->rules->levies($item, $terms->state, $terms->on) && ($tax = $this->rules->for($item, $terms->state, $terms->on)) !== null && array_sum(StatutoryMath::professionalTax($month->wagesFor(SalaryCount::ProfessionalTax), $tax, $terms->woman, $terms->aboveExemptAge)) > 0 ? self::LEFT_OUT['pt']." {$state} levies it on this pay." : null,
+                StatutoryItem::LabourWelfareFund => $this->rules->levies($item, $terms->state, $terms->on) ? self::LEFT_OUT['lwf']." {$state} asks for it." : null,
             };
         }
 

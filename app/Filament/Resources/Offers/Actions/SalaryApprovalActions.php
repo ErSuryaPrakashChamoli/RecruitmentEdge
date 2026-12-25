@@ -44,7 +44,7 @@ final class SalaryApprovalActions
                     ->description(fn (Offer $record): string => 'CTC '.OfferCompensation::describe((float) $record->offered_ctc))
                     ->schema([
                         SalaryBreakupPanel::make(
-                            fn (Offer $record): ?SalaryBreakup => SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null),
+                            fn (Offer $record): ?SalaryBreakup => $record->shownBreakup(SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null)),
                             'This offer has no salary breakup.',
                         ),
                     ]),

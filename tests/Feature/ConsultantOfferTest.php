@@ -16,6 +16,7 @@ use App\Models\CandidateDocument;
 use App\Models\ConsultantCategory;
 use App\Models\Employee;
 use App\Models\HumiqCatalogue;
+use App\Models\Location;
 use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\SalaryApproval;
@@ -29,6 +30,7 @@ use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqPayload;
 use App\Services\OfferLetterRenderer;
+use App\Services\OfferPosition;
 use App\Services\OfferService;
 use App\Services\Salary\OfferSalary;
 use App\Services\SalaryApprovals\SalaryApprovalService;
@@ -372,6 +374,42 @@ describe('the salary structure', function (): void {
         expect($approval->refresh()->status)->toBe(SalaryApprovalStatus::Approved)
             ->and($approval->current()->breakup->structure)->toBe('Consultant fixed pay')
             ->and($approval->current()->breakup->takeHome()['monthly'])->toEqual(14400);
+    });
+
+    // Owner, 2026-12-25: the approver of a consultant's fees read that PF, ESI and the welfare fund were left out.
+    test('of a consultant never says that PF, ESI or anything else statutory is left out, as it does for an employee on the same pay', function (): void {
+        $bengaluru = Location::factory()->create(['state' => 'Karnataka', 'country' => 'India']);
+        $forEverybody = SalaryStructure::factory()->consultant()->create(['name' => 'Fixed fees', 'applies_to' => ['employment_types' => [EmploymentType::Consultant->value, EmploymentType::Permanent->value]]]);
+        $salary = app(OfferSalary::class);
+        $on = now()->toDateString();
+
+        $employee = $salary->withStructure($forEverybody, 192000, 0, null, $bengaluru, $on, new OfferPosition(EmploymentType::Permanent->value));
+        $consultant = $salary->withStructure($forEverybody, 192000, 0, null, $bengaluru, $on, new OfferPosition(EmploymentType::Consultant->value));
+        $triedOnTheStructurePage = $salary->withStructure($this->structure, 192000, 0, null, $bengaluru, $on);
+
+        expect(implode(' ', $employee->warnings))->toContain('ESI is left out.', 'The labour welfare fund is left out. Karnataka asks for it.')
+            ->and($consultant->warnings)->toBe([])
+            ->and($triedOnTheStructurePage->warnings)->toBe([])
+            ->and($consultant->takeHome())->toEqual($employee->takeHome());
+    });
+
+    test('of a consultant kept with such warnings before shows none of them on the offer or to the approver', function (): void {
+        $offer = consultantOffer(['offered_ctc' => 192000]);
+        SalaryApprovalLevel::factory()->people($this->approver)->create(['name' => 'HR']);
+        $approval = $this->offers->sendForApproval($offer, $this->user);
+        // As a consultant's salary was kept before 2026-12-25.
+        $kept = $approval->sent()->breakup->withWarnings(['ESI is left out. By law it covers wages up to ₹21,000 a month where the scheme runs (10 or more people).', 'The labour welfare fund is left out. Karnataka asks for it.'])->toArray();
+        $approval->update(['salary' => [...$approval->salary, 'salary_breakup' => $kept]]);
+        $offer->forceFill(['salary_breakup' => $kept])->saveQuietly();
+
+        expect($offer->fresh()->breakup()->warnings)->toBe([])
+            ->and($offer->fresh()->forceFill(['letter_type' => OfferLetterType::Employment])->breakup()->warnings)->toHaveCount(2);
+
+        actingAs($this->approver);
+
+        Livewire::test(ViewSalaryApproval::class, ['record' => $approval->id])
+            ->assertSee('Referral fees')
+            ->assertDontSee(['ESI is left out', 'The labour welfare fund is left out']);
     });
 });
 

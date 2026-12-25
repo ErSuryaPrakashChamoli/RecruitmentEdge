@@ -11,6 +11,7 @@ use App\Models\Location;
 use App\Models\SalaryApproval;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferCompensation;
+use App\Services\Salary\SalaryBreakup;
 use App\Services\SalaryApprovals\OfferedSalary;
 use App\Services\SalaryApprovals\SalaryApprovals;
 use Filament\Infolists\Components\TextEntry;
@@ -62,7 +63,7 @@ class SalaryApprovalInfolist
                         self::amount('Fixed pay per year', fn (OfferedSalary $salary): float => $salary->fixed),
                         self::amount('Variable pay per year', fn (OfferedSalary $salary): float => $salary->variable),
                         self::amount('Joining bonus', fn (OfferedSalary $salary): float => $salary->joiningBonus),
-                        SalaryBreakupPanel::make(fn (SalaryApproval $record) => $record->current()->breakup, 'No salary structure is in use, so there is no breakup.'),
+                        SalaryBreakupPanel::make(fn (SalaryApproval $record): ?SalaryBreakup => $record->offer->shownBreakup($record->current()->breakup), 'No salary structure is in use, so there is no breakup.'),
                     ]),
                 Group::make([
                     Section::make('Levels of approval')->schema([SalaryApprovalTrail::make(fn (SalaryApproval $record): SalaryApproval => $record)]),

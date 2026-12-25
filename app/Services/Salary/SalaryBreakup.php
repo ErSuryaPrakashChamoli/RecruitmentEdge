@@ -139,6 +139,15 @@ final readonly class SalaryBreakup
     }
 
     /**
+     * The breakup of a consultant's fees, without the warnings that something statutory is left out. For a breakup kept
+     * before such warnings stopped being made for consultants.
+     */
+    public function forConsultant(): self
+    {
+        return self::fromArray([...$this->toArray(), 'warnings' => array_values(array_filter($this->warnings, fn (string $warning): bool => ! SalaryCalculator::saysLeftOut($warning)))]);
+    }
+
+    /**
      * @param  array<int, string>  $warnings
      */
     public function withWarnings(array $warnings): self

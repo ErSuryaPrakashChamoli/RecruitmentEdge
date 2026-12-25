@@ -450,7 +450,7 @@ class OfferSalaryFields
                 $now['variable'] = $salary->variablePay($structure, $terms, $position);
                 $breakup = match (true) {
                     $offer !== null && ! $offer->termsAreEditable() && ! $revision => $offer->breakup(),
-                    $offer !== null && $revision => SalaryBreakup::fromArray($salary->settle($terms, $application, $offer)['salary_breakup'] ?? null),
+                    $offer !== null && $revision => $offer->shownBreakup(SalaryBreakup::fromArray($salary->settle($terms, $application, $offer)['salary_breakup'] ?? null)),
                     default => $salary->workOut($terms, $application),
                 };
             } catch (DomainException $e) {
