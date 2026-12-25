@@ -8,6 +8,7 @@ use App\Enums\SalaryApprovalStepStatus;
 use App\Enums\SalaryApprover;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Location;
@@ -38,6 +39,8 @@ beforeEach(function (): void {
     SalaryStructure::factory()->default()->create(['name' => 'Standard']);
     $this->mumbai = Location::factory()->create(['state' => 'Maharashtra', 'country' => 'India']);
     $this->application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected, 'recruiter_id' => $this->recruiter->employee_id]);
+    // Somebody who has worked before: their salary goes for approval with proof of what they earn now.
+    CandidateDocument::factory()->payProof($this->application->candidate)->create();
     $this->offers = app(OfferService::class);
     $this->decisions = app(SalaryApprovalService::class);
 });
@@ -165,7 +168,7 @@ test('nobody approves a salary they sent themselves', function (): void {
         ->and(approveAs($this->head, $approval)->status)->toBe(SalaryApprovalStatus::Approved);
 });
 
-test('while a salary is with the approvers, and once it is approved, the recruiter cannot change it', function (): void {
+test('while a salary is with the approvers, and once it is approved, the recruiter cannot change it, nor anything else on the approved offer', function (): void {
     managerThenFinance();
     $approval = sentSalary();
     $offer = $approval->offer;
@@ -173,19 +176,20 @@ test('while a salary is with the approvers, and once it is approved, the recruit
 
     expect($changesPay)->toThrow(DomainException::class, 'with the approvers');
 
-    approveAs($this->manager, $approval);
-    approveAs($this->finance, $approval);
-
-    expect($changesPay)->toThrow(DomainException::class, 'exactly that')
-        ->and(fn () => $this->offers->updateTerms($offer->refresh(), ['joining_bonus' => 90000], $this->recruiter))->toThrow(DomainException::class)
-        ->and(fn () => $this->offers->updateTerms($offer->refresh(), ['salary_options' => ['given' => ['pf' => false]]], $this->recruiter))->toThrow(DomainException::class);
-
-    // The rest of the offer may still change, and saving the form as it is does not touch the salary.
+    // While the approvers look at it the rest may still change, and saving the form as it is does not touch the salary.
     $before = $offer->refresh()->salary_breakup;
     $this->offers->updateTerms($offer, [...$offer->only(['designation_id', 'location_id', 'offered_ctc', 'variable_salary', 'joining_bonus', 'salary_structure_id', 'salary_options', 'expected_joining_date']), 'offer_expiry' => now()->addWeeks(6)->toDateString()], $this->recruiter);
 
     expect($offer->refresh()->offer_expiry->toDateString())->toBe(now()->addWeeks(6)->toDateString())
         ->and($offer->salary_breakup)->toEqual($before);
+
+    approveAs($this->manager, $approval);
+    approveAs($this->finance, $approval);
+
+    expect($changesPay)->toThrow(DomainException::class, 'nothing on this offer can change')
+        ->and(fn () => $this->offers->updateTerms($offer->refresh(), ['offer_expiry' => now()->addWeeks(8)->toDateString()], $this->recruiter))->toThrow(DomainException::class, 'nothing on this offer can change')
+        ->and(fn () => $this->offers->updateTerms($offer->refresh(), ['remarks' => 'Changed'], $this->recruiter))->toThrow(DomainException::class, 'nothing on this offer can change')
+        ->and($offer->refresh()->offer_expiry->toDateString())->toBe(now()->addWeeks(6)->toDateString());
 });
 
 test('a salary that is sent back is changed and starts again at the first level', function (): void {

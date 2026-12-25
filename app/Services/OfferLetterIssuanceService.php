@@ -35,6 +35,9 @@ use Throwable;
  */
 class OfferLetterIssuanceService
 {
+    /** Seconds LibreOffice gets while somebody waits for a download: well below the 100 after which Cloudflare gives up. */
+    private const int DOWNLOAD_SECONDS = 25;
+
     public function __construct(
         private readonly OfferLetterRenderer $renderer,
         private readonly WordToPdfConverter $converter,
@@ -353,6 +356,18 @@ class OfferLetterIssuanceService
             report(new \RuntimeException("Issued offer letter {$letter->id} is missing or fails its integrity check."));
         }
 
-        return ['pdf' => $this->renderer->pdf($offer), 'issued' => null];
+        $template = $this->renderer->sourceFor($offer) === 'word' ? $this->renderer->templateFor($offer) : null;
+
+        if ($template === null) {
+            return ['pdf' => $this->renderer->pdf($offer), 'issued' => null];
+        }
+
+        $filled = $this->renderer->fillWordTemplate($template, $offer);
+
+        try {
+            return ['pdf' => $this->converter->within(self::DOWNLOAD_SECONDS)->convert($filled), 'issued' => null];
+        } finally {
+            File::delete($filled);
+        }
     }
 }

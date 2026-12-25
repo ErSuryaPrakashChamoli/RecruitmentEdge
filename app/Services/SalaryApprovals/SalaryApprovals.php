@@ -17,6 +17,7 @@ use App\Models\SalaryApprovalStep;
 use App\Models\SalaryStructure;
 use App\Models\User;
 use App\Services\HierarchyService;
+use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -47,7 +48,7 @@ class SalaryApprovals
      * Sends the salary of an offer, or of a revision of it, to the first level. Called inside a transaction that holds the
      * offer's lock.
      *
-     * @throws DomainException when it is not complete, or a level has nobody who may approve it
+     * @throws DomainException when it is not complete, proof of the candidate's pay is missing, or a level has nobody who may approve it
      */
     public function open(Offer $offer, ?OfferRevision $revision, User $requester, ?string $note = null): SalaryApproval
     {
@@ -62,6 +63,8 @@ class SalaryApprovals
 
         $levels->each(fn (SalaryApprovalLevel $level) => $this->levels->approversOf($level, $offer->candidateApplication, $requester->id)->isNotEmpty()
             ?: throw new DomainException("Nobody else can approve this salary at \"{$level->name}\" ({$this->levels->describe($level)}). Ask your administrator to change that level under Salary Approval Levels."));
+
+        SalaryProofs::ensureProvided($offer->candidateApplication->candidate);
 
         $approval = SalaryApproval::query()->create([
             'offer_id' => $offer->id,
@@ -170,7 +173,7 @@ class SalaryApprovals
     }
 
     /**
-     * What may be written onto an offer whose salary is with the approvers or approved: everything but the salary.
+     * What may be written onto an offer whose salary is with the approvers: everything but the salary.
      *
      * @param  array<string, mixed>  $terms  as they would be saved
      * @return array<string, mixed>
@@ -182,9 +185,7 @@ class SalaryApprovals
         $wanted = OfferedSalary::fromArray([...$held->salary, ...Arr::only($terms, OfferedSalary::TERMS)]);
 
         if (! $wanted->isSameAs($held->current())) {
-            throw new DomainException($held->status === SalaryApprovalStatus::Pending
-                ? 'The salary is with the approvers, so it cannot change now. Take it back first, then change it.'
-                : 'The salary was approved, so the offer goes out with exactly that. Use "Change approved salary" if it has to be different: it then needs approval again.');
+            throw new DomainException('The salary is with the approvers, so it cannot change now. Take it back first, then change it.');
         }
 
         return Arr::except($terms, OfferedSalary::TERMS);
@@ -290,6 +291,32 @@ class SalaryApprovals
             ->orWhere('salary_approvals.requested_by', $user->id)
             ->orWhereHas('steps', fn (Builder $step) => $step->where('decided_by', $user->id))
             ->orWhereIn('salary_approvals.id', $this->waitingFor($user)));
+    }
+
+    /**
+     * Whether this person may read a request about the salary of one of the candidate's offers. Its approvers read with it
+     * what the candidate's proofs of pay say (owner, 2026-12-25): CandidateDocumentPolicy, CandidateInformationSheetPolicy.
+     */
+    public function readsSalaryOfCandidate(User $user, int $candidateId): bool
+    {
+        return $this->readsSalaryWhere($user, fn (Builder $application) => $application->where('candidate_id', $candidateId));
+    }
+
+    /**
+     * Whether this person may read a request about the salary of the offer of this application, beside which they read the
+     * feedback of its interviews with the pay proposed there (InterviewPolicy::viewProposedPay()).
+     */
+    public function readsSalaryOfApplication(User $user, int $applicationId): bool
+    {
+        return $this->readsSalaryWhere($user, fn (Builder $application) => $application->whereKey($applicationId));
+    }
+
+    /**
+     * @param  Closure(Builder): Builder  $application
+     */
+    private function readsSalaryWhere(User $user, Closure $application): bool
+    {
+        return $this->visibleTo(SalaryApproval::query()->whereHas('offer.candidateApplication', $application), $user)->exists();
     }
 
     /**

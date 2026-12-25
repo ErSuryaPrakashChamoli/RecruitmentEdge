@@ -188,9 +188,10 @@ class OfferForm
                 // The offer's own remarks stay inside; this goes to the approvers with the salary.
                 Section::make('Send for approval')
                     ->visible(fn (string $operation): bool => $operation === 'create' && app(SalaryApprovals::class)->areNeeded())
-                    ->description('The approvers see the whole salary above and can change it. You send the offer to the candidate once the last level has approved it.')
+                    ->description('The approvers see the whole salary above and can change it, with what the candidate brings, earns and expects, their interview feedback and the papers below. You send the offer to the candidate once the last level has approved it.')
                     ->schema([
                         SalaryApprovalTrail::make(fn () => null),
+                        SalaryProofFields::make(),
                         SalaryApprovalActions::note()->statePath(self::APPROVAL_NOTE),
                     ]),
             ]);
@@ -211,7 +212,7 @@ class OfferForm
             ->visible(fn (Get $get, ?Model $record): bool => $candidate($get, $record) !== null)
             ->description(fn (Get $get, ?Model $record): string => $isLocked($get, $record) && ! ($record instanceof Offer && ! $record->termsAreEditable())
                 ? 'Check these against the candidate\'s papers. Only whoever recruits the candidate can change them.'
-                : 'Check these against the candidate\'s papers: the letter is written with them. What you put right here is saved to the candidate too.')
+                : 'Check these against the candidate\'s papers: the letter is written with them.'.($record instanceof Offer && $record->isLockedByApproval() ? '' : ' What you put right here is saved to the candidate too.'))
             ->schema([
                 NameInput::make('candidate_full_name')
                     ->label('Full name')
@@ -380,7 +381,7 @@ class OfferForm
             ->description(fn (?Offer $record): string => match ($approval($record)?->status) {
                 SalaryApprovalStatus::Pending => 'The salary is '.SalaryApprovals::whereItWaits($approval($record)).'. Until it is approved, only the approvers can change it.',
                 SalaryApprovalStatus::Approved => $record->termsAreEditable()
-                    ? 'The salary is approved'.($approval($record)->isRevised() ? ', with changes by the approvers' : '').'. Use "Release Offer" to send it to the candidate with exactly this salary.'
+                    ? 'The salary is approved'.($approval($record)->isRevised() ? ', with changes by the approvers' : '').'. Use "Release Offer" to send it to the candidate. Nothing on this offer can change now; if something has to, use "Change approved salary", and it needs approval again.'
                     : 'The offer went out with the approved salary.',
                 SalaryApprovalStatus::SentBack => 'The salary was sent back. Change it below and save, then use "Send salary for approval" again.',
                 default => 'The salary has to be approved before the offer can go to the candidate. Use "Send salary for approval".',
@@ -405,9 +406,11 @@ class OfferForm
                 TextEntry::make('acceptance_signed')
                     ->label('Signed')
                     ->state(fn (?Offer $record): ?string => ($signed = $acceptance($record)) === null ? null
-                        : 'Online, on '.$signed->signOff()->date().', '.($signed->proved_by === 'emailed code'
-                            ? 'through a copied link, with the code emailed to them'
-                            : 'through the link emailed to them')),
+                        : 'Online, on '.$signed->signOff()->date().', '.match ($signed->proved_by) {
+                            OfferResponseService::BY_EMAILED_CODE => 'through a copied link, with the code emailed to them',
+                            OfferResponseService::BY_CODE_ON_PAGE => 'through a copied link, with a code shown on the page because email was not set up (not proof of who signed)',
+                            default => 'through the link emailed to them',
+                        }),
                 TextEntry::make('acceptance_letter')
                     ->label('Signed copy of the letter')
                     ->state(fn (?Offer $record): ?string => match ($acceptance($record)?->signed_letter_status) {

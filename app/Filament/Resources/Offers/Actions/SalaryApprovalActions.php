@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Offers\Actions;
 
 use App\Enums\SalaryApprovalStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
+use App\Filament\Resources\Offers\Schemas\SalaryProofFields;
 use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Filament\Support\SalaryApprovalTrail;
 use App\Filament\Support\SalaryBreakupPanel;
@@ -37,22 +38,23 @@ final class SalaryApprovalActions
             ->color('warning')
             ->visible(fn (Offer $record): bool => self::canBeSent($record) && (bool) auth()->user()?->can('sendForApproval', $record))
             ->modalWidth(Width::ThreeExtraLarge)
-            ->modalDescription(fn (Offer $record): string => 'The approvers see the whole salary and can change it. Once the last level has approved it, you send the offer with exactly that salary.')
+            ->modalDescription(fn (Offer $record): string => 'The approvers see the whole salary and can change it, with what the candidate brings, earns and expects, their interview feedback and the papers you add. Once the last level has approved it, you send the offer with exactly that salary.')
             ->schema([
                 Section::make('Salary')
                     ->description(fn (Offer $record): string => 'CTC '.OfferCompensation::describe((float) $record->offered_ctc))
                     ->schema([
                         SalaryBreakupPanel::make(
-                            fn (Offer $record): ?SalaryBreakup => SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null),
+                            fn (Offer $record): ?SalaryBreakup => $record->shownBreakup(SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null)),
                             'This offer has no salary breakup.',
                         ),
                     ]),
                 Section::make('Who approves it')->schema([SalaryApprovalTrail::make(fn () => null)]),
+                SalaryProofFields::make(),
                 self::note(),
             ])
             ->modalSubmitActionLabel('Send for approval')
             ->action(function (Offer $record, array $data): void {
-                self::guarded('Not sent for approval', fn () => app(OfferService::class)->sendForApproval($record, auth()->user(), $data['note'] ?? null));
+                self::guarded('Not sent for approval', fn () => app(OfferService::class)->sendForApproval($record, auth()->user(), $data['note'] ?? null, SalaryProofFields::in($data)));
                 self::said($record);
             });
     }
@@ -80,14 +82,14 @@ final class SalaryApprovalActions
             ->color('gray')
             ->visible(fn (Action $action): bool => ($request = $action->evaluate($approval)) !== null && (bool) auth()->user()?->can('takeBack', $request))
             ->modalDescription(fn (Action $action): string => $isApproved($action)
-                ? 'The approval ends here. You can then change the salary, and it needs approval again from the first level.'
+                ? 'The approval ends here. You can then change the salary and everything else on the offer, and it needs approval again from the first level.'
                 : 'It leaves the approvers. You can then change it and send it again from the first level.')
             ->schema([Textarea::make('reason')->label('Why')->required()->rows(2)->maxLength(500)])
             ->modalSubmitActionLabel(fn (Action $action): string => $isApproved($action) ? 'End the approval' : 'Take it back')
             ->action(function (Action $action, array $data) use ($approval): void {
                 self::guarded('Not taken back', fn () => app(SalaryApprovalService::class)->takeBack($action->evaluate($approval), auth()->user(), $data['reason']));
                 $action->getRecord()?->unsetRelation('salaryApprovals');
-                Notification::make()->title('You can change the salary now')->success()->send();
+                Notification::make()->title('You can change the offer now')->success()->send();
             });
     }
 

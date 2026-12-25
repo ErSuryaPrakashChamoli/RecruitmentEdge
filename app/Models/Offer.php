@@ -118,6 +118,15 @@ class Offer extends Model
     }
 
     /**
+     * Whether the offer waits to go out exactly as the approvers agreed to it: until then nothing on it changes (owner,
+     * 2026-12-25). Taking the approved salary back opens it again.
+     */
+    public function isLockedByApproval(): bool
+    {
+        return $this->termsAreEditable() && $this->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved;
+    }
+
+    /**
      * @return array<int, string>
      */
     public function auditRedactedAttributes(): array
@@ -255,7 +264,16 @@ class Offer extends Model
      */
     public function breakup(): ?SalaryBreakup
     {
-        return SalaryBreakup::fromArray($this->salary_breakup);
+        return $this->shownBreakup(SalaryBreakup::fromArray($this->salary_breakup));
+    }
+
+    /**
+     * A breakup of this offer as its staff read it: a consultant's without the warnings that something statutory is left
+     * out, also where it was kept before they stopped being made (owner, 2026-12-25).
+     */
+    public function shownBreakup(?SalaryBreakup $breakup): ?SalaryBreakup
+    {
+        return $this->isConsultant() ? $breakup?->forConsultant() : $breakup;
     }
 
     /**

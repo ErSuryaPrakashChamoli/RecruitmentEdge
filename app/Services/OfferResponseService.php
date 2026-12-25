@@ -17,6 +17,7 @@ use App\Models\Offer;
 use App\Models\OfferAcceptance;
 use App\Models\OfferLetter;
 use App\Models\RecruitmentRejectionReason;
+use App\Services\Communication\MailCheckService;
 use App\Services\Lifecycle\RowLock;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\Openings\RequisitionOpenings;
@@ -41,6 +42,8 @@ use Throwable;
  * - The recruiter can copy a link of their own to send on, for example on WhatsApp (owner, 2026-12-21). Reading works with
  *   it as it is; an answer also needs a code that is emailed to the candidate, or it would prove nothing. Which of the
  *   two a link is, is part of its signature, so one cannot be turned into the other.
+ *   While this install cannot email the candidate, the page shows the code itself (owner, 2026-12-25). That stops by
+ *   itself once email is set up, and such an answer is kept as proved by a code on the page, never by an emailed one.
  * - An answer is to the terms the candidate was shown. release() numbers them; a revision released meanwhile is refused.
  * - Who answered, when, from which address and on which letter is audited. An answer given on paper is still recorded by
  *   staff on the offer, under their own name.
@@ -60,11 +63,21 @@ class OfferResponseService
      */
     public const string CONSENT = 'I have read the offer letter and I agree to all the terms and conditions in it. I am ready to go ahead.';
 
+    /**
+     * What an answer is proved by (offer_acceptances.proved_by and the audit log).
+     */
+    public const string BY_LINK = 'emailed link';
+
+    public const string BY_EMAILED_CODE = 'emailed code';
+
+    public const string BY_CODE_ON_PAGE = 'code on the page';
+
     public function __construct(
         private readonly OfferService $offers,
         private readonly OfferLetterIssuanceService $letters,
         private readonly RequisitionOpenings $openings,
         private readonly CandidateStepUpService $codes,
+        private readonly MailCheckService $mail,
     ) {}
 
     /**
@@ -170,11 +183,12 @@ class OfferResponseService
     }
 
     /**
-     * Emails the candidate the code that an answer through a copied link needs.
+     * Emails the candidate the code that an answer through a copied link needs. While email is not set up, nothing is
+     * sent and the code is returned, to be shown on the page.
      *
      * @throws DomainException in words for the candidate
      */
-    public function sendCode(Offer $offer): void
+    public function sendCode(Offer $offer): ?string
     {
         if (($blocker = $this->blocker($offer)) !== null) {
             throw new DomainException($blocker);
@@ -186,7 +200,33 @@ class OfferResponseService
             throw new DomainException('We have no email address for you. Please contact your recruiter.');
         }
 
+        if (! $this->emailsCode($offer)) {
+            return $this->codes->issueOnPage($candidate);
+        }
+
         $this->codes->issue($candidate, CandidateStepUpService::OFFER_ANSWER);
+
+        return null;
+    }
+
+    /**
+     * Whether the code goes to the candidate by email, or has to be shown on the page because email is not set up.
+     */
+    public function emailsCode(Offer $offer): bool
+    {
+        return $this->mail->canReach((string) $offer->candidateApplication->candidate->email);
+    }
+
+    /**
+     * What an answer given now, in this browser, is proved by.
+     */
+    public function proof(bool $isCopied, Session $session): string
+    {
+        return match (true) {
+            ! $isCopied => self::BY_LINK,
+            $this->codes->wasShownOnPage($session) => self::BY_CODE_ON_PAGE,
+            default => self::BY_EMAILED_CODE,
+        };
     }
 
     public function checkCode(Offer $offer, string $code, Session $session): bool
@@ -195,7 +235,7 @@ class OfferResponseService
     }
 
     /**
-     * Whether the person at this browser proved to be the candidate with the emailed code.
+     * Whether the person at this browser proved to be the candidate with the code.
      */
     public function isCandidate(Offer $offer, Session $session): bool
     {
@@ -234,7 +274,7 @@ class OfferResponseService
      *
      * @throws DomainException in words for the candidate
      */
-    public function accept(Offer $offer, int $release, string $signature, bool $isCopied = false, ?string $ipAddress = null, ?string $userAgent = null): void
+    public function accept(Offer $offer, int $release, string $signature, string $provedBy = self::BY_LINK, ?string $ipAddress = null, ?string $userAgent = null): void
     {
         $picture = $this->signaturePicture($signature);
         $path = TenantStorage::path(OfferAcceptance::DIRECTORY)."/{$offer->id}/".Str::uuid().'.png';
@@ -243,7 +283,7 @@ class OfferResponseService
         Storage::disk('local')->put($path, $picture);
 
         try {
-            $this->answer($offer, $release, $isCopied, 'offer_accepted_by_candidate', function () use ($offer, $path, $picture, $isCopied, $ipAddress, $userAgent, &$acceptance): void {
+            $this->answer($offer, $release, $provedBy, 'offer_accepted_by_candidate', function () use ($offer, $path, $picture, $provedBy, $ipAddress, $userAgent, &$acceptance): void {
                 // The letter of the terms in force, once the offer may still be answered: the one the candidate read.
                 $letter = $this->letter($offer)
                     ?? throw new DomainException('Your offer letter is still being prepared. Please open this page again in a few minutes, then sign it.');
@@ -257,7 +297,7 @@ class OfferResponseService
                     'consent' => self::CONSENT,
                     'signature_path' => $path,
                     'signature_sha256' => hash('sha256', $picture),
-                    'proved_by' => $isCopied ? 'emailed code' : 'emailed link',
+                    'proved_by' => $provedBy,
                     'ip_address' => $ipAddress,
                     'user_agent' => $userAgent !== null ? mb_substr($userAgent, 0, 500) : null,
                     'signed_at' => now(),
@@ -311,7 +351,7 @@ class OfferResponseService
     /**
      * @throws DomainException in words for the candidate
      */
-    public function decline(Offer $offer, int $release, ?string $comment = null, bool $isCopied = false): void
+    public function decline(Offer $offer, int $release, ?string $comment = null, string $provedBy = self::BY_LINK): void
     {
         $reason = $this->declineReason();
 
@@ -321,7 +361,7 @@ class OfferResponseService
 
         $remarks = 'Declined by the candidate through the offer link'.(filled($comment) ? ': '.trim($comment) : '');
 
-        $this->answer($offer, $release, $isCopied, 'offer_declined_by_candidate', fn () => $this->offers->moveTo($offer, OfferStatus::Rejected, remarks: $remarks, rejectionReason: $reason));
+        $this->answer($offer, $release, $provedBy, 'offer_declined_by_candidate', fn () => $this->offers->moveTo($offer, OfferStatus::Rejected, remarks: $remarks, rejectionReason: $reason));
     }
 
     /**
@@ -329,11 +369,11 @@ class OfferResponseService
      *
      * @param  array<string, string>  $audited  more for the audit log
      */
-    private function answer(Offer $offer, int $release, bool $isCopied, string $action, Closure $move, array $audited = []): void
+    private function answer(Offer $offer, int $release, string $provedBy, string $action, Closure $move, array $audited = []): void
     {
         $application = $offer->candidateApplication;
 
-        DB::transaction(function () use ($offer, $application, $release, $isCopied, $action, $move, $audited): void {
+        DB::transaction(function () use ($offer, $application, $release, $provedBy, $action, $move, $audited): void {
             $this->openings->lock($application->requisition_id);
             RowLock::fresh($application);
             RowLock::fresh($offer);
@@ -346,10 +386,10 @@ class OfferResponseService
                 throw new DomainException('This offer was changed after you opened it. Please read it again before you answer.');
             }
 
-            AuditLog::asCandidate($this->candidateActor($offer->candidateApplication), function () use ($offer, $release, $isCopied, $action, $move, $audited): void {
+            AuditLog::asCandidate($this->candidateActor($offer->candidateApplication), function () use ($offer, $release, $provedBy, $action, $move, $audited): void {
                 $move();
 
-                AuditLog::record($offer, $action, null, ['release' => $release, 'proved_by' => $isCopied ? 'emailed code' : 'emailed link', 'letter_sha256' => $this->letter($offer)?->sha256, ...$audited]);
+                AuditLog::record($offer, $action, null, ['release' => $release, 'proved_by' => $provedBy, 'letter_sha256' => $this->letter($offer)?->sha256, ...$audited]);
             });
         });
     }

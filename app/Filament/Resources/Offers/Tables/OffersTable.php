@@ -64,6 +64,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class OffersTable
 {
@@ -143,7 +144,8 @@ class OffersTable
                 self::downloadSignedLetterAction(),
                 SalaryApprovalActions::open(),
                 SalaryApprovalActions::takeBack(),
-                EditAction::make(),
+                EditAction::make()
+                    ->hidden(fn (Offer $record): bool => $record->isLockedByApproval()),
             ])
             ->toolbarActions([
                 ExportAction::make()
@@ -220,7 +222,9 @@ class OffersTable
             ->color('gray')
             ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released && (bool) auth()->user()?->can('update', $record))
             ->modalHeading('Offer link for the candidate')
-            ->modalDescription(fn (Offer $record): string => "Send this link to the candidate only: whoever has it can read the offer. Before the candidate accepts or declines, we email a code to {$record->candidateApplication->candidate->email}.")
+            ->modalDescription(fn (Offer $record): string => 'Send this link to the candidate only: whoever has it can read the offer. '.(app(OfferResponseService::class)->emailsCode($record)
+                ? "Before the candidate accepts or declines, we email a code to {$record->candidateApplication->candidate->email}."
+                : 'Email is not set up yet, so the page shows the code itself: whoever has the link can also accept or decline.'))
             ->fillForm(fn (Offer $record): array => ['link' => self::guarded('No link for this offer', fn (): string => app(OfferResponseService::class)->linkForStaff($record))])
             ->schema([
                 TextInput::make('link')->label('Link')->readOnly()->dehydrated(false)->copyable(copyMessage: 'Link copied'),
@@ -242,7 +246,7 @@ class OffersTable
      */
     private static function whatGoesOut(): array
     {
-        $breakup = fn (Offer $record): ?SalaryBreakup => $record->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved ? $record->breakup() : SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null);
+        $breakup = fn (Offer $record): ?SalaryBreakup => $record->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved ? $record->breakup() : $record->shownBreakup(SalaryBreakup::fromArray(app(OfferSalary::class)->settle($record->only(OfferSalary::DEPENDS_ON), $record->candidateApplication, $record)['salary_breakup'] ?? null));
 
         $signedBy = fn (Offer $record): array => array_values(array_map(fn (SigningAuthority $person): string => $person->label(), array_filter(app(OfferLetterRenderer::class)->signatoriesOf($record))));
 
@@ -254,7 +258,7 @@ class OffersTable
             TextEntry::make('letter_blanks')
                 ->label('Still blank in the letter')
                 ->state(fn (Offer $record): string => implode(', ', app(OfferLetterDetails::class)->missing($record)))
-                ->helperText('Open the offer and fill these in first. A letter with blanks is not sent.')
+                ->helperText(fn (Offer $record): string => ($record->isLockedByApproval() ? 'Use "Change approved salary", fill these in and send the salary for approval again.' : 'Open the offer and fill these in first.').' A letter with blanks is not sent.')
                 ->color('danger')
                 ->visible(fn (Offer $record): bool => app(OfferLetterDetails::class)->missing($record) !== []),
             TextEntry::make('letter_signed_by')
@@ -317,7 +321,7 @@ class OffersTable
             ->label('What the letter says')
             ->state(self::letterSays(...))
             ->listWithLineBreaks()
-            ->helperText('Something wrong? Close this, open the offer and put it right first.');
+            ->helperText(fn (Offer $record): string => $record->isLockedByApproval() ? 'Something wrong? Close this and use "Change approved salary": you can then put it right, and it needs approval again.' : 'Something wrong? Close this, open the offer and put it right first.');
     }
 
     /**
@@ -393,6 +397,14 @@ class OffersTable
     }
 
     /**
+     * The letter changes until the offer goes out, and no more once its salary is approved.
+     */
+    private static function letterMayChange(Offer $record): bool
+    {
+        return in_array($record->status, self::LETTER_EDITABLE_STATUSES, true) && ! $record->isLockedByApproval();
+    }
+
+    /**
      * Picks one of the approved letters for this candidate; the wording itself stays as it was made.
      */
     public static function chooseOfferLetterAction(): Action
@@ -402,7 +414,7 @@ class OffersTable
             ->icon('heroicon-o-document-check')
             ->color('gray')
             ->visible(fn (Offer $record): bool => blank($record->offer_letter_body)
-                && in_array($record->status, self::LETTER_EDITABLE_STATUSES, true)
+                && self::letterMayChange($record)
                 && (bool) auth()->user()?->can('update', $record))
             ->fillForm(fn (Offer $record): array => $record->only('offer_letter_template_id'))
             ->schema([OfferLetterSelect::make()])
@@ -427,7 +439,7 @@ class OffersTable
             ->label('Customize Offer Letter')
             ->icon('heroicon-o-pencil-square')
             ->color('gray')
-            ->visible(fn (Offer $record): bool => in_array($record->status, self::LETTER_EDITABLE_STATUSES, true)
+            ->visible(fn (Offer $record): bool => self::letterMayChange($record)
                 && (bool) auth()->user()?->can('customizeLetter', $record))
             ->modalWidth('5xl')
             ->fillForm(function (Offer $record): array {
@@ -479,7 +491,7 @@ class OffersTable
             ->requiresConfirmation()
             ->modalDescription('This discards the wording customised for this offer; the letter will use its template again.')
             ->visible(fn (Offer $record): bool => filled($record->offer_letter_body)
-                && in_array($record->status, self::LETTER_EDITABLE_STATUSES, true)
+                && self::letterMayChange($record)
                 && (bool) auth()->user()?->can('customizeLetter', $record))
             ->action(function (Offer $record): void {
                 static::guarded('Offer letter not reset', fn () => app(OfferService::class)->updateTerms($record, ['offer_letter_body' => null], auth()->user()));
@@ -577,7 +589,14 @@ class OffersTable
                     return null;
                 }
 
-                ['pdf' => $pdf, 'issued' => $issued] = $letters->pdfFor($record);
+                try {
+                    ['pdf' => $pdf, 'issued' => $issued] = $letters->pdfFor($record);
+                } catch (Throwable $e) {
+                    report($e);
+                    Notification::make()->title('Offer letter not made')->body('The PDF of this letter could not be made. The reason is in the server\'s log: ask your administrator to look there.')->danger()->persistent()->send();
+
+                    return null;
+                }
 
                 if ($issued === null && $record->status !== OfferStatus::Draft && $record->status !== OfferStatus::Initiated) {
                     Notification::make()->title('Regenerated letter')->body('No issued letter is stored for this offer (released before letters were kept); this copy was generated from current data.')->warning()->send();

@@ -6,6 +6,7 @@ use App\Models\Interview;
 use App\Models\User;
 use App\Policies\Concerns\ForbidsDeletion;
 use App\Services\HierarchyService;
+use App\Services\SalaryApprovals\SalaryApprovals;
 
 /**
  * Interviews are managed with interviews.manage, within the person's hierarchy: the interviewer is in it, or the person
@@ -17,7 +18,10 @@ class InterviewPolicy
 {
     use ForbidsDeletion;
 
-    public function __construct(private readonly HierarchyService $hierarchy) {}
+    public function __construct(
+        private readonly HierarchyService $hierarchy,
+        private readonly SalaryApprovals $salaryApprovals,
+    ) {}
 
     public function viewAny(User $user): bool
     {
@@ -45,14 +49,16 @@ class InterviewPolicy
      * proposed it, for the interviewers of the candidate's other rounds, earlier and later, who read the feedback of
      * every round whole (owner, 2026-12-22: it is only a proposal), and for the person named Hiring Manager on the
      * candidate's requisition, in every round (owner, 2026-12-22). Only that person: the reach of the people above a
-     * hiring manager (CandidateApplication::visibleTo) does not carry pay.
+     * hiring manager (CandidateApplication::visibleTo) does not carry pay. And for whoever may read a request to approve
+     * the salary of the application's offer, who reads the feedback beside it (owner, 2026-12-25).
      */
     public function viewProposedPay(User $user, Interview $interview): bool
     {
         return $interview->isInterviewer($user)
             || $user->can('compensation.view')
             || $this->interviewsAnotherRound($user, $interview)
-            || $this->isHiringManagerOf($user, $interview);
+            || $this->isHiringManagerOf($user, $interview)
+            || $this->salaryApprovals->readsSalaryOfApplication($user, (int) $interview->candidate_application_id);
     }
 
     private function isHiringManagerOf(User $user, Interview $interview): bool

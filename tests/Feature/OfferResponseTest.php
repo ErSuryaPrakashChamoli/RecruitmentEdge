@@ -31,6 +31,8 @@ beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
     $this->withoutVite();
     Mail::fake();
+    // Email is set up: the code goes out by email.
+    config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => 'smtp.example.test', 'mail.mailers.smtp.port' => 587]);
 
     $this->manager = Employee::factory()->create();
     $this->user = User::factory()->create(['employee_id' => $this->manager->id])->assignRole('chro');
@@ -250,6 +252,42 @@ test('with the emailed code the candidate answers through a copied link', functi
 
     expect($offer->fresh()->status)->toBe(OfferStatus::Accepted)
         ->and(AuditLog::query()->where('action', 'offer_accepted_by_candidate')->sole()->getAttribute('changes')['proved_by'])->toBe('emailed code');
+});
+
+test('while email is not set up the page shows the code, and the answer is not kept as proved by email', function (array $settings): void {
+    config($settings);
+    $offer = releasedOffer();
+    $link = offerResponses()->linkForStaff($offer);
+
+    $this->get($link)->assertSee('Get the code')->assertDontSee('we email a code')->assertDontSee('Sign and accept the offer');
+    $this->post(offerResponses()->signed('portal.offers.code', $offer, isCopied: true))->assertSessionHasNoErrors();
+    $code = session('codeOnPage');
+
+    expect($code)->toMatch('/^\d{6}$/');
+    Mail::assertNotQueued(CandidateStepUpCode::class);
+    $this->get($link)->assertSee($code);
+
+    $this->post(offerResponses()->signed('portal.offers.code.check', $offer, isCopied: true), ['code' => $code])->assertSessionHasNoErrors();
+    readOfferLetter($offer, isCopied: true);
+    $this->post(offerResponses()->signed('portal.offers.answer', $offer, isCopied: true, parameters: ['release' => 1]), signedAcceptance())->assertSessionHasNoErrors();
+
+    expect($offer->fresh()->status)->toBe(OfferStatus::Accepted)
+        ->and(offerResponses()->acceptanceOf($offer)->proved_by)->toBe('code on the page')
+        ->and(AuditLog::query()->where('action', 'offer_accepted_by_candidate')->sole()->getAttribute('changes')['proved_by'])->toBe('code on the page')
+        ->and(AuditLog::query()->where('action', 'portal_step_up_issued')->sole()->getAttribute('changes')['channel'])->toBe('page');
+})->with([
+    'email goes to the log file' => [['mail.default' => 'log']],
+    'the mail server is the placeholder' => [['mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 2525]],
+    'the outbound guard stops the email' => [['communications.outbound_guard.enabled' => true, 'communications.outbound_guard.allow_emails' => []]],
+]);
+
+test('once email is set up the code is never shown on the page', function (): void {
+    $offer = releasedOffer();
+
+    $this->post(offerResponses()->signed('portal.offers.code', $offer, isCopied: true))->assertSessionMissing('codeOnPage');
+    $code = Mail::queued(CandidateStepUpCode::class)->sole()->code;
+
+    $this->get(offerResponses()->linkForStaff($offer))->assertSee('6-digit code from the email')->assertDontSee($code);
 });
 
 test('the code of one candidate does not open the answer of another offer', function (): void {

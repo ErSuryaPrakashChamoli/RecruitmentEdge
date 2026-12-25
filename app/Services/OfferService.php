@@ -36,6 +36,7 @@ use App\Services\Openings\RequisitionOpenings;
 use App\Services\Salary\OfferSalary;
 use App\Services\SalaryApprovals\OfferedSalary;
 use App\Services\SalaryApprovals\SalaryApprovals;
+use App\Services\SalaryApprovals\SalaryProofs;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -255,15 +256,16 @@ class OfferService
      * approved its salary.
      *
      * @param  array<string, mixed>  $attributes
+     * @param  list<array<string, mixed>>  $proofs  see sendForApproval()
      */
-    public function propose(array $attributes, User $actor, ?string $note = null): Offer
+    public function propose(array $attributes, User $actor, ?string $note = null, array $proofs = []): Offer
     {
         $requisitionId = $this->applicationFor($attributes)->requisition_id;
 
-        return DB::transaction(function () use ($requisitionId, $attributes, $actor, $note): Offer {
+        return DB::transaction(function () use ($requisitionId, $attributes, $actor, $note, $proofs): Offer {
             $this->openings->lock($requisitionId);
             $offer = $this->create($attributes, $actor->employee);
-            $this->sendForApproval($offer, $actor, $note);
+            $this->sendForApproval($offer, $actor, $note, $proofs);
 
             return $offer;
         });
@@ -271,15 +273,18 @@ class OfferService
 
     /**
      * Sends the salary of an offer that did not go out yet to the first level, worked out with the structure and the rules
-     * as they are now. From here on only the approvers change it.
+     * as they are now. From here on only the approvers change it. The papers that show what the candidate earns now go with
+     * it, kept as the candidate's documents; a candidate who has worked before needs one (SalaryProofs).
+     *
+     * @param  list<array<string, mixed>>  $proofs  SalaryProofs::attach()
      */
-    public function sendForApproval(Offer $offer, User $actor, ?string $note = null): SalaryApproval
+    public function sendForApproval(Offer $offer, User $actor, ?string $note = null, array $proofs = []): SalaryApproval
     {
         if (! $actor->can('sendForApproval', $offer)) {
             throw new DomainException('You are not allowed to send this salary for approval.');
         }
 
-        return DB::transaction(function () use ($offer, $actor, $note): SalaryApproval {
+        return DB::transaction(function () use ($offer, $actor, $note, $proofs): SalaryApproval {
             RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
             RowLock::fresh($offer);
 
@@ -291,7 +296,13 @@ class OfferService
                 throw new DomainException($held->status === SalaryApprovalStatus::Approved ? 'The salary of this offer is approved already.' : 'The salary of this offer is '.SalaryApprovals::whereItWaits($held).' already.');
             }
 
+            // Once approved, the offer cannot be changed any more, so what the letter needs is filled in before.
+            if (($blocker = $this->letterDetails->blocker($offer)) !== null) {
+                throw new DomainException("{$blocker} Fill them in first: the offer cannot be changed once its salary is approved.");
+            }
+
             $offer->update(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), OfferedSalary::TERMS));
+            SalaryProofs::attach($offer, $proofs);
 
             return $this->approvals->open($offer, null, $actor, $note);
         });
@@ -411,7 +422,9 @@ class OfferService
             }
 
             if ($to === OfferStatus::Released && ($blocker = $this->letterDetails->blocker($offer)) !== null) {
-                throw new DomainException("{$blocker} Open the offer and fill them in before releasing it.");
+                throw new DomainException($blocker.($offer->isLockedByApproval()
+                    ? ' Use "Change approved salary", fill them in and send the salary for approval again.'
+                    : ' Open the offer and fill them in before releasing it.'));
             }
 
             // An approved salary goes out as it was approved.
@@ -468,7 +481,8 @@ class OfferService
      * hash already issued); released terms change only through requestRevision()/releaseRevision().
      * What is chosen for HumIQ (Offer::HUMIQ) is no term: HumIQ hears of a change once the offer is released.
      * The letter's own wording changes only with an actor who may write it (OfferPolicy::customizeLetter).
-     * A salary that is with the approvers, or approved, stays as it is; the rest of the offer may still change.
+     * While the salary is with the approvers it stays as it is and the rest may still change; once it is approved nothing
+     * on the offer changes until it is released, or the approval is ended with takeBack().
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -477,6 +491,10 @@ class OfferService
         return DB::transaction(function () use ($offer, $attributes, $actor): Offer {
             RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
             RowLock::fresh($offer);
+
+            if ($offer->termsAreEditable() && $this->approvals->holding($offer)?->status === SalaryApprovalStatus::Approved) {
+                throw new DomainException('The salary was approved, so nothing on this offer can change. Use "Change approved salary" if something has to be different: it then needs approval again.');
+            }
 
             $attributes = self::withCleanHumiqPosition(self::forLetterType($attributes, $offer));
             $changesTerms = array_intersect(array_keys($attributes), Offer::TERMS) !== [];

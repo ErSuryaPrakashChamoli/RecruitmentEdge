@@ -78,6 +78,21 @@ class MailCheckService
     }
 
     /**
+     * Whether the settings in use can take an email to this address, or at least to the test inbox: a mailer that sends,
+     * an SMTP server other than the placeholder of .env.example, and no outbound guard in the way. Nothing is connected
+     * to, so a wrong password or a server that is down still counts as set up.
+     */
+    public function canReach(string $address): bool
+    {
+        $settings = $this->settings();
+        $isPlaceholder = $settings['transport'] === 'smtp' && blank(config('mail.mailers.'.$settings['mailer'].'.url'))
+            && ($settings['host'] === null || (in_array($settings['host'], ['127.0.0.1', 'localhost'], true) && $settings['port'] === 2525));
+
+        return $settings['sends_email'] && ! $isPlaceholder
+            && (! $settings['guard_active'] || $settings['guard_redirect_to'] !== null || $this->guard->allowsEmail($address));
+    }
+
+    /**
      * Connects to the SMTP server and signs in with the settings in use, then hangs up. Nothing is sent.
      */
     public function testConnection(User $by): MailCheck

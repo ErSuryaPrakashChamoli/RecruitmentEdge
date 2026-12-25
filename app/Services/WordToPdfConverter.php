@@ -26,6 +26,20 @@ class WordToPdfConverter
     /** Dots of a screen in an inch, which is also how a picture without a size of its own is shown. */
     private const int SCREEN_DOTS = 96;
 
+    /** How long LibreOffice may take, in seconds, when that is less than the setting. */
+    private ?int $timeout = null;
+
+    /**
+     * The same converter, for somebody who waits for the letter: after this many seconds the simpler PDF is made instead.
+     */
+    public function within(int $seconds): static
+    {
+        $converter = clone $this;
+        $converter->timeout = $seconds;
+
+        return $converter;
+    }
+
     public function convert(string $docxPath): string
     {
         return $this->convertWithLibreOffice($docxPath) ?? $this->convertWithPhpWord($docxPath);
@@ -56,7 +70,7 @@ class WordToPdfConverter
         File::ensureDirectoryExists($outputDirectory);
 
         try {
-            $result = Process::timeout((int) config('services.libreoffice.timeout'))->run([
+            $result = Process::timeout(min($this->timeout ?? PHP_INT_MAX, (int) config('services.libreoffice.timeout')))->run([
                 (string) config('services.libreoffice.binary'),
                 '-env:UserInstallation=file://'.$outputDirectory.'/profile',
                 '--headless',

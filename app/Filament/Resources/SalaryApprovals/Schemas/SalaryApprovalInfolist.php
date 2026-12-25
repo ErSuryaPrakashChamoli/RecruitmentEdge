@@ -11,6 +11,7 @@ use App\Models\Location;
 use App\Models\SalaryApproval;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferCompensation;
+use App\Services\Salary\SalaryBreakup;
 use App\Services\SalaryApprovals\OfferedSalary;
 use App\Services\SalaryApprovals\SalaryApprovals;
 use Filament\Infolists\Components\TextEntry;
@@ -23,7 +24,7 @@ use Illuminate\Support\HtmlString;
 
 /**
  * One salary for its approvers: the whole of it, with every contribution and deduction, beside whom it is for and what the
- * levels before said about it.
+ * levels before said about it, and all they need to know of the candidate to decide (SalaryApprovalBriefing).
  */
 class SalaryApprovalInfolist
 {
@@ -62,10 +63,11 @@ class SalaryApprovalInfolist
                         self::amount('Fixed pay per year', fn (OfferedSalary $salary): float => $salary->fixed),
                         self::amount('Variable pay per year', fn (OfferedSalary $salary): float => $salary->variable),
                         self::amount('Joining bonus', fn (OfferedSalary $salary): float => $salary->joiningBonus),
-                        SalaryBreakupPanel::make(fn (SalaryApproval $record) => $record->current()->breakup, 'No salary structure is in use, so there is no breakup.'),
+                        SalaryBreakupPanel::make(fn (SalaryApproval $record): ?SalaryBreakup => $record->offer->shownBreakup($record->current()->breakup), 'No salary structure is in use, so there is no breakup.'),
                     ]),
                 Group::make([
                     Section::make('Levels of approval')->schema([SalaryApprovalTrail::make(fn (SalaryApproval $record): SalaryApproval => $record)]),
+                    SalaryApprovalBriefing::proofs(),
                     Section::make('Compared with the salary in force')
                         ->visible(fn (SalaryApproval $record): bool => $record->revision !== null)
                         ->schema([
@@ -80,6 +82,9 @@ class SalaryApprovalInfolist
                         ]),
                 ])->columnSpan(['default' => 'full', 'xl' => 2]),
             ]),
+            SalaryApprovalBriefing::candidate(),
+            SalaryApprovalBriefing::feedback(),
+            SalaryApprovalBriefing::informationForm(),
         ]);
     }
 

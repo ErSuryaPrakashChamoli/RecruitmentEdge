@@ -44,22 +44,31 @@
             @endif
         </x-portal.card>
     @elseif ($answerUrl === null)
-        <x-portal.card title="Your answer" :description="'Please read the offer letter first. Before you accept or decline, we make sure that it is you: we email a code to '.$maskedEmail.'.'">
+        <x-portal.card title="Your answer" :description="'Please read the offer letter first. '.($emailsCode ? 'Before you accept or decline, we make sure that it is you: we email a code to '.$maskedEmail.'.' : 'Before you accept or decline, get a code and enter it below.')">
             <form method="POST" action="{{ $codeUrl }}">
                 @csrf
-                <button type="submit" class="{{ session('codeSent') ? 'rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted' : 'rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90' }}">{{ session('codeSent') ? 'Email me a new code' : 'Email me the code' }}</button>
+                <button type="submit" class="{{ session('codeSent') ? 'rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted' : 'rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90' }}">{{ $emailsCode ? (session('codeSent') ? 'Email me a new code' : 'Email me the code') : (session('codeSent') ? 'Get a new code' : 'Get the code') }}</button>
             </form>
+
+            @if (session('codeOnPage'))
+                <div role="status" class="mt-6 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm">
+                    <p>Your code is <strong class="text-lg tracking-widest">{{ session('codeOnPage') }}</strong></p>
+                    <p class="mt-1 text-ink-muted">It is filled in below and works for {{ config('portal.step_up.code_ttl_minutes') }} minutes. Press Continue.</p>
+                </div>
+            @endif
 
             <form method="POST" action="{{ $checkCodeUrl }}" class="mt-6 flex flex-col gap-4 border-t border-line pt-4">
                 @csrf
                 <label class="flex flex-col gap-1 text-sm font-medium">
-                    6-digit code from the email
-                    <input type="text" name="code" inputmode="numeric" maxlength="12" autocomplete="one-time-code" required class="@include('portal.partials.input-class')">
+                    {{ $emailsCode ? '6-digit code from the email' : '6-digit code' }}
+                    <input type="text" name="code" inputmode="numeric" maxlength="12" autocomplete="one-time-code" value="{{ session('codeOnPage') }}" required class="@include('portal.partials.input-class')">
                 </label>
                 <button type="submit" class="self-start rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-brand-ink hover:opacity-90">Continue</button>
             </form>
 
-            <p class="mt-4 text-xs text-ink-muted">Not your email address? Please contact your recruiter.</p>
+            @if ($emailsCode)
+                <p class="mt-4 text-xs text-ink-muted">Not your email address? Please contact your recruiter.</p>
+            @endif
         </x-portal.card>
     @else
         <x-portal.card title="Accept and sign" description="Your answer is final: to change it later, contact your recruiter.">

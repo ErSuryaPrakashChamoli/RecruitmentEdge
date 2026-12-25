@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Policies\Concerns\ForbidsDeletion;
 use App\Services\HierarchyService;
 use App\Services\JoiningAssetService;
+use App\Services\SalaryApprovals\SalaryApprovals;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -18,12 +19,17 @@ use Illuminate\Database\Eloquent\Builder;
  * candidate may read it too, on the candidate's page. The candidate it only matched opens it to nobody. The candidate's
  * interviewer reads it on the interview's page, masked (InterviewerBriefing), and opens its files: openFiles(), never view().
  * The asset team sees the photo of a person joining or joined, on its own lists: openPhoto(), never the other files.
+ * The approvers of the candidate's salary read it on the request the same way, masked unless they may view() it, and open
+ * its files (owner, 2026-12-25).
  */
 class CandidateInformationSheetPolicy
 {
     use ForbidsDeletion;
 
-    public function __construct(private readonly HierarchyService $hierarchy) {}
+    public function __construct(
+        private readonly HierarchyService $hierarchy,
+        private readonly SalaryApprovals $salaryApprovals,
+    ) {}
 
     public function viewAny(User $user): bool
     {
@@ -46,12 +52,17 @@ class CandidateInformationSheetPolicy
     /**
      * The photo and signature that came with it: for whoever may read it, and for whoever may open one of the candidate's
      * interviews, the interviewer above all, who reads the form on the interview's page with the contact details masked
-     * (owner, 2026-12-22). Not the resume: the interviewer reads a copy with its phone numbers and email blacked out
+     * (owner, 2026-12-22), and for whoever may read a request to approve the candidate's salary, where the form is shown
+     * too (owner, 2026-12-25). Not the resume: they read a copy with its phone numbers and email blacked out
      * (InterviewResumeController), and the original only opens for whoever may read the form or view the candidate.
      */
     public function openFiles(User $user, CandidateInformationSheet $sheet): bool
     {
         if ($this->view($user, $sheet)) {
+            return true;
+        }
+
+        if ($sheet->candidate_id !== null && $this->salaryApprovals->readsSalaryOfCandidate($user, (int) $sheet->candidate_id)) {
             return true;
         }
 

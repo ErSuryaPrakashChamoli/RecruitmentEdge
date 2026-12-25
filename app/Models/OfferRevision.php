@@ -122,7 +122,9 @@ class OfferRevision extends Model
 
     public function breakup(): ?SalaryBreakup
     {
-        return SalaryBreakup::fromArray($this->salary_breakup);
+        $breakup = SalaryBreakup::fromArray($this->salary_breakup);
+
+        return $this->offer !== null ? $this->offer->shownBreakup($breakup) : $breakup;
     }
 
     /**

@@ -9,8 +9,10 @@ use App\Filament\Resources\Offers\Schemas\OfferForm;
 use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Models\Offer;
 use App\Services\OfferService;
+use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -36,6 +38,27 @@ class EditOffer extends EditRecord
             SalaryApprovalActions::takeBack(),
             DeleteAction::make(),
         ];
+    }
+
+    /**
+     * Once the salary is approved the offer goes out as it is: the whole form is only to be read (owner, 2026-12-25).
+     */
+    public function form(Schema $schema): Schema
+    {
+        return parent::form($schema)->disabled(fn (): bool => $this->isLocked());
+    }
+
+    protected function getSaveFormAction(): Action
+    {
+        return parent::getSaveFormAction()->hidden(fn (): bool => $this->isLocked());
+    }
+
+    private function isLocked(): bool
+    {
+        /** @var Offer $offer */
+        $offer = $this->getRecord();
+
+        return $offer->isLockedByApproval();
     }
 
     /**

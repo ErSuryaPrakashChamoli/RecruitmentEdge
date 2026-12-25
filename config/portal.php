@@ -28,6 +28,7 @@ return [
         'fresh_for_minutes' => 15,
 
         // Purposes a code can be issued for. A code verifies only the purpose it was issued for.
+        // While this install cannot send email, an offer_answer code is shown on the offer page (owner, 2026-12-25).
         // offer_answer: accepting or declining an offer opened with a link staff copied (OfferResponseService).
         'purposes' => ['sensitive_action', 'offer_answer'],
     ],

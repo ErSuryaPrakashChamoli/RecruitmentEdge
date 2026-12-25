@@ -22,6 +22,7 @@ final readonly class SalaryTerms
      * @param  bool  $inIndia  outside India no statutory item applies
      * @param  array<string, string|null>  $position  about the position, for formulas (SalaryFormula::POSITION)
      * @param  bool  $aboveExemptAge  older than the age from which the state takes no professional tax on a small income
+     * @param  bool  $consultant  engaged as a consultant, not employed: nothing statutory is said to be left out
      */
     public function __construct(
         public float $ctc,
@@ -37,6 +38,7 @@ final readonly class SalaryTerms
         public bool $inIndia = true,
         public array $position = [],
         public bool $aboveExemptAge = false,
+        public bool $consultant = false,
     ) {}
 
     /**

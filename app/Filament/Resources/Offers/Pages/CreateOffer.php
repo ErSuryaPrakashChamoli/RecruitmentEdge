@@ -7,6 +7,7 @@ use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
 use App\Filament\Resources\Offers\Actions\SalaryApprovalActions;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\Offers\Schemas\OfferForm;
+use App\Filament\Resources\Offers\Schemas\SalaryProofFields;
 use App\Models\CandidateApplication;
 use App\Services\OfferService;
 use App\Services\SalaryApprovals\SalaryApprovals;
@@ -62,7 +63,7 @@ class CreateOffer extends CreateRecord
     /**
      * Routed through OfferService: the offer starts as Initiated, with its status history, and the application's stage
      * follows it. Where salaries are approved first, it stays a draft and its salary goes to the first level. What the
-     * recruiter put right about the candidate is saved with it, or not at all.
+     * recruiter put right about the candidate is saved with it, or not at all, and so are the papers that go with the salary.
      *
      * @param  array<string, mixed>  $data
      */
@@ -70,15 +71,16 @@ class CreateOffer extends CreateRecord
     {
         $note = $data[OfferForm::APPROVAL_NOTE] ?? null;
         $candidate = OfferForm::candidateDetailsIn($data);
-        $data = array_diff_key($data, [OfferForm::APPROVAL_NOTE => true, ...OfferForm::CANDIDATE]);
+        $proofs = SalaryProofFields::in($data);
+        $data = array_diff_key($data, [OfferForm::APPROVAL_NOTE => true, SalaryProofFields::FIELD => true, ...OfferForm::CANDIDATE]);
 
-        return self::guarded('Offer could not be created', fn () => DB::transaction(function () use ($data, $note, $candidate): Model {
+        return self::guarded('Offer could not be created', fn () => DB::transaction(function () use ($data, $note, $candidate, $proofs): Model {
             if ($candidate !== []) {
                 app(OfferService::class)->correctCandidate(CandidateApplication::query()->findOrFail($data['candidate_application_id']), $candidate, Filament::auth()->user());
             }
 
             return $this->needsApproval()
-                ? app(OfferService::class)->propose($data, Filament::auth()->user(), $note)
+                ? app(OfferService::class)->propose($data, Filament::auth()->user(), $note, $proofs)
                 : app(OfferService::class)->raise($data, Filament::auth()->user()?->employee);
         }));
     }

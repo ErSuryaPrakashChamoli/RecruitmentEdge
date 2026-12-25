@@ -7,6 +7,7 @@ use App\Enums\SalaryApprovalStatus;
 use App\Mail\StaffNoticeMail;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\Offer;
 use App\Models\SalaryApproval;
 use App\Models\SalaryApprovalLevel;
@@ -39,6 +40,8 @@ beforeEach(function (): void {
         'current_stage' => CandidateStage::Selected,
         'recruiter_id' => $this->recruiter->employee_id,
     ]);
+    // Somebody who has worked before: their salary goes for approval with proof of what they earn now.
+    CandidateDocument::factory()->payProof($this->application->candidate)->create();
     $this->offers = app(OfferService::class);
     $this->decisions = app(SalaryApprovalService::class);
 });
