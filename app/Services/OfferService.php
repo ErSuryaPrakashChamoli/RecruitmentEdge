@@ -36,6 +36,7 @@ use App\Services\Openings\RequisitionOpenings;
 use App\Services\Salary\OfferSalary;
 use App\Services\SalaryApprovals\OfferedSalary;
 use App\Services\SalaryApprovals\SalaryApprovals;
+use App\Services\SalaryApprovals\SalaryProofs;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -255,15 +256,16 @@ class OfferService
      * approved its salary.
      *
      * @param  array<string, mixed>  $attributes
+     * @param  list<array<string, mixed>>  $proofs  see sendForApproval()
      */
-    public function propose(array $attributes, User $actor, ?string $note = null): Offer
+    public function propose(array $attributes, User $actor, ?string $note = null, array $proofs = []): Offer
     {
         $requisitionId = $this->applicationFor($attributes)->requisition_id;
 
-        return DB::transaction(function () use ($requisitionId, $attributes, $actor, $note): Offer {
+        return DB::transaction(function () use ($requisitionId, $attributes, $actor, $note, $proofs): Offer {
             $this->openings->lock($requisitionId);
             $offer = $this->create($attributes, $actor->employee);
-            $this->sendForApproval($offer, $actor, $note);
+            $this->sendForApproval($offer, $actor, $note, $proofs);
 
             return $offer;
         });
@@ -271,15 +273,18 @@ class OfferService
 
     /**
      * Sends the salary of an offer that did not go out yet to the first level, worked out with the structure and the rules
-     * as they are now. From here on only the approvers change it.
+     * as they are now. From here on only the approvers change it. The papers that show what the candidate earns now go with
+     * it, kept as the candidate's documents; a candidate who has worked before needs one (SalaryProofs).
+     *
+     * @param  list<array<string, mixed>>  $proofs  SalaryProofs::attach()
      */
-    public function sendForApproval(Offer $offer, User $actor, ?string $note = null): SalaryApproval
+    public function sendForApproval(Offer $offer, User $actor, ?string $note = null, array $proofs = []): SalaryApproval
     {
         if (! $actor->can('sendForApproval', $offer)) {
             throw new DomainException('You are not allowed to send this salary for approval.');
         }
 
-        return DB::transaction(function () use ($offer, $actor, $note): SalaryApproval {
+        return DB::transaction(function () use ($offer, $actor, $note, $proofs): SalaryApproval {
             RowLock::key(CandidateApplication::class, $offer->candidate_application_id);
             RowLock::fresh($offer);
 
@@ -297,6 +302,7 @@ class OfferService
             }
 
             $offer->update(Arr::only($this->salary->settle($offer->only(OfferSalary::DEPENDS_ON), $offer->candidateApplication, $offer), OfferedSalary::TERMS));
+            SalaryProofs::attach($offer, $proofs);
 
             return $this->approvals->open($offer, null, $actor, $note);
         });

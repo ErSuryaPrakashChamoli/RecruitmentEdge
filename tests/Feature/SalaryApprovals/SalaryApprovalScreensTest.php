@@ -14,6 +14,7 @@ use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Filament\Support\CommandCatalog;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\Employee;
 use App\Models\Location;
 use App\Models\Offer;
@@ -43,6 +44,8 @@ beforeEach(function (): void {
         'current_stage' => CandidateStage::Selected,
         'recruiter_id' => $this->recruiter->employee_id,
     ]);
+    // Somebody who has worked before: their salary goes for approval with proof of what they earn now.
+    CandidateDocument::factory()->payProof($this->application->candidate)->create();
 });
 
 function levelsOfManagerAndFinance(): void

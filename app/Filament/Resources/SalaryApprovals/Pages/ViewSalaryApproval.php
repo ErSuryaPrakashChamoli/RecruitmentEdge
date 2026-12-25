@@ -8,11 +8,13 @@ use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\Offers\Schemas\OfferCompensationFields;
 use App\Filament\Resources\Offers\Schemas\OfferSalaryFields;
 use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
+use App\Filament\Resources\SalaryApprovals\Schemas\SalaryApprovalBriefing;
 use App\Models\Offer;
 use App\Models\OfferRevision;
 use App\Models\SalaryApproval;
 use App\Models\SalaryApprovalStep;
 use App\Models\User;
+use App\Services\MaskedResumes;
 use App\Services\OfferCompensation;
 use App\Services\SalaryApprovals\OfferedSalary;
 use App\Services\SalaryApprovals\SalaryApprovalService;
@@ -26,6 +28,7 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Js;
 use Livewire\Attributes\Locked;
 
 /**
@@ -105,6 +108,13 @@ class ViewSalaryApproval extends ViewRecord
                 ->action(fn (array $data) => $this->decide('Not sent back', 'Salary sent back', fn (SalaryApprovalStep $step, User $user) => app(SalaryApprovalService::class)->sendBack($step, $user, $data['reason']))),
             SalaryApprovalActions::takeBack(fn (): SalaryApproval => $this->approval())
                 ->after(fn () => $this->approval()->refresh()),
+            // Made on the click, as the link lasts a few minutes (SalaryApprovalBriefing::resumeUrl()).
+            Action::make('openResume')
+                ->label('Resume')
+                ->icon(Heroicon::OutlinedDocumentText)
+                ->color('gray')
+                ->visible(fn (): bool => MaskedResumes::sourcePath(SalaryApprovalBriefing::candidateOf($this->approval())) !== null)
+                ->action(fn () => $this->js('window.open('.Js::from(SalaryApprovalBriefing::resumeUrl($this->approval())).", '_blank', 'noopener')")),
             Action::make('openOffer')
                 ->label('Open offer')
                 ->icon(Heroicon::OutlinedDocumentText)
@@ -112,6 +122,19 @@ class ViewSalaryApproval extends ViewRecord
                 ->visible(fn (): bool => (bool) auth()->user()?->can('view', $this->approval()->offer))
                 ->url(fn (): string => OfferResource::getUrl('edit', ['record' => $this->approval()->offer_id])),
         ];
+    }
+
+    /**
+     * The approver's copy of the resume, with its phone numbers and email blacked out, is made now if it is not there yet,
+     * so that "Resume" opens it at once a few seconds later (MaskedResumes).
+     */
+    public function mount(int|string $record): void
+    {
+        parent::mount($record);
+
+        if (SalaryApprovalBriefing::masksResume($this->approval())) {
+            app(MaskedResumes::class)->prepare(SalaryApprovalBriefing::candidateOf($this->approval()));
+        }
     }
 
     /**

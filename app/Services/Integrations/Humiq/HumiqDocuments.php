@@ -41,11 +41,12 @@ use Illuminate\Support\Str;
 class HumiqDocuments
 {
     /**
-     * Candidate documents that stay in RMS whatever humiq.documents.types lists: pay and bank data.
+     * Candidate documents that stay in RMS whatever humiq.documents.types lists: pay and bank data, the proofs of what the
+     * candidate earned before included.
      *
      * @var list<DocumentType>
      */
-    public const array NEVER_HANDED_OVER = [DocumentType::SalarySlip, DocumentType::BankDetails];
+    public const array NEVER_HANDED_OVER = [DocumentType::SalarySlip, DocumentType::BankStatement, DocumentType::PreviousOfferLetter, DocumentType::OtherPayProof, DocumentType::BankDetails];
 
     public function __construct(private readonly OfferLetterIssuanceService $letters) {}
 

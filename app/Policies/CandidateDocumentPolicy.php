@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Models\CandidateDocument;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\SalaryApprovals\SalaryApprovals;
 
 /**
  * Two kinds of document share this model:
@@ -12,10 +13,15 @@ use App\Services\HierarchyService;
  *   the joining application's recruiter;
  * - candidate-level documents (no joining yet) follow the candidate's own permissions and
  *   hierarchy scoping, delegated to CandidatePolicy.
+ * Besides, the proofs of what a candidate earns now (DocumentType::payProofs()) open for whoever may read a request to
+ * approve the salary of one of the candidate's offers (owner, 2026-12-25), who sees them on that request.
  */
 class CandidateDocumentPolicy
 {
-    public function __construct(private readonly HierarchyService $hierarchy) {}
+    public function __construct(
+        private readonly HierarchyService $hierarchy,
+        private readonly SalaryApprovals $salaryApprovals,
+    ) {}
 
     public function viewAny(User $user): bool
     {
@@ -24,11 +30,11 @@ class CandidateDocumentPolicy
 
     public function view(User $user, CandidateDocument $candidateDocument): bool
     {
-        if ($this->isJoiningDocument($candidateDocument)) {
-            return $user->can('joining.confirm') && $this->isJoiningInScope($user, $candidateDocument);
-        }
+        $mayOpen = $this->isJoiningDocument($candidateDocument)
+            ? $user->can('joining.confirm') && $this->isJoiningInScope($user, $candidateDocument)
+            : $candidateDocument->candidate !== null && $user->can('view', $candidateDocument->candidate);
 
-        return $candidateDocument->candidate !== null && $user->can('view', $candidateDocument->candidate);
+        return $mayOpen || $this->provesPayToAnApprover($user, $candidateDocument);
     }
 
     public function create(User $user): bool
@@ -48,6 +54,13 @@ class CandidateDocumentPolicy
     public function delete(User $user, CandidateDocument $candidateDocument): bool
     {
         return ! $this->isJoiningDocument($candidateDocument) && $this->update($user, $candidateDocument);
+    }
+
+    private function provesPayToAnApprover(User $user, CandidateDocument $candidateDocument): bool
+    {
+        return $candidateDocument->document_type?->isPayProof() === true
+            && $candidateDocument->candidate_id !== null
+            && $this->salaryApprovals->readsSalaryOfCandidate($user, (int) $candidateDocument->candidate_id);
     }
 
     private function isJoiningDocument(CandidateDocument $candidateDocument): bool

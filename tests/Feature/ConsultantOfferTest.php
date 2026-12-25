@@ -12,6 +12,7 @@ use App\Filament\Resources\OfferLetterTemplates\Pages\CreateOfferLetterTemplate;
 use App\Filament\Resources\Offers\Pages\CreateOffer;
 use App\Filament\Resources\SalaryApprovals\Pages\ViewSalaryApproval;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\ConsultantCategory;
 use App\Models\Employee;
 use App\Models\HumiqCatalogue;
@@ -60,6 +61,8 @@ beforeEach(function (): void {
 
     $this->manager = Employee::factory()->create(['first_name' => 'Anita', 'last_name' => 'Rao', 'employee_code' => 'EMP00077']);
     $this->application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected]);
+    // Somebody who has worked before: their salary goes for approval with proof of what they earn now.
+    CandidateDocument::factory()->payProof($this->application->candidate)->create();
     $this->application->requisition->forceFill(['reporting_manager_id' => $this->manager->id, 'employment_type' => EmploymentType::Permanent])->saveQuietly();
 
     $this->category = ConsultantCategory::factory()->create([

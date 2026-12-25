@@ -8,6 +8,7 @@ use App\Enums\SalaryApprovalStepStatus;
 use App\Enums\SalaryApprover;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\Location;
@@ -38,6 +39,8 @@ beforeEach(function (): void {
     SalaryStructure::factory()->default()->create(['name' => 'Standard']);
     $this->mumbai = Location::factory()->create(['state' => 'Maharashtra', 'country' => 'India']);
     $this->application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected, 'recruiter_id' => $this->recruiter->employee_id]);
+    // Somebody who has worked before: their salary goes for approval with proof of what they earn now.
+    CandidateDocument::factory()->payProof($this->application->candidate)->create();
     $this->offers = app(OfferService::class);
     $this->decisions = app(SalaryApprovalService::class);
 });

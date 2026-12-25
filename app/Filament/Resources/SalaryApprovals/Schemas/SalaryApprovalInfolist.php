@@ -23,7 +23,7 @@ use Illuminate\Support\HtmlString;
 
 /**
  * One salary for its approvers: the whole of it, with every contribution and deduction, beside whom it is for and what the
- * levels before said about it.
+ * levels before said about it, and all they need to know of the candidate to decide (SalaryApprovalBriefing).
  */
 class SalaryApprovalInfolist
 {
@@ -66,6 +66,7 @@ class SalaryApprovalInfolist
                     ]),
                 Group::make([
                     Section::make('Levels of approval')->schema([SalaryApprovalTrail::make(fn (SalaryApproval $record): SalaryApproval => $record)]),
+                    SalaryApprovalBriefing::proofs(),
                     Section::make('Compared with the salary in force')
                         ->visible(fn (SalaryApproval $record): bool => $record->revision !== null)
                         ->schema([
@@ -80,6 +81,9 @@ class SalaryApprovalInfolist
                         ]),
                 ])->columnSpan(['default' => 'full', 'xl' => 2]),
             ]),
+            SalaryApprovalBriefing::candidate(),
+            SalaryApprovalBriefing::feedback(),
+            SalaryApprovalBriefing::informationForm(),
         ]);
     }
 

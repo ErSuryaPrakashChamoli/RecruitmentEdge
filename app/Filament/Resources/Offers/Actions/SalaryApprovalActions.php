@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Offers\Actions;
 
 use App\Enums\SalaryApprovalStatus;
 use App\Filament\Concerns\GuardsDomainExceptions;
+use App\Filament\Resources\Offers\Schemas\SalaryProofFields;
 use App\Filament\Resources\SalaryApprovals\SalaryApprovalResource;
 use App\Filament\Support\SalaryApprovalTrail;
 use App\Filament\Support\SalaryBreakupPanel;
@@ -37,7 +38,7 @@ final class SalaryApprovalActions
             ->color('warning')
             ->visible(fn (Offer $record): bool => self::canBeSent($record) && (bool) auth()->user()?->can('sendForApproval', $record))
             ->modalWidth(Width::ThreeExtraLarge)
-            ->modalDescription(fn (Offer $record): string => 'The approvers see the whole salary and can change it. Once the last level has approved it, you send the offer with exactly that salary.')
+            ->modalDescription(fn (Offer $record): string => 'The approvers see the whole salary and can change it, with what the candidate brings, earns and expects, their interview feedback and the papers you add. Once the last level has approved it, you send the offer with exactly that salary.')
             ->schema([
                 Section::make('Salary')
                     ->description(fn (Offer $record): string => 'CTC '.OfferCompensation::describe((float) $record->offered_ctc))
@@ -48,11 +49,12 @@ final class SalaryApprovalActions
                         ),
                     ]),
                 Section::make('Who approves it')->schema([SalaryApprovalTrail::make(fn () => null)]),
+                SalaryProofFields::make(),
                 self::note(),
             ])
             ->modalSubmitActionLabel('Send for approval')
             ->action(function (Offer $record, array $data): void {
-                self::guarded('Not sent for approval', fn () => app(OfferService::class)->sendForApproval($record, auth()->user(), $data['note'] ?? null));
+                self::guarded('Not sent for approval', fn () => app(OfferService::class)->sendForApproval($record, auth()->user(), $data['note'] ?? null, SalaryProofFields::in($data)));
                 self::said($record);
             });
     }

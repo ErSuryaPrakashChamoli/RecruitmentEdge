@@ -29,6 +29,18 @@ class CandidateDocumentFactory extends Factory
     }
 
     /**
+     * The candidate's salary slip: the proof of pay that the salary of somebody who has worked before goes for approval with.
+     */
+    public function payProof(?Candidate $candidate = null): static
+    {
+        return $this->forCandidate($candidate)->state([
+            'document_type' => DocumentType::SalarySlip,
+            'file_path' => 'candidate-documents/salary-slip.pdf',
+            'status' => DocumentStatus::Submitted,
+        ]);
+    }
+
+    /**
      * A candidate-level document attached before any joining record exists.
      */
     public function forCandidate(?Candidate $candidate = null): static

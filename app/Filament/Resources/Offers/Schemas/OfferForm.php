@@ -188,9 +188,10 @@ class OfferForm
                 // The offer's own remarks stay inside; this goes to the approvers with the salary.
                 Section::make('Send for approval')
                     ->visible(fn (string $operation): bool => $operation === 'create' && app(SalaryApprovals::class)->areNeeded())
-                    ->description('The approvers see the whole salary above and can change it. You send the offer to the candidate once the last level has approved it.')
+                    ->description('The approvers see the whole salary above and can change it, with what the candidate brings, earns and expects, their interview feedback and the papers below. You send the offer to the candidate once the last level has approved it.')
                     ->schema([
                         SalaryApprovalTrail::make(fn () => null),
+                        SalaryProofFields::make(),
                         SalaryApprovalActions::note()->statePath(self::APPROVAL_NOTE),
                     ]),
             ]);

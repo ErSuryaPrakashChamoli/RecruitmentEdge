@@ -3,6 +3,7 @@
 use App\Enums\CandidateStage;
 use App\Filament\Resources\SalaryApprovals\Pages\ViewSalaryApproval;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\HumiqCatalogue;
 use App\Models\Location;
 use App\Models\Offer;
@@ -33,6 +34,7 @@ beforeEach(function (): void {
     ]]);
 
     $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected, 'recruiter_id' => $this->recruiter->employee_id]);
+    CandidateDocument::factory()->payProof($application->candidate)->create();
     $this->approval = app(OfferService::class)->propose([
         'offer_code' => 'OFR-1',
         'candidate_application_id' => $application->id,
