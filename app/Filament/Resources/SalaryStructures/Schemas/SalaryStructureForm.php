@@ -86,6 +86,11 @@ class SalaryStructureForm
                                     $set('components', SalaryStructureDefinition::forForm($start['components']));
                                     $set('ctc_mode', $start['components'] !== [] && SalaryStructureDefinition::addsUp($start['components']) ? self::ADD_UP : self::SPLIT);
                                     $set('statutory', self::statutoryForForm($start['statutory']));
+
+                                    // A consultants' starting point is offered to consultants alone (owner, 2026-12-25).
+                                    if (isset($start['applies_to']['employment_types'])) {
+                                        $set('applies_to.employment_types', $start['applies_to']['employment_types']);
+                                    }
                                 }
                             }),
                         Radio::make('pay_basis')
@@ -344,7 +349,7 @@ class SalaryStructureForm
     }
 
     /**
-     * @return array{components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>, pay_basis?: PayBasis}|null
+     * @return array{components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>, pay_basis?: PayBasis, applies_to?: array<string, list<string>>}|null
      */
     private static function startingPoint(string $chosen): ?array
     {

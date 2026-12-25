@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\EmploymentType;
 use App\Enums\PayBasis;
 use App\Enums\SalaryCalculation;
 use App\Models\Casts\StoredJson;
@@ -23,7 +24,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * gives and which of them may be left out on an offer. Every save is checked (SalaryStructureDefinition), so it can always
  * be worked out. An offer keeps its own copy of the result, so changing a structure never alters a released offer.
  *
- * At most one is the default. An offer gets the one made for its position, else the default (OfferSalary).
+ * At most one is the default. An offer gets the one made for its position, else the default (OfferSalary). A consultant
+ * is paid only by a structure whose "Applies to" names the employment type Consultant, never by the default for employees,
+ * and an employee never by one made for consultants alone (owner, 2026-12-25).
  *
  * pay_basis says whether it pays a fixed amount or a commission (owner, 2026-12-24): what the letter calls it.
  */
@@ -61,8 +64,32 @@ class SalaryStructure extends Model
 
     public static function for(OfferPosition $position): ?self
     {
-        return static::bestFor($position)
-            ?? static::query()->where('is_default', true)->where('is_active', true)->first();
+        $suits = fn (self $structure): bool => $structure->suits($position->employmentType);
+
+        return static::bestFor($position, $suits)
+            ?? static::query()->where('is_default', true)->where('is_active', true)->get()->first($suits);
+    }
+
+    /**
+     * Whether it may pay somebody of this employment type: a consultant only by one made for consultants, anybody else by
+     * one that names no employment type or theirs among others.
+     */
+    public function suits(EmploymentType|string|null $employmentType): bool
+    {
+        $consultant = EmploymentType::Consultant->value;
+        $types = (array) ($this->applies_to['employment_types'] ?? []);
+
+        return ($employmentType instanceof EmploymentType ? $employmentType->value : $employmentType) === $consultant
+            ? in_array($consultant, $types, true)
+            : $types === [] || array_diff($types, [$consultant]) !== [];
+    }
+
+    /**
+     * Only for consultants: its "Applies to" names the employment type Consultant alone.
+     */
+    public function isForConsultantsOnly(): bool
+    {
+        return ! $this->suits(null);
     }
 
     /**

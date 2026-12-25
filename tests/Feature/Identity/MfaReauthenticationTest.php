@@ -120,7 +120,7 @@ test('regenerating recovery codes asks for the current password: an app code alo
         ->and($regenerations())->toBe($regenerationsBefore + 1);
 });
 
-test('turning MFA off asks for the current password; for a role that requires MFA it is not offered at all', function (): void {
+test('turning MFA off asks for the current password', function (): void {
     $secret = mfaReauthEnrol($this->recruiter);
     actingAs($this->recruiter->fresh());
     $page = Livewire::test(Profile::class)->mountAction(mfaReauthAction('disableAppAuthentication'));
@@ -134,13 +134,36 @@ test('turning MFA off asks for the current password; for a role that requires MF
 
     expect($this->recruiter->fresh()->getAppAuthenticationSecret())->toBeEmpty()
         ->and(AuditLog::query()->where('action', 'mfa_disabled')->where('auditable_id', $this->recruiter->id)->exists())->toBeTrue();
+});
 
-    mfaReauthEnrol($this->manager);
+test('someone whose role requires MFA can change authenticator: turned off with password and code, then set-up before any other page', function (): void {
+    $secret = mfaReauthEnrol($this->manager);
+    $setUpUrl = Filament::getSetUpRequiredMultiFactorAuthenticationUrl();
     actingAs($this->manager->fresh());
-    $managerActions = collect(mfaReauthProvider()->getActions())->keyBy(fn ($action): string => $action->getName());
+    $page = Livewire::test(Profile::class)->mountAction(mfaReauthAction('disableAppAuthentication'));
 
-    expect($managerActions['disableAppAuthentication']->isVisible())->toBeFalse()
-        ->and($managerActions['regenerateAppAuthenticationRecoveryCodes']->isVisible())->toBeTrue();
+    $page->fillForm(['code' => '000000', 'password' => 'password'])->callMountedAction()->assertHasFormErrors(['code']);
+    $page->fillForm(['code' => mfaReauthProvider()->getCurrentCode($this->manager, $secret), 'password' => 'not-the-password'])->callMountedAction()->assertHasFormErrors(['password' => 'current_password']);
+
+    expect($this->manager->fresh()->getAppAuthenticationSecret())->toBe($secret);
+
+    $page->fillForm(['code' => mfaReauthProvider()->getCurrentCode($this->manager, $secret), 'password' => 'password'])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertRedirect($setUpUrl);
+
+    expect($this->manager->fresh()->getAppAuthenticationSecret())->toBeEmpty()
+        ->and($this->manager->fresh()->getAppAuthenticationRecoveryCodes())->toBeEmpty()
+        ->and(AuditLog::query()->where('action', 'mfa_disabled')->where('auditable_id', $this->manager->id)->exists())->toBeTrue();
+
+    actingAs($this->manager->fresh())->get('/admin/acme')->assertRedirect($setUpUrl);
+
+    [$setUp, $newSecret] = mfaReauthStartSetUp(SetUpRequiredMultiFactorAuthentication::class);
+    $setUp->fillForm(['code' => mfaReauthProvider()->getCurrentCode($this->manager, $newSecret), 'password' => 'password'])->callMountedAction()->assertHasNoFormErrors();
+
+    expect($this->manager->fresh()->getAppAuthenticationSecret())->toBe($newSecret)->not->toBe($secret);
+
+    actingAs($this->manager->fresh())->get('/admin/acme')->assertOk();
 });
 
 test('the platform\'s required enrolment page asks for the current password too', function (): void {

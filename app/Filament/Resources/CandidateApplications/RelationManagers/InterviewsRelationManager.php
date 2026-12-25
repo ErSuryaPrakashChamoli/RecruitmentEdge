@@ -5,7 +5,6 @@ namespace App\Filament\Resources\CandidateApplications\RelationManagers;
 use App\Enums\InterviewMode;
 use App\Enums\InterviewResult;
 use App\Enums\InterviewRoundNumber;
-use App\Enums\InterviewStatus;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
 use App\Filament\Resources\InformationSheets\Concerns\SharesInformationForm;
 use App\Models\Interview;
@@ -14,6 +13,7 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -46,6 +46,7 @@ class InterviewsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('round_number')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['feedback', 'candidateApplication']))
             ->columns([
                 TextColumn::make('round_number')
                     ->label('Round')
@@ -62,8 +63,8 @@ class InterviewsRelationManager extends RelationManager
                     ->formatStateUsing(fn (InterviewMode $state) => $state->label()),
                 TextColumn::make('status')
                     ->badge()
-                    ->formatStateUsing(fn (InterviewStatus $state) => $state->label())
-                    ->color(fn (InterviewStatus $state) => $state->color()),
+                    ->formatStateUsing(fn (Interview $record): string => $record->statusLabel())
+                    ->color(fn (Interview $record): string => $record->statusColor()),
                 TextColumn::make('result')
                     ->badge()
                     ->formatStateUsing(fn (?InterviewResult $state) => $state?->label() ?? '—')

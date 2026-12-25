@@ -31,6 +31,7 @@ use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
+use Filament\Notifications\Notification;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -156,6 +157,38 @@ test('an interview is scheduled, rescheduled and given feedback from the card', 
 
     applicationCard($this->application)->callAction(cardAction('interviewConfirm', $interview));
     expect($interview->refresh()->status)->toBe(InterviewStatus::Confirmed);
+});
+
+test('once the candidate is selected, a held interview offers nothing more and no other interview is scheduled', function (): void {
+    $interview = Interview::factory()->for($this->application)->create(['status' => InterviewStatus::Scheduled, 'scheduled_at' => now()->subDay()]);
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id]);
+    $buttons = ['interviewConfirm', 'interviewReschedule', 'interviewComplete', 'interviewHold', 'interviewNoShow', 'interviewCancelInterview'];
+
+    $this->application->forceFill(['current_stage' => CandidateStage::FinalInterview])->saveQuietly();
+    $card = applicationCard($this->application)->assertActionVisible('scheduleInterview')->assertActionVisible('inviteToSelfSchedule');
+    foreach ($buttons as $button) {
+        $card->assertActionVisible(cardAction($button, $interview));
+    }
+
+    $this->application->forceFill(['current_stage' => CandidateStage::OfferInitiated])->saveQuietly();
+    $card = applicationCard($this->application)
+        ->assertActionHidden('scheduleInterview')
+        ->assertActionHidden('inviteToSelfSchedule')
+        ->assertSee('Held');
+    foreach ($buttons as $button) {
+        $card->assertActionHidden(cardAction($button, $interview));
+    }
+});
+
+test('an interview without feedback can still be called off after the candidate is selected', function (): void {
+    $this->application->forceFill(['current_stage' => CandidateStage::Selected])->saveQuietly();
+    $interview = Interview::factory()->for($this->application)->create(['status' => InterviewStatus::Scheduled, 'scheduled_at' => now()->addDay()]);
+
+    applicationCard($this->application)
+        ->callAction(cardAction('interviewCancelInterview', $interview), ['remarks' => 'Already selected'])
+        ->assertHasNoErrors();
+
+    expect($interview->refresh()->status)->toBe(InterviewStatus::Cancelled);
 });
 
 test('an offer is released and a joining confirmed from the card', function (): void {
@@ -308,4 +341,27 @@ test('opening a candidate remembers them for the search, newest first and withou
     }
 
     expect(RecentCandidates::ids())->toBe([$this->application->candidate_id, $second->id]);
+});
+
+test('a candidate given to another team leads back to the candidates list with the reason, not to a 404', function (): void {
+    $recruiter = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('recruiter');
+    $application = CandidateApplication::factory()->create(['recruiter_id' => $recruiter->employee_id]);
+    $link = CandidateResource::getUrl('view', ['record' => $application->candidate_id, 'actionComponent' => "application-{$application->id}"]);
+
+    actingAs($recruiter)->get($link)->assertOk();
+
+    lifecycleFixture(fn () => $application->forceFill(['recruiter_id' => Employee::factory()->create()->id])->save());
+
+    $this->get($link)->assertRedirect(CandidateResource::getUrl());
+    $this->get(CandidateResource::getUrl())->assertOk();
+    Notification::assertNotified('This candidate cannot be opened');
+    $this->get(CandidateResource::getUrl('edit', ['record' => $application->candidate_id]))->assertRedirect(CandidateResource::getUrl());
+});
+
+test('someone who may not see candidates at all is led to their home page', function (): void {
+    $user = User::factory()->create(['employee_id' => Employee::factory()->create()->id]);
+
+    expect(actingAs($user)->get(CandidateResource::getUrl('view', ['record' => $this->application->candidate_id]))->headers->get('Location'))
+        ->not->toBeNull()
+        ->not->toBe(CandidateResource::getUrl());
 });

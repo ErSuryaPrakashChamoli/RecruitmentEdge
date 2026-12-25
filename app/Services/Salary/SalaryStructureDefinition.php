@@ -2,6 +2,7 @@
 
 namespace App\Services\Salary;
 
+use App\Enums\EmploymentType;
 use App\Enums\PayBasis;
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentCategory;
@@ -262,7 +263,7 @@ final class SalaryStructureDefinition
      * of its structure builder, and the one its payroll is tested with. Keep them as they are there. The two for consultants
      * (owner, 2026-12-24) pay referral fees less TDS: the 10% is only a start, the administrator sets the rate that applies.
      *
-     * @return array<string, array{label: string, components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>, pay_basis?: PayBasis}>
+     * @return array<string, array{label: string, components: array<int, array<string, mixed>>, statutory: array<string, array<string, mixed>>, pay_basis?: PayBasis, applies_to?: array<string, list<string>>}>
      */
     public static function presets(): array
     {
@@ -319,6 +320,7 @@ final class SalaryStructureDefinition
                 ],
                 'statutory' => [],
                 'pay_basis' => PayBasis::Fixed,
+                'applies_to' => ['employment_types' => [EmploymentType::Consultant->value]],
             ],
             'consultant_commission' => [
                 'label' => 'Consultant on commission: business × commission % = referral fees, less TDS (10%, set the rate that applies)',
@@ -330,6 +332,7 @@ final class SalaryStructureDefinition
                 ],
                 'statutory' => [],
                 'pay_basis' => PayBasis::Commission,
+                'applies_to' => ['employment_types' => [EmploymentType::Consultant->value]],
             ],
         ];
     }

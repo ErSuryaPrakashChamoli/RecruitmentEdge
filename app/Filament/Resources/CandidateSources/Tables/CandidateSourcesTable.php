@@ -13,6 +13,8 @@ class CandidateSourcesTable
     public static function configure(Table $table): Table
     {
         return $table
+            // A to Z, a new source included: the owner's exception to the newest-first default (2026-12-25).
+            ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')
                     ->searchable()

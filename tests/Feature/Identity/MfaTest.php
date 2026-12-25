@@ -91,17 +91,12 @@ test('enrolment is audited and the secret never reaches the audit log or seriali
         ->and(str_contains(json_encode($this->manager->fresh()->toArray()), 'code-one-1111'))->toBeFalse();
 });
 
-test('someone whose role requires MFA cannot turn it off themselves', function (): void {
+test('someone whose role requires MFA cannot have it removed without the checked turn-off action', function (): void {
     mfaEnrol($this->manager);
 
     expect(fn () => $this->manager->fresh()->saveAppAuthenticationSecret(null))->toThrow(DomainException::class, 'required for your role')
         ->and($this->mfa->isEnabledFor($this->manager->fresh()))->toBeTrue()
         ->and(AuditLog::query()->where('action', 'mfa_disable_refused')->exists())->toBeTrue();
-
-    $this->actingAs($this->manager->fresh());
-    $disable = collect($this->provider->getActions())->first(fn ($action) => $action->getName() === 'disableAppAuthentication');
-
-    expect($disable?->isVisible())->toBeFalse();
 });
 
 test('someone without the requirement may turn MFA off, and it is audited', function (): void {

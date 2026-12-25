@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Candidates\Pages;
 
 use App\Filament\Pages\AiCopilot;
 use App\Filament\Resources\Candidates\CandidateResource;
+use App\Filament\Resources\Candidates\Concerns\LeadsBackToCandidates;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\ForceDeleteAction;
@@ -13,6 +14,8 @@ use Filament\Support\Icons\Heroicon;
 
 class EditCandidate extends EditRecord
 {
+    use LeadsBackToCandidates;
+
     protected static string $resource = CandidateResource::class;
 
     protected function getHeaderActions(): array

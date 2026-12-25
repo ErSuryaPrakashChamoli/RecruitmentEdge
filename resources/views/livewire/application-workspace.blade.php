@@ -92,7 +92,7 @@
                         {{ \App\Enums\InterviewRoundNumber::tryFrom($interview->round_number)?->label() ?? 'Round '.$interview->round_number }}
                         · {{ $interview->scheduled_at?->format('d M Y, h:i A') ?? 'No time set' }}
                         · {{ $interview->interviewer?->fullName() ?? 'No interviewer' }}
-                        <x-filament::badge :color="$interview->status->color()" size="sm">{{ $interview->status->label() }}</x-filament::badge>
+                        <x-filament::badge :color="$interview->statusColor()" size="sm">{{ $interview->statusLabel() }}</x-filament::badge>
                         @if ($interview->result)
                             <x-filament::badge :color="$interview->result->color()" size="sm">{{ $interview->result->label() }}</x-filament::badge>
                         @endif

@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\CandidateStage;
 use App\Enums\InterviewStatus;
 use App\Filament\Pages\InterviewWorkspace;
 use App\Models\CandidateApplication;
@@ -126,4 +127,20 @@ test('a recruiter outside the hierarchy does not see another team\'s interview i
     actingAs($user);
 
     Livewire::test(InterviewWorkspace::class)->assertDontSee('Hidden Interview Candidate');
+});
+
+test('the calendar card of a held interview offers no change once the candidate is selected', function (): void {
+    $user = User::factory()->create(['employee_id' => Employee::factory()->create()->id]);
+    $user->assignRole('chro');
+    actingAs($user);
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::OfferInitiated]);
+    $interview = Interview::factory()->create(['candidate_application_id' => $application->id, 'scheduled_at' => now(), 'status' => InterviewStatus::Scheduled]);
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id]);
+
+    Livewire::test(InterviewWorkspace::class)
+        ->assertSee($application->candidate->full_name)
+        ->assertSee('Held')
+        ->assertDontSeeHtml("mountAction('confirm'")
+        ->assertDontSeeHtml("mountAction('reschedule'")
+        ->assertDontSeeHtml("mountAction('noShow'");
 });

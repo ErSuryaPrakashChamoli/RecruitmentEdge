@@ -8,6 +8,7 @@ use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Location;
 use App\Services\OfferPosition;
+use Closure;
 use Illuminate\Support\Collection;
 
 /**
@@ -56,10 +57,13 @@ trait ForPositions
         });
     }
 
-    public static function bestFor(OfferPosition $position): ?static
+    /**
+     * @param  (Closure(static): bool)|null  $alsoMust  what the one chosen has to be besides fitting the position
+     */
+    public static function bestFor(OfferPosition $position, ?Closure $alsoMust = null): ?static
     {
         return static::query()->where('is_active', true)->whereNotNull('applies_to')->orderBy('id')->get()
-            ->filter(fn (self $candidate): bool => $candidate->fits($position))
+            ->filter(fn (self $candidate): bool => $candidate->fits($position) && ($alsoMust === null || $alsoMust($candidate)))
             ->sortByDesc(fn (self $candidate): int => count($candidate->applies_to ?? []))
             ->first();
     }

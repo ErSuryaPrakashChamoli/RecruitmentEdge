@@ -334,12 +334,11 @@ class OfferLetterIssuanceService
      * The letter to hand out: the stored issued letter when there is one (verified against its hash),
      * otherwise a letter rendered now from current data.
      *
-     * Phase 8.9 (P89-PERF-024): a Word letter is never converted inside the request — without a stored
-     * letter (a draft preview, or an offer released before letters were kept) the filled Word document
-     * itself is returned; callers check pendingConversionFor() first, so a letter still being produced
-     * is never answered with an older one.
+     * Always a PDF (owner, 2026-12-25): a Word letter that is not issued yet, such as a draft's, is converted here, in the
+     * request of the person who downloads it. A release never converts in its request; callers check pendingConversionFor()
+     * first, so a letter still being produced is never answered with an older one.
      *
-     * @return array{pdf: string, issued: OfferLetter|null, format: 'pdf'|'docx'}
+     * @return array{pdf: string, issued: OfferLetter|null}
      */
     public function pdfFor(Offer $offer): array
     {
@@ -347,23 +346,13 @@ class OfferLetterIssuanceService
         $stored = $letter?->contents();
 
         if ($stored !== null) {
-            return ['pdf' => $stored, 'issued' => $letter, 'format' => 'pdf'];
+            return ['pdf' => $stored, 'issued' => $letter];
         }
 
         if ($letter !== null) {
             report(new \RuntimeException("Issued offer letter {$letter->id} is missing or fails its integrity check."));
         }
 
-        if ($this->renderer->sourceFor($offer) === 'word' && ($template = $this->renderer->templateFor($offer)) !== null) {
-            $filled = $this->renderer->fillWordTemplate($template, $offer);
-
-            try {
-                return ['pdf' => (string) file_get_contents($filled), 'issued' => null, 'format' => 'docx'];
-            } finally {
-                File::delete($filled);
-            }
-        }
-
-        return ['pdf' => $this->renderer->pdf($offer), 'issued' => null, 'format' => 'pdf'];
+        return ['pdf' => $this->renderer->pdf($offer), 'issued' => null];
     }
 }

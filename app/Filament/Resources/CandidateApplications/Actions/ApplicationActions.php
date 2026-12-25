@@ -73,6 +73,7 @@ class ApplicationActions
                 ->icon('heroicon-o-calendar')
                 ->color('gray')
                 ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
+                    && ! $record->current_stage->isAfterInterviews()
                     && (bool) auth()->user()?->can('interview-slots.manage')
                     && (bool) auth()->user()?->can('update', $record)),
             heading: fn (CandidateApplication $record): string => 'Invite '.self::candidateName($record).' to choose an interview time',
@@ -108,7 +109,7 @@ class ApplicationActions
                 ->label('Schedule Interview')
                 ->icon('heroicon-o-calendar-days')
                 ->color('gray')
-                ->visible(fn (): bool => (bool) auth()->user()?->can('interviews.manage')),
+                ->visible(fn (CandidateApplication $record): bool => ! $record->current_stage->isAfterInterviews() && (bool) auth()->user()?->can('interviews.manage')),
             heading: fn (CandidateApplication $record): string => 'Schedule an interview for '.self::candidateName($record),
             submitLabel: 'Schedule interview',
             fields: fn (CandidateApplication $record): array => [Grid::make(2)->schema(InterviewForm::schedulingFields($record))],

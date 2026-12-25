@@ -10,6 +10,7 @@ use App\Enums\PayBasis;
 use App\Enums\SalaryApprovalStatus;
 use App\Filament\Resources\OfferLetterTemplates\Pages\CreateOfferLetterTemplate;
 use App\Filament\Resources\Offers\Pages\CreateOffer;
+use App\Filament\Resources\SalaryApprovals\Pages\ViewSalaryApproval;
 use App\Models\CandidateApplication;
 use App\Models\ConsultantCategory;
 use App\Models\Employee;
@@ -28,6 +29,8 @@ use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqPayload;
 use App\Services\OfferLetterRenderer;
 use App\Services\OfferService;
+use App\Services\Salary\OfferSalary;
+use App\Services\SalaryApprovals\SalaryApprovalService;
 use App\Services\WordToPdfConverter;
 use Database\Factories\HumiqCatalogueFactory;
 use Database\Seeders\RolePermissionSeeder;
@@ -87,6 +90,25 @@ function consultantOffer(array $with = []): Offer
         'expected_joining_date' => now()->addMonth()->toDateString(),
         ...$with,
     ], test()->user->employee);
+}
+
+/**
+ * The consultant offer the form makes in these tests.
+ *
+ * @return array<string, mixed>
+ */
+function consultantOnTheForm(): array
+{
+    return [
+        'candidate_application_id' => test()->application->id,
+        'letter_type' => OfferLetterType::Consultant->value,
+        'consultant_category_id' => test()->category->id,
+        'offered_ctc' => 192000,
+        'offer_date' => now()->toDateString(),
+        'offer_expiry' => now()->addWeek()->toDateString(),
+        'expected_joining_date' => now()->addMonth()->toDateString(),
+        'details_checked' => true,
+    ];
 }
 
 function consultantLetterWords(string $html): string
@@ -277,6 +299,76 @@ describe('the service', function (): void {
         expect($revision->status)->toBe(OfferRevisionStatus::AwaitingApproval)
             ->and(SalaryApproval::query()->sole()->offer_revision_id)->toBe($revision->id)
             ->and($offer->fresh()->offered_ctc)->toEqual(600000);
+    });
+});
+
+describe('the salary structure', function (): void {
+    beforeEach(function (): void {
+        $this->standard = SalaryStructure::factory()->default()->create(['name' => 'Standard']);
+    });
+
+    // Owner, 2026-12-25: a consultant of a requisition for permanent staff was sent with the employees' "Standard".
+    test('of a consultant is one made for consultants, never the employees\' default, on the form as on the server', function (): void {
+        $commission = SalaryStructure::factory()->consultant(PayBasis::Commission)->create(['name' => 'Consultant on commission']);
+        SalaryApprovalLevel::factory()->people($this->approver)->create(['name' => 'HR']);
+
+        Livewire::test(CreateOffer::class)
+            ->fillForm(consultantOnTheForm())
+            ->assertFormFieldExists('salary_structure_id', fn (Select $structure): bool => $structure->getOptions() === [$this->structure->id => 'Consultant fixed pay', $commission->id => 'Consultant on commission']
+                && $structure->getPlaceholder() === 'Automatic: Consultant fixed pay')
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        // Referral fees of 16,000 a month, less TDS of 10%.
+        $sent = SalaryApproval::query()->sole()->sent()->breakup;
+
+        expect($sent->structure)->toBe('Consultant fixed pay')
+            ->and($sent->takeHome()['monthly'])->toEqual(14400)
+            ->and(Offer::query()->sole()->breakup()->structure)->toBe('Consultant fixed pay');
+    });
+
+    test('of a consultant is refused while none is made for consultants, and the form says what to do', function (): void {
+        $this->structure->update(['is_active' => false]);
+
+        expect(fn () => consultantOffer())->toThrow(DomainException::class, OfferSalary::NO_CONSULTANT_STRUCTURE);
+
+        Livewire::test(CreateOffer::class)
+            ->fillForm(consultantOnTheForm())
+            ->assertSee(OfferSalary::NO_CONSULTANT_STRUCTURE)
+            ->call('create')
+            ->assertHasFormErrors(['salary_structure_id' => 'required']);
+
+        expect(Offer::query()->exists())->toBeFalse();
+    });
+
+    test('chosen by hand is of the person\'s kind: the employees\' is refused for a consultant, a consultants\' one for an employee', function (): void {
+        expect(fn () => consultantOffer(['salary_structure_id' => $this->standard->id]))
+            ->toThrow(DomainException::class, '"Standard" is a salary structure for employees. A consultant is paid by one made for consultants: choose that one.')
+            ->and(fn () => consultantOffer(['letter_type' => OfferLetterType::Employment->value, 'offer_letter_template_id' => null, 'salary_structure_id' => $this->structure->id]))
+            ->toThrow(DomainException::class, '"Consultant fixed pay" is a salary structure for consultants. Choose one for employees.');
+    });
+
+    test('of a consultant\'s salary sent with the employees\' before is never approved so, and the approver changes it to the consultants\'', function (): void {
+        $offer = consultantOffer(['offered_ctc' => 192000]);
+        SalaryApprovalLevel::factory()->people($this->approver)->create(['name' => 'HR']);
+        $approval = $this->offers->sendForApproval($offer, $this->user);
+        // As the salary of a consultant was sent before 2026-12-25: worked out with the employees' default.
+        $approval->update(['salary' => [...$approval->salary, 'salary_breakup' => app(OfferSalary::class)->withStructure($this->standard, 192000, 0, null, null, now()->toDateString())->toArray()]]);
+
+        expect(fn () => app(SalaryApprovalService::class)->approve($approval->currentStep(), $this->approver))
+            ->toThrow(DomainException::class, 'This salary was worked out with "Standard", a salary structure for employees. Use "Change and approve" and choose the consultants\' structure, or send it back.');
+
+        actingAs($this->approver);
+
+        Livewire::test(ViewSalaryApproval::class, ['record' => $approval->id])
+            ->mountAction('changeAndApprove')
+            ->setActionData(['remarks' => 'Paid by the consultants\' structure'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        expect($approval->refresh()->status)->toBe(SalaryApprovalStatus::Approved)
+            ->and($approval->current()->breakup->structure)->toBe('Consultant fixed pay')
+            ->and($approval->current()->breakup->takeHome()['monthly'])->toEqual(14400);
     });
 });
 

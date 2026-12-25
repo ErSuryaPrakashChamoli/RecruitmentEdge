@@ -59,7 +59,7 @@ class InterviewService
      * information form is received. The round type is given as scorecard_id, or by its
      * name in round_name. The rounds go in turn, the Final after any of them (StageTransitionService::roundsOnOffer()). A
      * further round is refused while the rounds before it are rated below the pass mark, and every interview once all
-     * openings of the requisition are filled.
+     * openings of the requisition are filled or the candidate was selected.
      *
      * @param  array{interviewer_id: int|string, scheduled_at: CarbonInterface|string, mode: InterviewMode|string, round_number?: int|string|null, scorecard_id?: int|string|null, round_name?: string|null, location?: string|null, meeting_link?: string|null, meeting_provider?: string|null, remarks?: string|null}  $data
      */
@@ -67,6 +67,10 @@ class InterviewService
     {
         if ($application->status !== ApplicationStatus::Active) {
             throw new DomainException("Cannot schedule an interview for an application that is not active (current status: {$application->status->label()}).");
+        }
+
+        if ($application->current_stage->isAfterInterviews()) {
+            throw new DomainException('The candidate has already been selected, so no further interview can be scheduled.');
         }
 
         if (($blocker = $this->openings->filledBlocker($application)) !== null) {
@@ -163,6 +167,7 @@ class InterviewService
         DB::transaction(function () use ($interview, $scheduledAt, $remarks, $actor, $changes, &$previousInterviewerId, &$wasSoon): void {
             $this->lockFresh($interview);
             $this->ensureNotTerminal($interview, 'reschedule');
+            $this->ensureNotSettled($interview);
             $previousInterviewerId = $interview->interviewer_id;
             $wasSoon = $interview->isSoon();
             $this->ensureMayBeGivenTo($interview, $changes['interviewer_id'] ?? null);
@@ -207,6 +212,7 @@ class InterviewService
         DB::transaction(function () use ($interview, $interviewerId, $remarks, $actor, &$previousInterviewerId): void {
             $this->lockFresh($interview);
             $this->ensureNotTerminal($interview, 'change the interviewer of');
+            $this->ensureNotSettled($interview);
 
             if ($interviewerId === (int) $interview->interviewer_id) {
                 throw new DomainException('This interview already belongs to that interviewer. Choose somebody else, or a new time.');
@@ -275,6 +281,11 @@ class InterviewService
             $this->lockFresh($interview);
             $this->ensureNotTerminal($interview, 'cancel');
 
+            // An application that closes takes its interviews with it, settled ones too.
+            if ($cause === null) {
+                $this->ensureNotSettled($interview);
+            }
+
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 'status' => InterviewStatus::Cancelled,
                 'remarks' => $this->appendRemarks($interview, 'Cancelled', $remarks, $actor),
@@ -308,6 +319,7 @@ class InterviewService
         DB::transaction(function () use ($interview, $remarks, $actor): void {
             $this->lockFresh($interview);
             $this->ensureNotTerminal($interview, 'put on hold');
+            $this->ensureNotSettled($interview);
 
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 'status' => InterviewStatus::Hold,
@@ -337,6 +349,7 @@ class InterviewService
         DB::transaction(function () use ($interview, $actor, $remarks): void {
             $this->lockFresh($interview);
             $this->ensureNotTerminal($interview, 'mark as a no-show');
+            $this->ensureNotSettled($interview);
 
             LifecycleGuard::allow(fn () => $interview->forceFill([
                 'status' => InterviewStatus::NoShow,
@@ -371,6 +384,8 @@ class InterviewService
                 throw new DomainException("Only a scheduled or rescheduled interview can be confirmed (current status: {$interview->status->label()}).");
             }
 
+            $this->ensureNotSettled($interview);
+
             LifecycleGuard::allow(fn () => $interview->forceFill(['status' => InterviewStatus::Confirmed])->save());
 
             InterviewConfirmed::dispatch($interview);
@@ -403,6 +418,8 @@ class InterviewService
             if ($interview->status->isTerminal()) {
                 throw new DomainException("Cannot complete an interview that is already {$interview->status->label()}.");
             }
+
+            $this->ensureNotSettled($interview);
 
             if ($result === InterviewResult::Selected && ($blocker = $this->ratings->completionBlocker($interview)) !== null) {
                 throw new DomainException($blocker.' Complete this round as On Hold or Rejected.');
@@ -489,6 +506,16 @@ class InterviewService
     {
         if ($interview->status->isTerminal()) {
             throw new DomainException("Cannot {$verb} an interview that is already {$interview->status->label()}.");
+        }
+    }
+
+    /**
+     * Read again rather than from what is loaded: the page may be older than the candidate's selection. Names nobody.
+     */
+    private function ensureNotSettled(Interview $interview): void
+    {
+        if ($interview->fresh(['candidateApplication', 'feedback'])?->isSettled()) {
+            throw new DomainException('This interview was held and the candidate has since been selected, so it can no longer be changed.');
         }
     }
 

@@ -65,14 +65,14 @@ function wordUploadWith(string $text): UploadedFile
     return UploadedFile::fake()->createWithContent('offer-letter.docx', (string) file_get_contents($path));
 }
 
-function offerForWordLetter(): Offer
+function offerForWordLetter(OfferStatus $status = OfferStatus::Initiated): Offer
 {
     $application = CandidateApplication::factory()->create();
     $application->candidate->update(['full_name' => 'Asha Verma']);
 
     return Offer::factory()->create([
         'candidate_application_id' => $application->id,
-        'status' => OfferStatus::Initiated,
+        'status' => $status,
         'offered_ctc' => 1200000,
     ]);
 }
@@ -374,3 +374,25 @@ test('downloading a letter while its PDF is still being produced says so instead
         ->assertNotified('Offer letter being prepared')
         ->assertNoFileDownloaded();
 });
+
+test('a Word letter that is not issued yet is downloaded as a PDF with the watermark, never as a Word file', function (OfferStatus $status): void {
+    Process::fake();
+    $offer = offerForWordLetter($status);
+
+    Livewire::test(EditOffer::class, ['record' => $offer->getRouteKey()])
+        ->callAction('downloadOfferLetter')
+        ->assertFileDownloaded("offer-letter-{$offer->offer_code}.pdf", contentType: 'application/pdf');
+
+    $letters = app(OfferLetterIssuanceService::class);
+    $withWatermark = $letters->pdfFor($offer->fresh())['pdf'];
+    $this->standard->update(['watermark' => false]);
+    $without = $letters->pdfFor($offer->fresh())['pdf'];
+
+    if ($directory = getenv('LETTER_OUT')) {
+        file_put_contents("{$directory}/draft.pdf", $withWatermark);
+    }
+
+    expect($withWatermark)->toStartWith('%PDF')
+        ->and(substr_count($withWatermark, '/Subtype /Image'))->toBe(substr_count($without, '/Subtype /Image') + 1)
+        ->and(AuditLog::query()->where('action', 'offer_letter_downloaded')->where('auditable_id', $offer->id)->sole()->changes['format'])->toBe('pdf');
+})->with([OfferStatus::Draft, OfferStatus::Initiated]);

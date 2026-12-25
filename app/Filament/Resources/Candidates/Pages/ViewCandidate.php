@@ -11,6 +11,7 @@ use App\Filament\Resources\CandidateCommunicationPreferences\Actions\EditPrefere
 use App\Filament\Resources\CandidateCommunications\Actions\SendMessageAction;
 use App\Filament\Resources\Candidates\Actions\ApplyToPositionAction;
 use App\Filament\Resources\Candidates\CandidateResource;
+use App\Filament\Resources\Candidates\Concerns\LeadsBackToCandidates;
 use App\Filament\Resources\Candidates\Schemas\CandidateForm;
 use App\Filament\Resources\Candidates\Schemas\CandidateInfolist;
 use App\Filament\Resources\InformationSheets\Actions\InformationSheetActions;
@@ -41,6 +42,7 @@ use Illuminate\Support\Collection;
  */
 class ViewCandidate extends ViewRecord
 {
+    use LeadsBackToCandidates;
     use SharesInformationForm;
 
     protected static string $resource = CandidateResource::class;

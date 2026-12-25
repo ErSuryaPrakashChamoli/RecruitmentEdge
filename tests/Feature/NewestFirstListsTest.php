@@ -6,6 +6,7 @@ use App\Filament\Pages\Pipeline;
 use App\Filament\Resources\CandidateApplications\Pages\ListCandidateApplications;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
 use App\Filament\Resources\Candidates\Pages\ListCandidates;
+use App\Filament\Resources\CandidateSources\Pages\ListCandidateSources;
 use App\Filament\Resources\Departments\Pages\ListDepartments;
 use App\Filament\Resources\Interviews\Pages\ListInterviews;
 use App\Filament\Resources\Offers\Pages\ListOffers;
@@ -18,6 +19,7 @@ use App\Filament\Resources\RecruitmentStages\Pages\ListRecruitmentStages;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
+use App\Models\CandidateSource;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Interview;
@@ -62,6 +64,15 @@ test('the record added last is on top, whatever its own name or date', function 
     'departments' => [ListDepartments::class, fn (int $position): Factory => Department::factory()->state(['name' => "Department {$position}"])],
 ]);
 
+test('candidate sources are listed from A to Z, a new one included', function (): void {
+    [$website, $agency, $justAdded] = lifecycleFixture(fn (): array => array_map(
+        fn (string $name): CandidateSource => CandidateSource::factory()->create(['name' => $name]),
+        ['Website', 'Agency', 'Instagram'],
+    ));
+
+    Livewire::test(ListCandidateSources::class)->assertCanSeeTableRecords([$agency, $justAdded, $website], inOrder: true);
+});
+
 test('the newest application is on top among the candidates of a requisition', function (): void {
     $requisition = RecruitmentRequisition::factory()->create();
     [$older, $newer] = CandidateApplication::factory()->count(2)->for($requisition, 'requisition')->create();
@@ -79,7 +90,7 @@ test('the latest revision of an offer is on top', function (): void {
         ->assertCanSeeTableRecords([$proposed, $released], inOrder: true);
 });
 
-test('every list opens with the newest first, except the hiring stages, which keep their own order', function (): void {
+test('every list opens with the newest first, except candidate sources (A to Z) and the hiring stages (their own order)', function (): void {
     $panel = Filament::getPanel('admin');
 
     $opensWithTheOldest = collect($panel->getResources())
@@ -94,7 +105,7 @@ test('every list opens with the newest first, except the hiring stages, which ke
             return $order !== null && ! str_ends_with($order['direction'] ?? $order['sql'], 'desc');
         });
 
-    expect($opensWithTheOldest->values()->all())->toBe([ListRecruitmentStages::class]);
+    expect($opensWithTheOldest->values()->all())->toEqualCanonicalizing([ListCandidateSources::class, ListRecruitmentStages::class]);
 });
 
 test('a candidate just added is on top of their column on the pipeline board', function (): void {

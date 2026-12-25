@@ -2,6 +2,7 @@
 
 namespace App\Services\Salary;
 
+use App\Enums\EmploymentType;
 use App\Enums\SalaryCalculation;
 use App\Enums\StatutoryItem;
 use App\Models\CandidateApplication;
@@ -26,10 +27,13 @@ use DomainException;
  * from here and never from what a browser sent. From the release on it stays as it is; only a revision works it out again.
  *
  * Where the structure adds the CTC up from its components (SalaryStructure::addsUp), the offer's CTC comes from here too.
- * A client without a salary structure has offers without a breakup.
+ * A client without a salary structure has offers without a breakup. A consultant is paid only by a structure made for
+ * consultants (SalaryStructure::suits()), never by the employees' default: without one the offer is refused.
  */
 final class OfferSalary
 {
+    public const string NO_CONSULTANT_STRUCTURE = 'No salary structure is made for consultants yet. Whoever manages salary structures sets "Applies to: Consultant" on the consultant\'s structure, and it is offered here.';
+
     /**
      * The terms a breakup follows from.
      *
@@ -71,6 +75,11 @@ final class OfferSalary
         }
 
         $position = $this->position($wanted, $application);
+
+        if (($problem = $this->structureProblem($wanted['salary_structure_id'] ?? null, $position)) !== null) {
+            throw new DomainException($problem);
+        }
+
         $structure = $this->structure($wanted['salary_structure_id'] ?? null, $position);
 
         // What the administrator's structure decides is the offer's, whatever was typed: its variable pay, and the CTC
@@ -281,11 +290,48 @@ final class OfferSalary
     }
 
     /**
-     * The structure chosen, while it is in use; else the one for the position.
+     * The structure chosen, while it is in use and may pay this position; else the one for the position.
      */
     public function structure(mixed $chosenId, OfferPosition $position): ?SalaryStructure
     {
-        return (filled($chosenId) ? SalaryStructure::query()->where('is_active', true)->find($chosenId) : null) ?? SalaryStructure::for($position);
+        $chosen = filled($chosenId) ? SalaryStructure::query()->where('is_active', true)->find($chosenId) : null;
+
+        return $chosen?->suits($position->employmentType) ? $chosen : SalaryStructure::for($position);
+    }
+
+    /**
+     * Why no structure may pay this position as chosen: one for employees chosen for a consultant or the other way round,
+     * or no structure made for consultants yet while the client has structures.
+     */
+    public function structureProblem(mixed $chosenId, OfferPosition $position): ?string
+    {
+        $chosen = filled($chosenId) ? SalaryStructure::query()->where('is_active', true)->find($chosenId) : null;
+        $isConsultant = $position->employmentType === EmploymentType::Consultant->value;
+
+        return match (true) {
+            $chosen !== null && ! $chosen->suits($position->employmentType) => self::notFor($chosen, $isConsultant),
+            $isConsultant && SalaryStructure::for($position) === null && SalaryStructure::query()->where('is_active', true)->exists() => self::NO_CONSULTANT_STRUCTURE,
+            default => null,
+        };
+    }
+
+    /**
+     * Why a salary worked out with this structure cannot be approved for the position: it is the wrong kind.
+     */
+    public function wrongStructure(?int $structureId, OfferPosition $position): ?string
+    {
+        $used = $structureId !== null ? SalaryStructure::query()->find($structureId) : null;
+
+        return $used !== null && ! $used->suits($position->employmentType)
+            ? 'This salary was worked out with "'.$used->name.'", '.($used->isForConsultantsOnly() ? 'a salary structure for consultants' : 'a salary structure for employees').'. Use "Change and approve" and choose '.($position->employmentType === EmploymentType::Consultant->value ? 'the consultants\' structure' : 'an employees\' structure').', or send it back.'
+            : null;
+    }
+
+    private static function notFor(SalaryStructure $chosen, bool $isConsultant): string
+    {
+        return $isConsultant
+            ? "\"{$chosen->name}\" is a salary structure for employees. A consultant is paid by one made for consultants: choose that one."
+            : "\"{$chosen->name}\" is a salary structure for consultants. Choose one for employees.";
     }
 
     /**
