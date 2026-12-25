@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\URL;
  * The offer a candidate was emailed (OfferResponseService): read it, take the letter, accept or decline. The signature is
  * the credential, no sign-in is needed; a link that is not ours is a 404. Opening the link changes nothing, because mail
  * scanners open links too: only the form answers. Opened with a link the recruiter copied, the page asks for an emailed
- * code before it takes an answer.
+ * code before it takes an answer, or shows the code itself while email is not set up.
  *
  * To accept, the candidate opens the letter on this browser first, ticks that they agree and signs (owner, 2026-12-23);
  * afterwards the page gives them the copy of the letter with their signature.
@@ -58,6 +58,7 @@ class OfferController extends Controller
             'answerUrl' => $needsCode ? null : $this->responses->signed('portal.offers.answer', $offer, $isCopied, ['release' => $this->responses->release($offer)]),
             'codeUrl' => $needsCode ? $this->responses->signed('portal.offers.code', $offer, isCopied: true) : null,
             'checkCodeUrl' => $needsCode ? $this->responses->signed('portal.offers.code.check', $offer, isCopied: true) : null,
+            'emailsCode' => $needsCode && $this->responses->emailsCode($offer),
             'maskedEmail' => CandidateIdentityNormalizer::maskEmail($offer->candidateApplication->candidate->email),
         ]);
     }
@@ -69,9 +70,13 @@ class OfferController extends Controller
         $offer = $this->offer($offer);
 
         try {
-            $this->responses->sendCode($offer);
+            $code = $this->responses->sendCode($offer);
         } catch (DomainException $e) {
             return $this->back($offer, isCopied: true)->withErrors(['code' => $e->getMessage()]);
+        }
+
+        if ($code !== null) {
+            return $this->back($offer, isCopied: true)->with('codeSent', true)->with('codeOnPage', $code);
         }
 
         return $this->back($offer, isCopied: true)->with('codeSent', true)
@@ -142,9 +147,10 @@ class OfferController extends Controller
         $release = (int) $request->query('release');
         $isCopied = $this->isCopied($request);
         $accepts = $request->validated('answer') === 'accept';
+        $provedBy = $this->responses->proof($isCopied, $request->session());
 
         if ($isCopied && ! $this->responses->isCandidate($offer, $request->session())) {
-            return $this->back($offer, $isCopied)->withErrors(['code' => 'Please confirm that it is you with the emailed code first.']);
+            return $this->back($offer, $isCopied)->withErrors(['code' => 'Please confirm that it is you with the code first.']);
         }
 
         if ($accepts && ! $this->hasReadLetter($request, $offer)) {
@@ -159,8 +165,8 @@ class OfferController extends Controller
 
         try {
             $accepts
-                ? $this->responses->accept($offer, $release, (string) $signature, $isCopied, $request->ip(), $request->userAgent())
-                : $this->responses->decline($offer, $release, $request->validated('comment'), $isCopied);
+                ? $this->responses->accept($offer, $release, (string) $signature, $provedBy, $request->ip(), $request->userAgent())
+                : $this->responses->decline($offer, $release, $request->validated('comment'), $provedBy);
         } catch (DomainException $e) {
             return $this->back($offer, $isCopied)->withErrors(['answer' => $e->getMessage()]);
         } finally {

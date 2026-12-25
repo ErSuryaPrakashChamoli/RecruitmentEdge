@@ -19,7 +19,8 @@ use InvalidArgumentException;
  *
  * - One active code per portal account: issuing replaces (invalidates) the previous one. A candidate
  *   who answers an offer needs no account: the code is then theirs, sent to the email on their record.
- * - The code is 6 random digits (CSPRNG), emailed only, valid 10 minutes, 5 attempts.
+ * - The code is 6 random digits (CSPRNG), emailed only, valid 10 minutes, 5 attempts. One exception, for answering an
+ *   offer while this install cannot email the candidate: issueOnPage() (owner, 2026-12-25).
  * - Only an HMAC of the code is kept, in the shared cache, bound to the account, the purpose and
  *   that issue's id — never the code itself, never in a log or audit row.
  * - A successful check consumes the code, rotates the session id and records the step-up in the
@@ -34,6 +35,23 @@ class CandidateStepUpService
     public const string OFFER_ANSWER = 'offer_answer';
 
     public function issue(CandidatePortalAccount|Candidate $account, string $purpose): void
+    {
+        $code = $this->newCode($account, $purpose, onPage: false);
+        $candidate = $account instanceof Candidate ? $account : $account->candidate;
+
+        Mail::to($account->email)->send(new CandidateStepUpCode((string) $candidate?->full_name, $code, (int) config('portal.step_up.code_ttl_minutes'), forOffer: $purpose === self::OFFER_ANSWER));
+    }
+
+    /**
+     * A code to show on the page instead of emailing it. It does not prove who is at the browser, so it is marked as
+     * such in the audit log and in the session (wasShownOnPage()), and it is given for answering an offer only.
+     */
+    public function issueOnPage(Candidate $candidate): string
+    {
+        return $this->newCode($candidate, self::OFFER_ANSWER, onPage: true);
+    }
+
+    private function newCode(CandidatePortalAccount|Candidate $account, string $purpose, bool $onPage): string
     {
         $this->ensurePurpose($purpose);
 
@@ -56,16 +74,15 @@ class CandidateStepUpService
             'purpose' => $purpose,
             'hash' => $this->hash($account, $purpose, $issueId, $code),
             'attempts' => 0,
+            'on_page' => $onPage,
             'expires_at' => now()->addMinutes($ttlMinutes)->getTimestamp(),
         ], now()->addMinutes($ttlMinutes)));
 
-        AuditLog::asCandidate($account, fn () => AuditLog::record($account, 'portal_step_up_issued', null, ['purpose' => $purpose, 'issue_id' => $issueId, 'channel' => 'email',
+        AuditLog::asCandidate($account, fn () => AuditLog::record($account, 'portal_step_up_issued', null, ['purpose' => $purpose, 'issue_id' => $issueId, 'channel' => $onPage ? 'page' : 'email',
             // Staff can change a candidate's email, so where the code went stays on record.
             ...($account instanceof Candidate ? ['email' => $account->email] : [])]));
 
-        $candidate = $account instanceof Candidate ? $account : $account->candidate;
-
-        Mail::to($account->email)->send(new CandidateStepUpCode((string) $candidate?->full_name, $code, $ttlMinutes, forOffer: $purpose === self::OFFER_ANSWER));
+        return $code;
     }
 
     /**
@@ -76,19 +93,19 @@ class CandidateStepUpService
     {
         $this->ensurePurpose($purpose);
 
-        [$verified, $outcome, $issueId] = Cache::lock($this->lockKey($account), 5)->block(3, function () use ($account, $purpose, $code): array {
+        [$verified, $outcome, $issueId, $onPage] = Cache::lock($this->lockKey($account), 5)->block(3, function () use ($account, $purpose, $code): array {
             $entry = Cache::get($this->codeKey($account));
 
             if (! is_array($entry) || $entry['expires_at'] <= now()->getTimestamp()) {
                 Cache::forget($this->codeKey($account));
 
-                return [false, 'no_active_code', null];
+                return [false, 'no_active_code', null, false];
             }
 
             if ($entry['purpose'] === $purpose && hash_equals($entry['hash'], $this->hash($account, $purpose, $entry['id'], $code))) {
                 Cache::forget($this->codeKey($account));
 
-                return [true, 'verified', $entry['id']];
+                return [true, 'verified', $entry['id'], $entry['on_page'] ?? false];
             }
 
             $entry['attempts']++;
@@ -96,19 +113,19 @@ class CandidateStepUpService
             if ($entry['attempts'] >= (int) config('portal.step_up.max_attempts')) {
                 Cache::forget($this->codeKey($account));
 
-                return [false, 'attempts_exhausted', $entry['id']];
+                return [false, 'attempts_exhausted', $entry['id'], false];
             }
 
             Cache::put($this->codeKey($account), $entry, now()->setTimestamp($entry['expires_at']));
 
-            return [false, 'wrong_code', $entry['id']];
+            return [false, 'wrong_code', $entry['id'], false];
         });
 
         AuditLog::asCandidate($account, fn () => AuditLog::record($account, $verified ? 'portal_step_up_verified' : 'portal_step_up_failed', null, array_filter(['purpose' => $purpose, 'issue_id' => $issueId, 'outcome' => $outcome])));
 
         if ($verified) {
             $session->migrate(true);
-            $session->put(self::SESSION_KEY, ['account' => $this->subject($account), 'purpose' => $purpose, 'verified_at' => now()->getTimestamp()]);
+            $session->put(self::SESSION_KEY, ['account' => $this->subject($account), 'purpose' => $purpose, 'verified_at' => now()->getTimestamp(), 'on_page' => $onPage]);
         }
 
         return $verified;
@@ -127,6 +144,14 @@ class CandidateStepUpService
             && ($state['purpose'] ?? null) === $purpose
             && is_int($state['verified_at'] ?? null)
             && $state['verified_at'] >= now()->getTimestamp() - $window;
+    }
+
+    /**
+     * Whether the step-up of this session was made with a code that was shown on the page, not emailed.
+     */
+    public function wasShownOnPage(Session $session): bool
+    {
+        return ($session->get(self::SESSION_KEY)['on_page'] ?? false) === true;
     }
 
     private function ensurePurpose(string $purpose): void

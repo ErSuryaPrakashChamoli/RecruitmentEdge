@@ -405,9 +405,11 @@ class OfferForm
                 TextEntry::make('acceptance_signed')
                     ->label('Signed')
                     ->state(fn (?Offer $record): ?string => ($signed = $acceptance($record)) === null ? null
-                        : 'Online, on '.$signed->signOff()->date().', '.($signed->proved_by === 'emailed code'
-                            ? 'through a copied link, with the code emailed to them'
-                            : 'through the link emailed to them')),
+                        : 'Online, on '.$signed->signOff()->date().', '.match ($signed->proved_by) {
+                            OfferResponseService::BY_EMAILED_CODE => 'through a copied link, with the code emailed to them',
+                            OfferResponseService::BY_CODE_ON_PAGE => 'through a copied link, with a code shown on the page because email was not set up (not proof of who signed)',
+                            default => 'through the link emailed to them',
+                        }),
                 TextEntry::make('acceptance_letter')
                     ->label('Signed copy of the letter')
                     ->state(fn (?Offer $record): ?string => match ($acceptance($record)?->signed_letter_status) {

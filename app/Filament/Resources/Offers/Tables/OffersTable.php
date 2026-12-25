@@ -220,7 +220,9 @@ class OffersTable
             ->color('gray')
             ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released && (bool) auth()->user()?->can('update', $record))
             ->modalHeading('Offer link for the candidate')
-            ->modalDescription(fn (Offer $record): string => "Send this link to the candidate only: whoever has it can read the offer. Before the candidate accepts or declines, we email a code to {$record->candidateApplication->candidate->email}.")
+            ->modalDescription(fn (Offer $record): string => 'Send this link to the candidate only: whoever has it can read the offer. '.(app(OfferResponseService::class)->emailsCode($record)
+                ? "Before the candidate accepts or declines, we email a code to {$record->candidateApplication->candidate->email}."
+                : 'Email is not set up yet, so the page shows the code itself: whoever has the link can also accept or decline.'))
             ->fillForm(fn (Offer $record): array => ['link' => self::guarded('No link for this offer', fn (): string => app(OfferResponseService::class)->linkForStaff($record))])
             ->schema([
                 TextInput::make('link')->label('Link')->readOnly()->dehydrated(false)->copyable(copyMessage: 'Link copied'),
