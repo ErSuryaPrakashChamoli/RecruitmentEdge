@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Filament\Resources\Offers\OfferResource;
 use App\Jobs\ConvertOfferLetterJob;
+use App\Jobs\MakeSignedOfferLetterJob;
+use App\Logging\SensitiveDataRedactor;
 use App\Models\AuditLog;
 use App\Models\Offer;
 use App\Models\OfferAcceptance;
@@ -13,7 +15,11 @@ use App\Models\OfferLetterTemplate;
 use App\Models\OfferLetterTemplateVersion;
 use App\Models\OfferRevision;
 use App\Models\SigningAuthority;
+use App\Services\Tenancy\TenantCache;
+use App\Services\Tenancy\TenantContext;
 use App\Services\Tenancy\TenantStorage;
+use Closure;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
@@ -38,9 +44,19 @@ class OfferLetterIssuanceService
     /** Seconds LibreOffice gets while somebody waits for a download: well below the 100 after which Cloudflare gives up. */
     private const int DOWNLOAD_SECONDS = 25;
 
+    /** Seconds LibreOffice gets after a page is sent: a server that holds the page till then still answers before Cloudflare gives up. */
+    private const int AFTER_PAGE_SECONDS = 60;
+
+    /** Minutes a letter being made after a page is waited for before it is started again, as that page may have been cut off. */
+    private const int RESTART_MINUTES = 5;
+
+    /** Tries of a conversion after pages before it fails, as ConvertOfferLetterJob::$tries. */
+    private const int TRIES = 3;
+
     public function __construct(
         private readonly OfferLetterRenderer $renderer,
         private readonly WordToPdfConverter $converter,
+        private readonly WorkerHeartbeat $workers,
     ) {}
 
     /**
@@ -160,19 +176,74 @@ class OfferLetterIssuanceService
             throw $e;
         }
 
-        ConvertOfferLetterJob::dispatch($conversion->id)->afterCommit();
+        $this->convertSoon($conversion->id);
 
         return $conversion;
+    }
+
+    /**
+     * Has a pending Word letter converted once the release commits: by the documents queue, or right after the page is sent
+     * where no worker serving that queue has been heard of lately (owner, 2026-12-25: the live server has none, and the
+     * letter stayed "being prepared"). Never inside the request, except with the sync queue.
+     */
+    private function convertSoon(int $conversionId): void
+    {
+        if ($this->workers->runnerOf('documents') !== 'after-page') {
+            ConvertOfferLetterJob::dispatch($conversionId)->afterCommit();
+
+            return;
+        }
+
+        Cache::put(TenantCache::key(self::startedKey('conversion', $conversionId)), now()->getTimestamp(), now()->addMinutes(self::RESTART_MINUTES));
+        DB::afterCommit(fn () => $this->afterThePage('conversion', $conversionId, fn () => $this->convertNow($conversionId)));
+    }
+
+    /**
+     * Where somebody waits for a letter still being converted: starts it after the page where no worker would do it and
+     * nobody started it in the last minutes, such as one released while only a worker could.
+     */
+    public function hurry(OfferLetterConversion $conversion): void
+    {
+        if ($conversion->isPending() && $this->startsAfterThePage('conversion', $conversion->id)) {
+            $this->afterThePage('conversion', $conversion->id, fn () => $this->convertNow($conversion->id));
+        }
+    }
+
+    /**
+     * Converts a pending Word letter now: the work of a page after it is sent. A failure leaves it pending for the next
+     * page, till its tries are spent; then it fails as on the queue.
+     */
+    public function convertNow(int $conversionId): void
+    {
+        $conversion = OfferLetterConversion::query()->find($conversionId);
+
+        if ($conversion === null || ! $conversion->isPending()) {
+            return;
+        }
+
+        $conversion->increment('attempts');
+
+        try {
+            $this->completeConversion($conversion, self::AFTER_PAGE_SECONDS);
+        } catch (Throwable $e) {
+            report($e);
+
+            if ($conversion->attempts >= self::TRIES) {
+                $this->failConversion($conversionId, (string) SensitiveDataRedactor::text(mb_substr($e->getMessage(), 0, 250)));
+            }
+        } finally {
+            Cache::forget(TenantCache::key(self::startedKey('conversion', $conversionId)));
+        }
     }
 
     /**
      * Converts a pending Word letter to its PDF and issues the immutable offer letter, with the
      * release time as its issue time. Run by ConvertOfferLetterJob.
      */
-    public function completeConversion(OfferLetterConversion $conversion): ?OfferLetter
+    public function completeConversion(OfferLetterConversion $conversion, ?int $seconds = null): ?OfferLetter
     {
         $docx = Storage::disk('local')->path($conversion->document_path);
-        $pdf = $this->converter->convert($docx);
+        $pdf = ($seconds !== null ? $this->converter->within($seconds) : $this->converter)->convert($docx);
         $path = preg_replace('/\.docx$/', '.pdf', $conversion->document_path) ?? $conversion->document_path.'.pdf';
 
         Storage::disk('local')->put($path, $pdf);
@@ -252,9 +323,10 @@ class OfferLetterIssuanceService
     /**
      * Makes the candidate's signed copy of the letter they accepted: the issued letter, from its copy with the place to sign
      * still open, with their signature, name and the time they signed. A Word letter is converted here, so this runs on the
-     * documents queue for one (MakeSignedOfferLetterJob); a DomPDF letter right after the acceptance.
+     * documents queue for one (MakeSignedOfferLetterJob), or after the page (signSoon()); a DomPDF letter right after the
+     * acceptance.
      */
-    public function makeSignedLetter(OfferAcceptance $acceptance): void
+    public function makeSignedLetter(OfferAcceptance $acceptance, ?int $seconds = null): void
     {
         $signable = $acceptance->letter?->signable_path;
 
@@ -274,7 +346,7 @@ class OfferLetterIssuanceService
             $signed = $this->renderer->signWordLetter(Storage::disk('local')->path($signable), $signOff);
 
             try {
-                $pdf = $this->converter->convert($signed);
+                $pdf = ($seconds !== null ? $this->converter->within($seconds) : $this->converter)->convert($signed);
             } finally {
                 File::delete($signed);
             }
@@ -299,6 +371,81 @@ class OfferLetterIssuanceService
             'revision' => $acceptance->revision,
             'sha256' => $acceptance->signed_letter_sha256,
         ]);
+    }
+
+    /**
+     * Has the signed copy of a Word letter made once the acceptance commits: by the documents queue, or right after the page
+     * is sent where no worker serving that queue has been heard of lately.
+     */
+    public function signSoon(int $acceptanceId): void
+    {
+        if ($this->workers->runnerOf('documents') !== 'after-page') {
+            MakeSignedOfferLetterJob::dispatch($acceptanceId)->afterCommit();
+
+            return;
+        }
+
+        Cache::put(TenantCache::key(self::startedKey('signing', $acceptanceId)), now()->getTimestamp(), now()->addMinutes(self::RESTART_MINUTES));
+        DB::afterCommit(fn () => $this->afterThePage('signing', $acceptanceId, fn () => $this->signNow($acceptanceId)));
+    }
+
+    /**
+     * Where the candidate waits for their signed copy: starts it after the page as hurry() does a letter.
+     */
+    public function hurrySigning(OfferAcceptance $acceptance): void
+    {
+        if ($acceptance->signed_letter_status === OfferAcceptance::PENDING && $this->startsAfterThePage('signing', $acceptance->id)) {
+            $this->afterThePage('signing', $acceptance->id, fn () => $this->signNow($acceptance->id));
+        }
+    }
+
+    /**
+     * Makes the signed copy now: the work of a page after it is sent. A failure is kept as on the queue; the acceptance stands.
+     */
+    public function signNow(int $acceptanceId): void
+    {
+        $acceptance = OfferAcceptance::query()->find($acceptanceId);
+
+        if ($acceptance === null || $acceptance->signed_letter_status !== OfferAcceptance::PENDING) {
+            return;
+        }
+
+        try {
+            $this->makeSignedLetter($acceptance, self::AFTER_PAGE_SECONDS);
+        } catch (Throwable $e) {
+            report($e);
+            $this->failSignedLetter($acceptanceId, (string) SensitiveDataRedactor::text(mb_substr($e->getMessage(), 0, 250)));
+        } finally {
+            Cache::forget(TenantCache::key(self::startedKey('signing', $acceptanceId)));
+        }
+    }
+
+    /**
+     * Whether work on a letter is to be started after this page: nobody but the page would do it, and it was not started in
+     * the last minutes. Marks it started.
+     */
+    private function startsAfterThePage(string $work, int $id): bool
+    {
+        return $this->workers->runnerOf('documents') === 'after-page'
+            && Cache::add(TenantCache::key(self::startedKey($work, $id)), now()->getTimestamp(), now()->addMinutes(self::RESTART_MINUTES));
+    }
+
+    /**
+     * Runs the work once the page is sent, for the client of this request, so that nobody waits for LibreOffice.
+     */
+    private function afterThePage(string $work, int $id, Closure $callback): void
+    {
+        $tenant = TenantContext::current()->tenant();
+
+        defer(fn () => $tenant !== null ? TenantContext::current()->run($tenant, $callback) : $callback(), "offer-letter-{$work}-{$id}");
+    }
+
+    /**
+     * The name of the mark that work on a letter was started; put under the client with TenantCache::key().
+     */
+    private static function startedKey(string $work, int $id): string
+    {
+        return "offer-letter-{$work}-started:{$id}";
     }
 
     /**

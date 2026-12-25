@@ -44,6 +44,11 @@ class OfferController extends Controller
         $isCopied = $this->isCopied($request);
         $needsCode = $isCopied && ! $this->responses->isCandidate($offer, $request->session());
         $acceptance = $offer->status === OfferStatus::Accepted ? $this->responses->acceptanceOf($offer) : null;
+        $letter = $this->responses->letter($offer);
+
+        if ($letter === null || $acceptance !== null) {
+            $this->responses->hurry($offer, $acceptance);
+        }
 
         return response()->view('portal.offers.show', [
             'acceptance' => $acceptance,
@@ -53,7 +58,7 @@ class OfferController extends Controller
             'offer' => $offer,
             'position' => $this->responses->position($offer),
             'blocker' => $this->responses->blocker($offer),
-            'letterUrl' => $this->responses->letter($offer) !== null ? $this->responses->signed('portal.offers.letter', $offer, $isCopied) : null,
+            'letterUrl' => $letter !== null ? $this->responses->signed('portal.offers.letter', $offer, $isCopied) : null,
             // Signed with the release that is on the page, so the answer is to these terms and no others.
             'answerUrl' => $needsCode ? null : $this->responses->signed('portal.offers.answer', $offer, $isCopied, ['release' => $this->responses->release($offer)]),
             'codeUrl' => $needsCode ? $this->responses->signed('portal.offers.code', $offer, isCopied: true) : null,

@@ -583,7 +583,8 @@ class OffersTable
                 $letters = app(OfferLetterIssuanceService::class);
 
                 // Phase 8.9 (P89-PERF-024): a released Word letter is converted to PDF in the background.
-                if ($letters->pendingConversionFor($record) !== null) {
+                if (($pending = $letters->pendingConversionFor($record)) !== null) {
+                    $letters->hurry($pending);
                     Notification::make()->title('Offer letter being prepared')->body('The PDF for this release is being produced; it will be ready in a minute or two.')->warning()->send();
 
                     return null;

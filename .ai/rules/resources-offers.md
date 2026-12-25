@@ -17,6 +17,8 @@ For a Word template:
 
 Callers must handle "no letter yet": use pendingConversionFor().
 
+Where no worker serving `documents` has been heard of lately (`WorkerHeartbeat::runnerOf()`, as MaskedResumes), the conversion runs with defer() right after the release page is sent, never in it (owner, 2026-12-25: the live server has no worker and the letter stayed "being prepared"). LibreOffice gets 60 seconds there. A failure leaves it pending until 3 tries. Pages that wait for a letter call `hurry()`, which starts a pending one after the page at most every 5 minutes; that also covers a letter released while a worker was still expected. These pages are the "Download Offer Letter" action and the candidate's offer page. The candidate's signed copy of a Word letter works the same way (`signSoon()`, `hurrySigning()`). Never call ConvertOfferLetterJob or MakeSignedOfferLetterJob dispatch directly: go through these.
+
 Never convert in the release request. The one conversion in a request is "Download Offer Letter" for a letter not issued yet, such as a draft's: pdfFor() always returns a PDF, never the filled .docx (owner's request, 2026-12-25), and it carries the template's watermark. LibreOffice gets 25 seconds there (WordToPdfConverter::within()), then the simpler PDF is made: Cloudflare gives up at about 100.
 
 ## The candidate's signed copy is made from a copy kept at issue
