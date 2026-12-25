@@ -159,6 +159,38 @@ test('an interview is scheduled, rescheduled and given feedback from the card', 
     expect($interview->refresh()->status)->toBe(InterviewStatus::Confirmed);
 });
 
+test('once the candidate is selected, a held interview offers nothing more and no other interview is scheduled', function (): void {
+    $interview = Interview::factory()->for($this->application)->create(['status' => InterviewStatus::Scheduled, 'scheduled_at' => now()->subDay()]);
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id]);
+    $buttons = ['interviewConfirm', 'interviewReschedule', 'interviewComplete', 'interviewHold', 'interviewNoShow', 'interviewCancelInterview'];
+
+    $this->application->forceFill(['current_stage' => CandidateStage::FinalInterview])->saveQuietly();
+    $card = applicationCard($this->application)->assertActionVisible('scheduleInterview')->assertActionVisible('inviteToSelfSchedule');
+    foreach ($buttons as $button) {
+        $card->assertActionVisible(cardAction($button, $interview));
+    }
+
+    $this->application->forceFill(['current_stage' => CandidateStage::OfferInitiated])->saveQuietly();
+    $card = applicationCard($this->application)
+        ->assertActionHidden('scheduleInterview')
+        ->assertActionHidden('inviteToSelfSchedule')
+        ->assertSee('Held');
+    foreach ($buttons as $button) {
+        $card->assertActionHidden(cardAction($button, $interview));
+    }
+});
+
+test('an interview without feedback can still be called off after the candidate is selected', function (): void {
+    $this->application->forceFill(['current_stage' => CandidateStage::Selected])->saveQuietly();
+    $interview = Interview::factory()->for($this->application)->create(['status' => InterviewStatus::Scheduled, 'scheduled_at' => now()->addDay()]);
+
+    applicationCard($this->application)
+        ->callAction(cardAction('interviewCancelInterview', $interview), ['remarks' => 'Already selected'])
+        ->assertHasNoErrors();
+
+    expect($interview->refresh()->status)->toBe(InterviewStatus::Cancelled);
+});
+
 test('an offer is released and a joining confirmed from the card', function (): void {
     $offer = Offer::factory()->create(['candidate_application_id' => $this->application->id, 'status' => OfferStatus::Initiated, 'offer_expiry' => now()->addMonth()]);
 

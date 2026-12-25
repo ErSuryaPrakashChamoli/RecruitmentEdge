@@ -5,7 +5,7 @@
         : ($interview->mode->value === 'video_call' && filled($interview->location) && str_starts_with($interview->location, 'http') ? $interview->location : null);
     $feedbackPending = $interview->isAwaitingFeedback();
     $mayAddFeedback = \App\Filament\Resources\Interviews\Tables\InterviewsTable::canAddFeedback($interview);
-    $isOpen = ! $interview->status->isTerminal();
+    $isOpen = \App\Filament\Resources\Interviews\Tables\InterviewsTable::isOpen($interview);
 @endphp
 
 <div class="rounded-lg border border-gray-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-gray-900">
@@ -20,7 +20,7 @@
                 Interviewer: {{ $interview->interviewer?->fullName() ?? '—' }}
             </p>
         </div>
-        <x-filament::badge :color="$interview->status->color()" size="xs">{{ $interview->status->label() }}</x-filament::badge>
+        <x-filament::badge :color="$interview->statusColor()" size="xs">{{ $interview->statusLabel() }}</x-filament::badge>
     </div>
 
     <div class="mt-2 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
@@ -48,7 +48,7 @@
                 Join Meeting
             </a>
         @endif
-        @if ($interview->status->awaitsConfirmation())
+        @if ($isOpen && $interview->status->awaitsConfirmation())
             <button type="button" wire:click="mountAction('confirm', { record: {{ $interview->id }} })" class="rounded-md bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400">
                 Confirm
             </button>

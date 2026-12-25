@@ -81,21 +81,22 @@ class NextBestActionService
             $actions[] = new NextBestAction('overdue_followup', ActionPriority::High, RecruiterActionType::FollowUp, "Complete the overdue {$oldest->followup_type->label()} follow-up.", "{$overdueFollowups->count()} follow-up(s) overdue, oldest due {$oldest->followup_date->toDayDateTimeString()}.", $application, $recruiter, $oldest->followup_date, 'list_overdue_followups');
         }
 
-        $interviews = $application->interviews;
+        // Each interview asks its application how far the candidate is: the one in hand, not one more query each.
+        $interviews = $application->interviews->each(fn (Interview $interview) => $interview->setRelation('candidateApplication', $application));
         $awaitingFeedback = $interviews->first(fn (Interview $interview): bool => $interview->isAwaitingFeedback());
 
         if ($awaitingFeedback !== null) {
             $actions[] = new NextBestAction('feedback_pending', ActionPriority::High, RecruiterActionType::CollectFeedback, "Get the interviewer's feedback for interview round {$awaitingFeedback->round_number}, then record its result.", 'The interview time has passed and the interviewer, who alone can give the feedback, has not done so. If it did not take place, mark a no-show or reschedule it.', $awaitingFeedback, $awaitingFeedback->interviewer ?? $recruiter, now(), 'summarize_interview_feedback');
         }
 
-        $unconfirmedPast = $interviews->first(fn (Interview $interview) => $interview->status->awaitsConfirmation() && $interview->scheduled_at?->isPast() && ! $interview->isAwaitingFeedback());
+        $unconfirmedPast = $interviews->first(fn (Interview $interview) => $interview->status->awaitsConfirmation() && $interview->scheduled_at?->isPast() && ! $interview->isAwaitingFeedback() && ! $interview->isSettled());
 
         if ($unconfirmedPast !== null) {
             $actions[] = new NextBestAction('interview_outcome_missing', ActionPriority::High, RecruiterActionType::CollectFeedback, "Update interview round {$unconfirmedPast->round_number}: it was scheduled for {$unconfirmedPast->scheduled_at->toDayDateTimeString()} but never confirmed or completed.", 'Interview time has passed without a confirmation or outcome.', $unconfirmedPast, $recruiter, now(), 'search_interviews');
         }
 
         $upcoming = $interviews
-            ->filter(fn (Interview $interview) => ! $interview->status->isTerminal() && $interview->scheduled_at?->isFuture())
+            ->filter(fn (Interview $interview) => ! $interview->status->isTerminal() && ! $interview->isSettled() && $interview->scheduled_at?->isFuture())
             ->sortBy('scheduled_at')
             ->first();
 

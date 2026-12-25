@@ -91,6 +91,22 @@ enum CandidateStage: string
     }
 
     /**
+     * The candidate was selected, so the interviews are over.
+     */
+    public function isAfterInterviews(): bool
+    {
+        return in_array($this, self::afterInterviews(), true);
+    }
+
+    /**
+     * @return list<self>
+     */
+    public static function afterInterviews(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $stage): bool => $stage->order() >= self::Selected->order()));
+    }
+
+    /**
      * From here on the candidate takes up one of the requisition's openings (RequisitionOpenings).
      */
     public function takesOpening(): bool

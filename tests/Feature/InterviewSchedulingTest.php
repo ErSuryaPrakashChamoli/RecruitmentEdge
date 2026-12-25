@@ -167,3 +167,28 @@ test('an explicitly entered feedback score is kept', function (): void {
 
     expect($feedback->refresh()->score)->toBe('6.0');
 });
+
+test('no interview is scheduled for a candidate who was already selected', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected]);
+
+    expect(fn () => $this->service->schedule($application, scheduleData()))->toThrow(DomainException::class, 'already been selected')
+        ->and($application->interviews()->count())->toBe(0);
+});
+
+test('a held interview cannot be changed after the candidate was selected, but closes with the application', function (): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => CandidateStage::OfferInitiated]);
+    $interview = Interview::factory()->create(['candidate_application_id' => $application->id, 'status' => InterviewStatus::Scheduled]);
+    InterviewFeedback::factory()->create(['interview_id' => $interview->id]);
+    $service = app(InterviewService::class);
+    $refusal = 'the candidate has since been selected';
+
+    expect(fn () => $service->reschedule($interview, now()->addDay()))->toThrow(DomainException::class, $refusal)
+        ->and(fn () => $service->confirm($interview))->toThrow(DomainException::class, $refusal)
+        ->and(fn () => $service->hold($interview, 'Later'))->toThrow(DomainException::class, $refusal)
+        ->and(fn () => $service->markNoShow($interview))->toThrow(DomainException::class, $refusal)
+        ->and(fn () => $service->cancel($interview, 'Not needed'))->toThrow(DomainException::class, $refusal)
+        ->and(fn () => $service->complete($interview, InterviewResult::OnHold))->toThrow(DomainException::class, $refusal)
+        ->and($interview->fresh()->status)->toBe(InterviewStatus::Scheduled);
+
+    expect($service->cancel($interview, 'Application closed', cause: 'application_rejected')->status)->toBe(InterviewStatus::Cancelled);
+});

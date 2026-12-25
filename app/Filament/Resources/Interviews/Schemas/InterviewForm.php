@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Interviews\Schemas;
 
 use App\Enums\ApplicationStatus;
+use App\Enums\CandidateStage;
 use App\Enums\InterviewMode;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\MeetingProvider;
@@ -175,7 +176,9 @@ class InterviewForm
      */
     public static function applicationSelect(): Select
     {
-        return ApplicationPicker::make(modifyOptionsQueryUsing: fn (Builder $query): Builder => $query->where('status', ApplicationStatus::Active))
+        return ApplicationPicker::make(modifyOptionsQueryUsing: fn (Builder $query): Builder => $query
+            ->where('status', ApplicationStatus::Active)
+            ->whereNotIn('current_stage', CandidateStage::afterInterviews()))
             ->required()
             ->live()
             // Not for an interviewer without access to the application: the page's heading says whom they interview.

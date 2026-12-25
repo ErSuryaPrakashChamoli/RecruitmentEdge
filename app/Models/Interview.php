@@ -128,6 +128,30 @@ class Interview extends Model
     }
 
     /**
+     * Held, and the candidate has since been selected: it has its feedback, and only nobody pressed "Complete". There is
+     * nothing left to confirm, move, cancel or decide. One without feedback stays open, so it can still be called off.
+     */
+    public function isSettled(): bool
+    {
+        return ! $this->status->isTerminal()
+            && (bool) $this->candidateApplication?->current_stage->isAfterInterviews()
+            && $this->feedback->isNotEmpty();
+    }
+
+    /**
+     * The status as people read it: a settled interview is not "Scheduled" any more.
+     */
+    public function statusLabel(): string
+    {
+        return $this->isSettled() ? 'Held' : $this->status->label();
+    }
+
+    public function statusColor(): string
+    {
+        return $this->isSettled() ? InterviewStatus::Completed->color() : $this->status->color();
+    }
+
+    /**
      * Whether this person is the one the interview is assigned to: the only one who gives its feedback.
      */
     public function isInterviewer(User $user): bool

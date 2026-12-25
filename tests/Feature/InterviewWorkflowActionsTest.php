@@ -441,3 +441,20 @@ test('an interview can be scheduled from the application interviews tab', functi
     expect($application->interviews()->count())->toBe(1)
         ->and($application->refresh()->current_stage)->toBe(CandidateStage::InterviewScheduled);
 });
+
+test('the schedule form lists only candidates who are not selected yet', function (): void {
+    $interviewing = CandidateApplication::factory()->create(['current_stage' => CandidateStage::FinalInterview]);
+    CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected]);
+    CandidateApplication::factory()->create(['current_stage' => CandidateStage::OfferInitiated]);
+
+    Livewire::test(CreateInterview::class)
+        ->assertFormFieldExists('candidate_application_id', fn (Select $field): bool => array_keys($field->getOptions()) === [$interviewing->id]);
+});
+
+test('the application page offers "Schedule Interview" until the candidate is selected', function (CandidateStage $stage, bool $isOffered): void {
+    $application = CandidateApplication::factory()->create(['current_stage' => $stage]);
+
+    $page = Livewire::test(ViewCandidateApplication::class, ['record' => $application->getKey()]);
+
+    $isOffered ? $page->assertActionVisible('scheduleInterview') : $page->assertActionHidden('scheduleInterview');
+})->with(['final interview' => [CandidateStage::FinalInterview, true], 'selected' => [CandidateStage::Selected, false]]);

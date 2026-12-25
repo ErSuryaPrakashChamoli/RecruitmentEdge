@@ -122,7 +122,7 @@ class ViewCandidateApplication extends ViewRecord
      */
     public function scheduleInterviewAction(): Action
     {
-        return ApplicationActions::scheduleInterview();
+        return ApplicationActions::scheduleInterview()->record(fn (): CandidateApplication => $this->getRecord());
     }
 
     public function addFollowupAction(): Action

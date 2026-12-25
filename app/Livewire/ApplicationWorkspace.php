@@ -161,7 +161,7 @@ class ApplicationWorkspace extends Component implements HasActions, HasSchemas
         }
 
         return $this->application()->interviews()->with('interviewer', 'feedback')->latest('scheduled_at')->limit(5)->get()
-            ->sortBy(fn (Interview $interview): int => $interview->status->isTerminal() ? 1 : 0)
+            ->sortBy(fn (Interview $interview): int => $interview->status->isTerminal() || $interview->isSettled() ? 1 : 0)
             ->values();
     }
 

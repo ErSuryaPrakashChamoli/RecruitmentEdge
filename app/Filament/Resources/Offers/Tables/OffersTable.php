@@ -577,24 +577,20 @@ class OffersTable
                     return null;
                 }
 
-                ['pdf' => $pdf, 'issued' => $issued, 'format' => $format] = $letters->pdfFor($record);
+                ['pdf' => $pdf, 'issued' => $issued] = $letters->pdfFor($record);
 
                 if ($issued === null && $record->status !== OfferStatus::Draft && $record->status !== OfferStatus::Initiated) {
                     Notification::make()->title('Regenerated letter')->body('No issued letter is stored for this offer (released before letters were kept); this copy was generated from current data.')->warning()->send();
                 }
 
-                if ($format === 'docx') {
-                    Notification::make()->title('Word preview')->body('This is the filled Word letter. The PDF is produced when the offer is released.')->info()->send();
-                }
-
-                $name = ($issued !== null ? "offer-letter-{$record->offer_code}-r{$issued->revision}" : "offer-letter-{$record->offer_code}").'.'.$format;
+                $name = ($issued !== null ? "offer-letter-{$record->offer_code}-r{$issued->revision}" : "offer-letter-{$record->offer_code}").'.pdf';
 
                 // Phase 8.8 (SEC-88-13): who took a copy of the letter.
-                AuditLog::record($record, 'offer_letter_downloaded', null, ['issued' => $issued !== null, 'revision' => $issued?->revision, 'format' => $format]);
+                AuditLog::record($record, 'offer_letter_downloaded', null, ['issued' => $issued !== null, 'revision' => $issued?->revision, 'format' => 'pdf']);
 
                 return response()->streamDownload(function () use ($pdf): void {
                     echo $pdf;
-                }, $name, ['Content-Type' => $format === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf']);
+                }, $name, ['Content-Type' => 'application/pdf']);
             });
     }
 

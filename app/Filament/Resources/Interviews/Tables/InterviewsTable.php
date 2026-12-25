@@ -125,8 +125,8 @@ class InterviewsTable
                     ->formatStateUsing(fn (InterviewMode $state) => $state->label()),
                 TextColumn::make('status')
                     ->badge()
-                    ->formatStateUsing(fn (InterviewStatus $state) => $state->label())
-                    ->color(fn (InterviewStatus $state) => $state->color())
+                    ->formatStateUsing(fn (Interview $record): string => $record->statusLabel())
+                    ->color(fn (Interview $record): string => $record->statusColor())
                     ->description(fn (Interview $record): ?string => $record->ratingPercent() !== null ? 'Rated '.InterviewRatingSummary::format($record->ratingPercent()) : null),
                 TextColumn::make('result')
                     ->badge()
@@ -311,13 +311,22 @@ class InterviewsTable
         return (bool) auth()->user()?->can('update', $record);
     }
 
+    /**
+     * Whether there is still something to arrange or decide about this interview: not once it is finished, nor once it
+     * has its feedback and the candidate was selected.
+     */
+    public static function isOpen(Interview $record): bool
+    {
+        return ! $record->status->isTerminal() && ! $record->isSettled();
+    }
+
     public static function confirmAction(): Action
     {
         return Action::make('confirm')
             ->label('Confirm')
             ->color('success')
             ->icon('heroicon-o-check')
-            ->visible(fn (Interview $record): bool => $record->status->awaitsConfirmation() && self::canManage($record))
+            ->visible(fn (Interview $record): bool => self::isOpen($record) && $record->status->awaitsConfirmation() && self::canManage($record))
             ->action(fn (Interview $record) => self::performConfirm($record));
     }
 
@@ -334,7 +343,7 @@ class InterviewsTable
             ->label('Reschedule')
             ->color('warning')
             ->icon('heroicon-o-calendar')
-            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
+            ->visible(fn (Interview $record): bool => self::isOpen($record) && self::canManage($record))
             ->modalDescription('Choose a new time, another interviewer, or both. The candidate is told of a new time only.')
             ->fillForm(fn (Interview $record): array => self::rescheduleState($record))
             ->schema(fn (Interview $record): array => self::rescheduleSchema($record))
@@ -393,7 +402,7 @@ class InterviewsTable
             ->label('Hold')
             ->color('warning')
             ->icon('heroicon-o-pause-circle')
-            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && $record->status !== InterviewStatus::Hold && self::canManage($record))
+            ->visible(fn (Interview $record): bool => self::isOpen($record) && $record->status !== InterviewStatus::Hold && self::canManage($record))
             ->schema(self::holdSchema())
             ->action(fn (Interview $record, array $data) => self::performHold($record, $data));
     }
@@ -429,7 +438,7 @@ class InterviewsTable
             ->color('success')
             ->icon('heroicon-o-check-circle')
             ->modalDescription('The interviewer\'s feedback must be in before an interview can be completed.')
-            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
+            ->visible(fn (Interview $record): bool => self::isOpen($record) && self::canManage($record))
             ->schema(fn (Interview $record): array => self::completeSchema($record))
             ->action(fn (Interview $record, array $data) => self::performComplete($record, $data));
     }
@@ -676,7 +685,7 @@ class InterviewsTable
             ->label('No Show')
             ->color('danger')
             ->icon('heroicon-o-x-circle')
-            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
+            ->visible(fn (Interview $record): bool => self::isOpen($record) && self::canManage($record))
             ->requiresConfirmation()
             ->action(fn (Interview $record) => self::performNoShow($record));
     }
@@ -694,7 +703,7 @@ class InterviewsTable
             ->label('Cancel')
             ->color('gray')
             ->icon('heroicon-o-no-symbol')
-            ->visible(fn (Interview $record): bool => ! $record->status->isTerminal() && self::canManage($record))
+            ->visible(fn (Interview $record): bool => self::isOpen($record) && self::canManage($record))
             ->schema([Textarea::make('remarks')->label('Reason')->required()->rows(2)])
             ->modalDescription('The candidate and interviewer are notified and the calendar event is removed.')
             ->action(fn (Interview $record, array $data) => self::performCancel($record, $data['remarks']));
