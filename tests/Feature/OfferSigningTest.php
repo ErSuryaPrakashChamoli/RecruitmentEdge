@@ -24,8 +24,10 @@ use App\Services\OfferResponseService;
 use App\Services\OfferService;
 use App\Services\Tenancy\TenantStorage;
 use App\Services\WordToPdfConverter;
+use App\Services\WorkerHeartbeat;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -367,6 +369,36 @@ describe('a Word letter', function (): void {
         'with the signatures table' => [['Dear ${candidate_name},', '${signatures}']],
         'with no place to sign' => [['Dear ${candidate_name},']],
     ]);
+
+    // Owner, 2026-12-25: the live server has no queue worker.
+    test('without a queue worker is signed right after the candidate\'s page is sent', function (): void {
+        config(['queue.default' => 'database']);
+        Queue::fake([ConvertOfferLetterJob::class, MakeSignedOfferLetterJob::class]);
+        convertingWordLetters();
+        $offer = releasedForSigning(wordLetterToSign(['Dear ${candidate_name},']));
+        app(DeferredCallbackCollection::class)->invoke();
+        openLetterToSign($offer);
+
+        signTheOffer($offer)->assertSessionHasNoErrors();
+
+        Queue::assertNothingPushed();
+        expect(OfferAcceptance::query()->sole()->signed_letter_status)->toBe(OfferAcceptance::READY);
+        $this->get(app(OfferResponseService::class)->link($offer))->assertSee('Download your signed offer letter');
+    });
+
+    test('left to a queue worker that is no longer heard of, is made once the candidate opens the offer', function (): void {
+        config(['queue.default' => 'database']);
+        Queue::fake([ConvertOfferLetterJob::class]);
+        app(WorkerHeartbeat::class)->beat(collect(config('queue.workers'))->first(fn (string $queues): bool => str_contains($queues, 'documents')));
+        convertingWordLetters();
+        $offer = releasedForSigning(wordLetterToSign(['Dear ${candidate_name},']));
+        $this->travel(10)->minutes();
+
+        $this->get(app(OfferResponseService::class)->link($offer))->assertSee('Your offer letter is not ready to download yet.');
+
+        expect(OfferLetterConversion::query()->sole()->status)->toBe(OfferLetterConversion::ISSUED);
+        $this->get(app(OfferResponseService::class)->link($offer))->assertDontSee('not ready to download yet');
+    });
 
     test('that could not be signed keeps the acceptance and the signature', function (): void {
         Queue::fake([ConvertOfferLetterJob::class, MakeSignedOfferLetterJob::class]);

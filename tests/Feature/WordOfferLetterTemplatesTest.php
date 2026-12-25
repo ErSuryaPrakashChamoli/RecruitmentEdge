@@ -22,10 +22,12 @@ use App\Services\OfferService;
 use App\Services\Operations\ProductionPreflight;
 use App\Services\Tenancy\TenantStorage;
 use App\Services\WordToPdfConverter;
+use App\Services\WorkerHeartbeat;
 use Database\Seeders\RecruitmentReferenceDataSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
@@ -373,6 +375,49 @@ test('downloading a letter while its PDF is still being produced says so instead
         ->callAction('downloadOfferLetter')
         ->assertNotified('Offer letter being prepared')
         ->assertNoFileDownloaded();
+});
+
+// Owner, 2026-12-25: the live server has no queue worker, and a released letter stayed "being prepared".
+test('without a queue worker a released Word letter is converted right after the release page is sent, never in its request', function (): void {
+    config(['queue.default' => 'database']);
+    Queue::fake([ConvertOfferLetterJob::class]);
+    Process::fake();
+    $offer = offerForWordLetter();
+
+    app(OfferService::class)->moveTo($offer, OfferStatus::Released, $this->admin->employee);
+
+    $conversion = OfferLetterConversion::query()->sole();
+    expect($conversion->status)->toBe(OfferLetterConversion::PENDING);
+    Process::assertNothingRan();
+    Queue::assertNotPushed(ConvertOfferLetterJob::class);
+
+    app(DeferredCallbackCollection::class)->invoke();
+
+    expect($conversion->fresh()->status)->toBe(OfferLetterConversion::ISSUED)
+        ->and(OfferLetter::query()->where('offer_id', $offer->id)->sole()->issued_at->equalTo($conversion->requested_at))->toBeTrue();
+    Process::assertRan(fn (PendingProcess $process): bool => $process->timeout === 60);
+});
+
+test('a letter left to a queue worker that is no longer heard of is made once staff try to download it', function (): void {
+    config(['queue.default' => 'database']);
+    Queue::fake([ConvertOfferLetterJob::class]);
+    app(WorkerHeartbeat::class)->beat(collect(config('queue.workers'))->first(fn (string $queues): bool => str_contains($queues, 'documents')));
+    $offer = offerForWordLetter();
+    app(OfferService::class)->moveTo($offer, OfferStatus::Released, $this->admin->employee);
+    Queue::assertPushedOn('documents', ConvertOfferLetterJob::class);
+    $this->travel(10)->minutes();
+    Process::fake();
+
+    Livewire::test(EditOffer::class, ['record' => $offer->getRouteKey()])
+        ->callAction('downloadOfferLetter')
+        ->assertNotified('Offer letter being prepared');
+    app(DeferredCallbackCollection::class)->invoke();
+
+    expect(OfferLetterConversion::query()->sole()->status)->toBe(OfferLetterConversion::ISSUED);
+
+    Livewire::test(EditOffer::class, ['record' => $offer->getRouteKey()])
+        ->callAction('downloadOfferLetter')
+        ->assertFileDownloaded("offer-letter-{$offer->offer_code}-r1.pdf", contentType: 'application/pdf');
 });
 
 test('a Word letter that is not issued yet is downloaded as a PDF with the watermark, never as a Word file', function (OfferStatus $status): void {

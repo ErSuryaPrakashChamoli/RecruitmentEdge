@@ -7,7 +7,6 @@ use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Enums\RejectionCategory;
-use App\Jobs\MakeSignedOfferLetterJob;
 use App\Mail\CandidateOfferLink;
 use App\Models\AuditLog;
 use App\Models\Candidate;
@@ -262,6 +261,20 @@ class OfferResponseService
         return $letter !== null && (int) $letter->revision === $revision ? $letter : null;
     }
 
+    /**
+     * Where the candidate waits for their letter or their signed copy: has it made after the page where no worker would.
+     */
+    public function hurry(Offer $offer, ?OfferAcceptance $acceptance): void
+    {
+        if (($pending = $this->letters->pendingConversionFor($offer)) !== null) {
+            $this->letters->hurry($pending);
+        }
+
+        if ($acceptance !== null) {
+            $this->letters->hurrySigning($acceptance);
+        }
+    }
+
     public function position(Offer $offer): string
     {
         return $offer->designation?->name ?? $offer->candidateApplication->requisition?->designation?->name ?? 'your new role';
@@ -305,7 +318,7 @@ class OfferResponseService
                 ]);
 
                 if (self::isWord($letter)) {
-                    MakeSignedOfferLetterJob::dispatch($acceptance->id)->afterCommit();
+                    $this->letters->signSoon($acceptance->id);
                 }
             }, ['signature_sha256' => hash('sha256', $picture)]);
         } catch (Throwable $e) {
@@ -316,7 +329,7 @@ class OfferResponseService
 
         // A DomPDF letter is signed at once, so the candidate can take it with them; should that fail, it is tried again later.
         if ($acceptance instanceof OfferAcceptance && ! self::isWord($acceptance->letter)) {
-            rescue(fn () => $this->letters->makeSignedLetter($acceptance), fn () => MakeSignedOfferLetterJob::dispatch($acceptance->id));
+            rescue(fn () => $this->letters->makeSignedLetter($acceptance), fn () => $this->letters->signSoon($acceptance->id));
         }
     }
 

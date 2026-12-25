@@ -8,7 +8,6 @@ use App\Models\Candidate;
 use App\Services\Tenancy\TenantContext;
 use App\Services\Tenancy\TenantStorage;
 use Illuminate\Contracts\Filesystem\Filesystem;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -149,15 +148,7 @@ class MaskedResumes
      */
     public function maker(): string
     {
-        if (config('queue.default') === 'sync') {
-            return 'sync';
-        }
-
-        $since = now()->subMinutes(QueueHealthService::WORKER_SILENT_MINUTES);
-
-        return collect($this->workers->lastBeats())->contains(fn (?Carbon $beat, string $queues): bool => $beat !== null
-            && $beat->gt($since)
-            && in_array('documents', explode(',', $queues), true)) ? 'worker' : 'after-page';
+        return $this->workers->runnerOf('documents');
     }
 
     /**

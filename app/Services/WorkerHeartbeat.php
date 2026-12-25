@@ -36,6 +36,26 @@ class WorkerHeartbeat
     }
 
     /**
+     * Who does the work of a queue on this server: its 'worker', the page 'after-page' it has been sent when no worker
+     * serving that queue has been heard of lately (QueueHealthService::WORKER_SILENT_MINUTES), or the request itself with
+     * the 'sync' queue. A worker started by hand for one queue is not one of queue.workers, so it is not counted.
+     *
+     * @return 'worker'|'after-page'|'sync'
+     */
+    public function runnerOf(string $queue): string
+    {
+        if (config('queue.default') === 'sync') {
+            return 'sync';
+        }
+
+        $since = now()->subMinutes(QueueHealthService::WORKER_SILENT_MINUTES);
+
+        return collect($this->lastBeats())->contains(fn (?Carbon $beat, string $queues): bool => $beat !== null
+            && $beat->gt($since)
+            && in_array($queue, explode(',', $queues), true)) ? 'worker' : 'after-page';
+    }
+
+    /**
      * @return array<string, Carbon|null> every expected worker's queue list => its last beat
      */
     public function lastBeats(): array
