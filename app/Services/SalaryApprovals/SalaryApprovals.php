@@ -170,7 +170,7 @@ class SalaryApprovals
     }
 
     /**
-     * What may be written onto an offer whose salary is with the approvers or approved: everything but the salary.
+     * What may be written onto an offer whose salary is with the approvers: everything but the salary.
      *
      * @param  array<string, mixed>  $terms  as they would be saved
      * @return array<string, mixed>
@@ -182,9 +182,7 @@ class SalaryApprovals
         $wanted = OfferedSalary::fromArray([...$held->salary, ...Arr::only($terms, OfferedSalary::TERMS)]);
 
         if (! $wanted->isSameAs($held->current())) {
-            throw new DomainException($held->status === SalaryApprovalStatus::Pending
-                ? 'The salary is with the approvers, so it cannot change now. Take it back first, then change it.'
-                : 'The salary was approved, so the offer goes out with exactly that. Use "Change approved salary" if it has to be different: it then needs approval again.');
+            throw new DomainException('The salary is with the approvers, so it cannot change now. Take it back first, then change it.');
         }
 
         return Arr::except($terms, OfferedSalary::TERMS);

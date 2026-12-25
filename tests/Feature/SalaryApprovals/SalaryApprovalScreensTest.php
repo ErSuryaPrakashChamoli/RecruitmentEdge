@@ -251,10 +251,38 @@ test('the recruiter ends the approval on the offer to change the salary', functi
 
     Livewire::test(EditOffer::class, ['record' => $offer->id])
         ->assertActionHasLabel('takeSalaryBack', 'Change approved salary')
+        ->assertFormFieldDisabled('candidate_full_name')
+        ->assertFormFieldDisabled('candidate_email')
+        ->assertFormFieldDisabled('offer_letter_template_id')
+        ->assertFormFieldDisabled('offered_ctc')
+        ->assertFormFieldDisabled('offer_expiry')
+        ->assertFormFieldDisabled('expected_joining_date')
+        ->assertFormFieldDisabled('reporting_manager_id')
+        ->assertFormFieldDisabled('remarks')
+        ->assertActionHidden('customizeOfferLetter')
+        ->assertDontSee('Save changes')
         ->callAction('takeSalaryBack', data: ['reason' => 'The candidate wants more'])
-        ->assertNotified('You can change the salary now')
+        ->assertNotified('You can change the offer now')
+        ->assertFormFieldEnabled('offer_expiry')
+        ->assertFormFieldEnabled('remarks')
+        ->assertSee('Save changes')
         ->assertActionHidden('releaseOffer')
         ->assertActionVisible('sendSalaryForApproval');
+});
+
+test('an approved offer has no way to edit it or its letter in the list', function (): void {
+    levelsOfManagerAndFinance();
+    $approval = salaryOnItsWay();
+    $this->actingAs($this->recruiter);
+    Livewire::test(ListOffers::class)->assertTableActionVisible('edit', $approval->offer)->assertTableActionVisible('chooseOfferLetter', $approval->offer);
+
+    $offer = approvedInOneGo($approval)->offer;
+    $this->actingAs($this->recruiter);
+
+    Livewire::test(ListOffers::class)
+        ->assertTableActionHidden('edit', $offer->fresh())
+        ->assertTableActionHidden('chooseOfferLetter', $offer->fresh())
+        ->assertTableActionVisible('downloadOfferLetter', $offer->fresh());
 });
 
 test('an approver of two levels decides on the one on their screen only', function (): void {

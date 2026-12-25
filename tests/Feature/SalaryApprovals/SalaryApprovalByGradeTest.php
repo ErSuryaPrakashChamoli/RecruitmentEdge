@@ -60,14 +60,12 @@ test('an approver who changes the salary sees it worked out for the grade of the
     expect($this->approval->refresh()->offer->breakup()->row('grade_allowance')['monthly'])->toEqual(2400);
 });
 
-test('once a salary is approved, only another grade is refused, not a save with the same one', function (): void {
+test('once a salary is approved, nothing on the offer can change, the grade included', function (): void {
     app(SalaryApprovalService::class)->approve($this->approval->currentStep(), $this->finance);
     $offer = Offer::query()->sole();
     // The approved salary stays as it was approved, whatever happens to the structure.
     $this->structure->update(['components' => array_replace_recursive($this->structure->components, [0 => ['value' => 40]])]);
 
-    app(OfferService::class)->updateTerms($offer, ['humiq_grade_code' => 'G2', 'humiq_level_code' => 'L1', 'offered_ctc' => 600000]);
-    expect($offer->refresh())->humiq_level_code->toBe('L1')->breakup()->row('basic')->monthly->toEqual(25000);
-
-    expect(fn () => app(OfferService::class)->updateTerms($offer, ['humiq_grade_code' => 'G1']))->toThrow(DomainException::class, 'The salary was approved');
+    expect(fn () => app(OfferService::class)->updateTerms($offer, ['humiq_grade_code' => 'G1']))->toThrow(DomainException::class, 'The salary was approved')
+        ->and($offer->refresh()->breakup()->row('basic')['monthly'])->toEqual(25000);
 });

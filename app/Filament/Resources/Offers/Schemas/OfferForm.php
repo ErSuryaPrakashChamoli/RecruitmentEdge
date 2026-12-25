@@ -211,7 +211,7 @@ class OfferForm
             ->visible(fn (Get $get, ?Model $record): bool => $candidate($get, $record) !== null)
             ->description(fn (Get $get, ?Model $record): string => $isLocked($get, $record) && ! ($record instanceof Offer && ! $record->termsAreEditable())
                 ? 'Check these against the candidate\'s papers. Only whoever recruits the candidate can change them.'
-                : 'Check these against the candidate\'s papers: the letter is written with them. What you put right here is saved to the candidate too.')
+                : 'Check these against the candidate\'s papers: the letter is written with them.'.($record instanceof Offer && $record->isLockedByApproval() ? '' : ' What you put right here is saved to the candidate too.'))
             ->schema([
                 NameInput::make('candidate_full_name')
                     ->label('Full name')
@@ -380,7 +380,7 @@ class OfferForm
             ->description(fn (?Offer $record): string => match ($approval($record)?->status) {
                 SalaryApprovalStatus::Pending => 'The salary is '.SalaryApprovals::whereItWaits($approval($record)).'. Until it is approved, only the approvers can change it.',
                 SalaryApprovalStatus::Approved => $record->termsAreEditable()
-                    ? 'The salary is approved'.($approval($record)->isRevised() ? ', with changes by the approvers' : '').'. Use "Release Offer" to send it to the candidate with exactly this salary.'
+                    ? 'The salary is approved'.($approval($record)->isRevised() ? ', with changes by the approvers' : '').'. Use "Release Offer" to send it to the candidate. Nothing on this offer can change now; if something has to, use "Change approved salary", and it needs approval again.'
                     : 'The offer went out with the approved salary.',
                 SalaryApprovalStatus::SentBack => 'The salary was sent back. Change it below and save, then use "Send salary for approval" again.',
                 default => 'The salary has to be approved before the offer can go to the candidate. Use "Send salary for approval".',

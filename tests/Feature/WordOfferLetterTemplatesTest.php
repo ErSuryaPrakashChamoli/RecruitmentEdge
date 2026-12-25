@@ -388,11 +388,27 @@ test('a Word letter that is not issued yet is downloaded as a PDF with the water
     $this->standard->update(['watermark' => false]);
     $without = $letters->pdfFor($offer->fresh())['pdf'];
 
-    if ($directory = getenv('LETTER_OUT')) {
-        file_put_contents("{$directory}/draft.pdf", $withWatermark);
-    }
-
     expect($withWatermark)->toStartWith('%PDF')
         ->and(substr_count($withWatermark, '/Subtype /Image'))->toBe(substr_count($without, '/Subtype /Image') + 1)
         ->and(AuditLog::query()->where('action', 'offer_letter_downloaded')->where('auditable_id', $offer->id)->sole()->changes['format'])->toBe('pdf');
 })->with([OfferStatus::Draft, OfferStatus::Initiated]);
+
+test('a download does not wait long for LibreOffice, and a letter that cannot be made says so', function (): void {
+    Process::fake();
+    $offer = offerForWordLetter();
+    app(OfferLetterIssuanceService::class)->pdfFor($offer);
+    Process::assertRan(fn (PendingProcess $process): bool => $process->timeout === 25);
+
+    app()->instance(WordToPdfConverter::class, new class extends WordToPdfConverter
+    {
+        public function convert(string $docxPath): string
+        {
+            throw new RuntimeException('The letter is broken.');
+        }
+    });
+
+    Livewire::test(EditOffer::class, ['record' => $offer->getRouteKey()])
+        ->callAction('downloadOfferLetter')
+        ->assertNotified('Offer letter not made')
+        ->assertNoFileDownloaded();
+});

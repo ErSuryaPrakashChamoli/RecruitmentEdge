@@ -80,14 +80,14 @@ final class SalaryApprovalActions
             ->color('gray')
             ->visible(fn (Action $action): bool => ($request = $action->evaluate($approval)) !== null && (bool) auth()->user()?->can('takeBack', $request))
             ->modalDescription(fn (Action $action): string => $isApproved($action)
-                ? 'The approval ends here. You can then change the salary, and it needs approval again from the first level.'
+                ? 'The approval ends here. You can then change the salary and everything else on the offer, and it needs approval again from the first level.'
                 : 'It leaves the approvers. You can then change it and send it again from the first level.')
             ->schema([Textarea::make('reason')->label('Why')->required()->rows(2)->maxLength(500)])
             ->modalSubmitActionLabel(fn (Action $action): string => $isApproved($action) ? 'End the approval' : 'Take it back')
             ->action(function (Action $action, array $data) use ($approval): void {
                 self::guarded('Not taken back', fn () => app(SalaryApprovalService::class)->takeBack($action->evaluate($approval), auth()->user(), $data['reason']));
                 $action->getRecord()?->unsetRelation('salaryApprovals');
-                Notification::make()->title('You can change the salary now')->success()->send();
+                Notification::make()->title('You can change the offer now')->success()->send();
             });
     }
 

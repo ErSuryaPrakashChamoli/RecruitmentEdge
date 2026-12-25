@@ -118,6 +118,15 @@ class Offer extends Model
     }
 
     /**
+     * Whether the offer waits to go out exactly as the approvers agreed to it: until then nothing on it changes (owner,
+     * 2026-12-25). Taking the approved salary back opens it again.
+     */
+    public function isLockedByApproval(): bool
+    {
+        return $this->termsAreEditable() && $this->latestSalaryApproval()?->status === SalaryApprovalStatus::Approved;
+    }
+
+    /**
      * @return array<int, string>
      */
     public function auditRedactedAttributes(): array
