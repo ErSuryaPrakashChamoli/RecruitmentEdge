@@ -55,17 +55,19 @@ test('a structure can be made from a starting point for certain positions', func
         ->variable->toBe(['in_ctc' => false]);
 });
 
-test('a consultant\'s structure on commission starts from referral fees less TDS, and is marked as commission basis', function (): void {
+test('a consultant\'s structure on commission starts from referral fees less TDS, is marked as commission basis and applies to consultants', function (): void {
     Livewire::test(CreateSalaryStructure::class)
-        ->fillForm(['name' => 'Consultants on commission', 'applies_to' => ['employment_types' => [EmploymentType::Consultant->value]]])
+        ->fillForm(['name' => 'Consultants on commission'])
         ->set('data.start_from', 'consultant_commission')
         ->assertSet('data.pay_basis', PayBasis::Commission->value)
+        ->assertSet('data.applies_to.employment_types', [EmploymentType::Consultant->value])
         ->call('create')
         ->assertHasNoFormErrors();
 
     $structure = SalaryStructure::query()->sole();
 
     expect($structure->pay_basis)->toBe(PayBasis::Commission)
+        ->and($structure->applies_to)->toBe(['employment_types' => [EmploymentType::Consultant->value]])
         ->and(array_column($structure->components, 'key'))->toBe(['business_per_month', 'commission_percent', 'referral_fees', 'tds'])
         ->and(array_filter($structure->statutory, fn (array $item): bool => (bool) ($item['on'] ?? false)))->toBe([]);
 });

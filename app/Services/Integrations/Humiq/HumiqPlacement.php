@@ -18,10 +18,12 @@ use Illuminate\Support\Carbon;
  * RMS sends, so what is shown is what goes.
  *
  * The company is the one chosen on the offer, else the only one, else the one named like the organisation. The salary
- * structure is the one chosen on the offer, else the only one that applies, else the one the administrator linked to the
- * RMS structure the offer's breakup was made with. The shift is the joining's, else the offer's, else the requisition's;
- * the employee category, team, cost centre and the like are chosen on the offer and carried to the joining, where they can
- * still be changed. A consultant is hired as a consultant, and has no salary structure.
+ * structure follows the RMS structure chosen on the offer (owner, 2026-12-25: one place to choose it): while the offer can
+ * still change, the one the administrator linked to its RMS structure where that applies; else the one chosen in the
+ * hand-over window (or on an offer made before), else the only one that applies, else the linked one. The shift is the
+ * joining's, else the offer's, else the requisition's; the employee category, team, cost centre and the like are chosen on
+ * the offer and carried to the joining, where they can still be changed. A consultant is hired as a consultant, paid by
+ * the consultants' structure as an employee is by theirs.
  */
 final readonly class HumiqPlacement
 {
@@ -90,9 +92,10 @@ final readonly class HumiqPlacement
 
         $structures = $lists->structureOptions($codes, $currency, $date);
         $only = count($structures) === 1 ? (string) array_key_first($structures) : null;
-        $linked = count($structures) > 1 ? self::linkedStructure($offer) : null;
+        $linked = $structures !== [] ? self::linkedStructure($offer) : null;
         $applies = fn (?string $code): bool => $code !== null && isset($structures[$code]) && $lists->structureProblem($code, $codes, $currency, $date) === null;
         $structure = match (true) {
+            $offer->termsAreEditable() && $applies($linked) => $linked,
             filled($offer->humiq_structure_code) => (string) $offer->humiq_structure_code,
             $applies($only) => $only,
             $applies($linked) => $linked,

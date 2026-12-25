@@ -8,11 +8,14 @@ use App\Enums\SalaryApprovalStepStatus;
 use App\Events\SalaryApprovalMoved;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
+use App\Models\OfferRevision;
 use App\Models\SalaryApproval;
 use App\Models\SalaryApprovalStep;
 use App\Models\User;
 use App\Services\Lifecycle\RowLock;
+use App\Services\OfferPosition;
 use App\Services\OfferService;
+use App\Services\Salary\OfferSalary;
 use Closure;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +30,7 @@ final class SalaryApprovalService
     public function __construct(
         private readonly SalaryApprovals $approvals,
         private readonly OfferService $offers,
+        private readonly OfferSalary $salary,
     ) {}
 
     /**
@@ -40,6 +44,12 @@ final class SalaryApprovalService
             $before = $approval->current();
             $salary = $pay === [] ? $before : $this->offers->changeProposedSalary($approval, $pay);
             $isChanged = ! $salary->isSameAs($before);
+            // Sent before a consultant was kept to the consultants' structures (owner, 2026-12-25): never approved so.
+            $position = OfferPosition::forTerms($approval->offer->candidateApplication, OfferRevision::termsOf($approval->revision ?? $approval->offer));
+
+            if (($problem = $this->salary->wrongStructure($salary->breakup?->structureId, $position)) !== null) {
+                throw new DomainException($problem);
+            }
 
             if ($isChanged && blank($remarks)) {
                 throw new DomainException('Say why you changed the salary, so that the recruiter and the next level know.');

@@ -33,9 +33,11 @@ class HumiqPlacementFields
     /**
      * @param  bool  $matching  also ask for the HumIQ record of each RMS value HumIQ does not know (hand-over window)
      * @param  bool  $withCompany  the offer form asks for the company with the letter instead (company())
+     * @param  bool  $withStructure  the offer form chooses the RMS salary structure alone, and HumIQ's follows from it
+     *                               (owner, 2026-12-25: one place to choose it); the hand-over window still asks for it
      * @return array<int, Select|TextEntry>
      */
-    public static function make(bool $matching = false, bool $withCompany = true): array
+    public static function make(bool $matching = false, bool $withCompany = true, bool $withStructure = true): array
     {
         return [
             // First, because every other list depends on it.
@@ -51,13 +53,7 @@ class HumiqPlacementFields
                 ->placeholder('Not set')
                 ->required(fn (Get $get, ?Model $record): bool => self::needed('level', $get, $record)),
             ...($matching ? array_map(fn (string $list, Select $select): Select => $select->required(fn (Get $get, ?Model $record): bool => self::needed($list, $get, $record)), array_keys(HumiqLists::ON_JOINING), self::onJoining()) : []),
-            self::select('humiq_structure_code', HumiqLists::STRUCTURE)
-                ->visible(fn (): bool => (self::lists()?->entries(HumiqLists::STRUCTURE) ?? []) !== [])
-                ->options(fn (Get $get, ?Model $record): array => self::placement($get, $record)->structures ?? [])
-                ->helperText(fn (Get $get, ?Model $record): string => ($placement = self::placement($get, $record))?->structureProblem()
-                    ?? $placement?->structureNote()
-                    ?? 'HumIQ splits the yearly CTC with this structure. Only those that apply to this person on the joining date are listed.')
-                ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ($placement = self::placement($get, $record)) !== null && count($placement->structures) > 1 && $placement->structure === null),
+            ...($withStructure ? [self::structure()] : []),
             TextEntry::make('humiq_receives')
                 ->label('What HumIQ receives')
                 ->columnSpanFull()
@@ -66,6 +62,20 @@ class HumiqPlacementFields
                 ->state(fn (Get $get, ?Model $record): array => self::placement($get, $record)?->summary() ?? [])
                 ->placeholder('Choose the application first.'),
         ];
+    }
+
+    /**
+     * HumIQ's salary structure, chosen in the hand-over window where the RMS structure links none that applies.
+     */
+    private static function structure(): Select
+    {
+        return self::select('humiq_structure_code', HumiqLists::STRUCTURE)
+            ->visible(fn (): bool => (self::lists()?->entries(HumiqLists::STRUCTURE) ?? []) !== [])
+            ->options(fn (Get $get, ?Model $record): array => self::placement($get, $record)->structures ?? [])
+            ->helperText(fn (Get $get, ?Model $record): string => ($placement = self::placement($get, $record))?->structureProblem()
+                ?? $placement?->structureNote()
+                ?? 'HumIQ splits the yearly CTC with this structure. Only those that apply to this person on the joining date are listed.')
+            ->required(fn (Get $get, ?Model $record): bool => $record instanceof CandidateJoining && ($placement = self::placement($get, $record)) !== null && count($placement->structures) > 1 && $placement->structure === null);
     }
 
     /**

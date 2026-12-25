@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Offers\Schemas;
 
+use App\Enums\EmploymentType;
 use App\Enums\SalaryCalculation;
 use App\Enums\SalaryComponentType;
 use App\Enums\StatutoryItem;
@@ -121,26 +122,40 @@ class OfferSalaryFields
         return $record instanceof Offer && ! $record->termsAreEditable() && ! $revision;
     }
 
+    /**
+     * The one place the salary structure is chosen (owner, 2026-12-25): HumIQ's follows from it (HumiqPlacement). Only the
+     * structures that may pay the position are offered, the consultants' for a consultant (SalaryStructure::suits()).
+     */
     private static function structure(): Select
     {
-        $options = fn (?Model $record): array => SalaryStructure::query()
+        $options = fn (Get $get, ?Model $record): array => SalaryStructure::query()
             ->where(fn ($query) => $query->where('is_active', true)->when($record instanceof Offer ? $record->salary_structure_id : null, fn ($query, int $chosen) => $query->orWhere('id', $chosen)))
             ->orderBy('name')
             ->get()
+            ->filter(fn (SalaryStructure $structure): bool => $structure->suits(self::position($get, $record)->employmentType))
             ->mapWithKeys(fn (SalaryStructure $structure): array => [$structure->id => $structure->name.($structure->is_active ? '' : ' (not in use any more)')])
             ->all();
+        $isConsultant = fn (Get $get, ?Model $record): bool => self::position($get, $record)->employmentType === EmploymentType::Consultant->value;
 
         return Select::make('salary_structure_id')
             ->label('Salary structure')
             ->options($options)
             ->placeholder(fn (Get $get, ?Model $record): string => ($automatic = SalaryStructure::for(self::position($get, $record))) !== null ? "Automatic: {$automatic->name}" : 'Choose')
-            ->helperText(function (Get $get, ?Model $record) use ($options): string {
-                $chosen = filled($get('salary_structure_id')) && array_key_exists((int) $get('salary_structure_id'), $options($record)) ? SalaryStructure::query()->find($get('salary_structure_id')) : null;
+            ->helperText(function (Get $get, ?Model $record) use ($options, $isConsultant): string {
+                if ($isConsultant($get, $record) && $options($get, $record) === []) {
+                    return OfferSalary::NO_CONSULTANT_STRUCTURE;
+                }
+
+                $chosen = filled($get('salary_structure_id')) && array_key_exists((int) $get('salary_structure_id'), $options($get, $record)) ? SalaryStructure::query()->find($get('salary_structure_id')) : null;
                 $inUse = $chosen ?? SalaryStructure::for(self::position($get, $record));
 
-                return ($inUse !== null ? "{$inUse->pay_basis->label()}. " : '').'The structure for this position is taken by itself. Choose another only for this person.';
+                return ($inUse !== null ? "{$inUse->pay_basis->label()}. " : '')
+                    .($isConsultant($get, $record) ? 'Only the structures made for consultants are listed. ' : '')
+                    .'The structure for this position is taken by itself. Choose another only for this person. HumIQ gets the structure linked to it.';
             })
-            ->visible(fn (Get $get, ?Model $record): bool => count($options($record)) > 1 || filled($get('salary_structure_id')) || SalaryStructure::for(self::position($get, $record)) === null)
+            ->visible(fn (Get $get, ?Model $record): bool => count($options($get, $record)) > 1 || filled($get('salary_structure_id')) || SalaryStructure::for(self::position($get, $record)) === null)
+            ->required(fn (Get $get, ?Model $record): bool => $isConsultant($get, $record) && SalaryStructure::for(self::position($get, $record)) === null)
+            ->validationMessages(['required' => 'Choose the consultant\'s salary structure.'])
             ->live();
     }
 
@@ -425,7 +440,8 @@ class OfferSalaryFields
                 'breakup' => null,
                 'variable' => null,
                 'stays' => $salary->staysAsReleased($offer, $terms),
-                'problem' => $structure?->addsUp() ? 'Enter the amounts for this person to see the salary breakup. The CTC is added up from them.' : 'Enter the CTC to see the salary breakup.',
+                'problem' => $salary->structureProblem($terms['salary_structure_id'], $position)
+                    ?? ($structure?->addsUp() ? 'Enter the amounts for this person to see the salary breakup. The CTC is added up from them.' : 'Enter the CTC to see the salary breakup.'),
                 'location' => $position->locationId !== null ? Location::withTrashed()->find($position->locationId) : null,
                 'on' => filled($terms['expected_joining_date']) ? CarbonImmutable::parse($terms['expected_joining_date'])->toDateString() : MetricPeriod::now()->toDateString(),
             ];

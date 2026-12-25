@@ -19,6 +19,7 @@ use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqLists;
+use App\Services\Integrations\Humiq\HumiqPlacement;
 use App\Services\OfferService;
 use App\Services\Salary\OfferSalary;
 use App\Services\Tenancy\TenantContext;
@@ -400,22 +401,28 @@ test('the hand-over window reads the lists again first when they are old', funct
         ->assertMountedActionModalSee('New this week (NEW)');
 });
 
-test('the offer form offers only the salary structures that apply, and keeps the choice', function (): void {
+test('the offer form chooses the salary structure in one place, and HumIQ gets the one linked to it', function (): void {
     humiqListsStored([...humiqListsStructuresByGrade()]);
     $offer = HumiqWorld::readyForHandover()->offer;
     $requisition = $offer->candidateApplication->requisition;
     lifecycleFixture(fn () => $offer->forceFill(['status' => OfferStatus::Draft, 'accepted_at' => null, 'location_id' => $requisition->location_id, 'designation_id' => $requisition->designation_id])->save());
+    $junior = SalaryStructure::factory()->create(['name' => 'Junior', 'humiq_structure_code' => 'JUNIOR']);
+    SalaryStructure::factory()->default()->create(['name' => 'Everybody', 'humiq_structure_code' => 'STANDARD']);
     $this->actingAs($this->humiq->admin);
 
+    // Owner, 2026-12-25: there were two places to choose a structure; HumIQ's now follows the one chosen for RMS.
     Livewire::test(EditOffer::class, ['record' => $offer->getRouteKey()])
         ->assertSee('Salary in HumIQ')
-        ->fillForm(['humiq_grade_code' => 'G1'])
-        ->assertFormFieldExists('humiq_structure_code', checkFieldUsing: fn ($field): bool => array_keys($field->getOptions()) === ['JUNIOR', 'STANDARD'])
-        ->fillForm(['humiq_structure_code' => 'JUNIOR'])
+        ->assertFormFieldDoesNotExist('humiq_structure_code')
+        ->fillForm(['humiq_grade_code' => 'G1', 'salary_structure_id' => $junior->id])
+        ->assertSee('Salary structure: Junior staff')
         ->call('save')
         ->assertHasNoErrors();
 
-    expect($offer->fresh())->humiq_grade_code->toBe('G1')->humiq_structure_code->toBe('JUNIOR')
+    $offer->refresh();
+
+    expect($offer)->humiq_grade_code->toBe('G1')->humiq_structure_code->toBeNull()->salary_structure_id->toBe($junior->id)
+        ->and(HumiqPlacement::of($offer, app(HumiqCatalogues::class)->lists())->structure)->toBe('JUNIOR')
         ->and(IntegrationOutboxEvent::query()->exists())->toBeFalse();
 });
 

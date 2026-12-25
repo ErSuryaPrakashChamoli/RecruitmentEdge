@@ -173,8 +173,8 @@ class OfferForm
                 Section::make('Salary in HumIQ')
                     ->columns(['default' => 1, 'md' => 2])
                     ->visible(HumiqPlacementFields::available(...))
-                    ->description('Choose from HumIQ\'s own lists, so HumIQ works out the salary from the same details. Anything left open here can be settled when you hand the person over.')
-                    ->schema(HumiqPlacementFields::make(withCompany: false)),
+                    ->description('Choose from HumIQ\'s own lists, so HumIQ works out the salary from the same details. HumIQ\'s salary structure is the one linked to the salary structure above; anything left open here is settled when you hand the person over.')
+                    ->schema(HumiqPlacementFields::make(withCompany: false, withStructure: false)),
                 Textarea::make('remarks')
                     ->columnSpanFull(),
                 Checkbox::make('details_checked')
