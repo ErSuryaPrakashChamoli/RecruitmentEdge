@@ -53,7 +53,7 @@ final class OfferLetterDetails
         'probation_period' => ['label' => 'Probation period', 'unit' => 'month', 'max' => 24, 'type' => OfferLetterType::Employment],
         'probation_notice_period' => ['label' => 'Notice during probation', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Employment],
         'notice_period' => ['label' => 'Notice after confirmation', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Employment],
-        'payment_timeline' => ['label' => 'Referral fees paid within', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Consultant],
+        'payment_timeline' => ['label' => 'Fees paid within', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Consultant],
         'engagement_notice_period' => ['label' => 'Notice to end the engagement', 'unit' => 'day', 'max' => 365, 'type' => OfferLetterType::Consultant],
         'reporting_time' => ['label' => 'Reporting time on the first day', 'example' => 'e.g. 10:00 AM'],
         'reporting_place' => ['label' => 'Where to report, or whom to ask for'],
@@ -210,7 +210,7 @@ final class OfferLetterDetails
         $blank = array_map(fn (string $key): string => self::FIELDS[$key]['label'], array_keys($this->of($offer, $template), null, true));
         $namesCategory = array_intersect(array_keys(OfferLetterRenderer::CATEGORY_TAGS), self::tagsIn($template, $offer->offer_letter_body)) !== [];
 
-        return $namesCategory && $renderer->categoryOf($offer) === null ? ['Consultant category', ...$blank] : $blank;
+        return $namesCategory && $renderer->categoryOf($offer) === null ? ['Category', ...$blank] : $blank;
     }
 
     /**

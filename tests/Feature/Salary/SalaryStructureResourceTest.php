@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\EmploymentType;
+use App\Enums\PayBasis;
 use App\Filament\Resources\SalaryStructures\Pages\CreateSalaryStructure;
 use App\Filament\Resources\SalaryStructures\Pages\EditSalaryStructure;
 use App\Filament\Resources\SalaryStructures\Pages\ListSalaryStructures;
@@ -51,6 +53,21 @@ test('a structure can be made from a starting point for certain positions', func
         ->pf->toMatchArray(['on' => true])
         ->gratuity->toMatchArray(['on' => true, 'in_ctc' => true])
         ->variable->toBe(['in_ctc' => false]);
+});
+
+test('a consultant\'s structure on commission starts from referral fees less TDS, and is marked as commission basis', function (): void {
+    Livewire::test(CreateSalaryStructure::class)
+        ->fillForm(['name' => 'Consultants on commission', 'applies_to' => ['employment_types' => [EmploymentType::Consultant->value]]])
+        ->set('data.start_from', 'consultant_commission')
+        ->assertSet('data.pay_basis', PayBasis::Commission->value)
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $structure = SalaryStructure::query()->sole();
+
+    expect($structure->pay_basis)->toBe(PayBasis::Commission)
+        ->and(array_column($structure->components, 'key'))->toBe(['business_per_month', 'commission_percent', 'referral_fees', 'tds'])
+        ->and(array_filter($structure->statutory, fn (array $item): bool => (bool) ($item['on'] ?? false)))->toBe([]);
 });
 
 test('an administrator builds a structure of their own from an empty list', function (): void {

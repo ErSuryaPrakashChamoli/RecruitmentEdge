@@ -50,7 +50,7 @@ test('the guide lists every placeholder once, tables and pictures apart from wor
     expect($byKind[OfferLetterPlaceholderGuide::TABLES])->toBe(['salary_breakup', 'salary_annexure', 'signatures', 'consultant_categories'])
         ->and($byKind[OfferLetterPlaceholderGuide::PICTURES])->toBe(['company_logo', 'candidate_signature'])
         ->and([...$byKind[OfferLetterPlaceholderGuide::WORDS], ...$byKind[OfferLetterPlaceholderGuide::TABLES], ...$byKind[OfferLetterPlaceholderGuide::PICTURES]])->toEqualCanonicalizing(array_keys(OfferLetterRenderer::MERGE_TAGS))
-        ->and(array_column($groups, 'title'))->toBe(['Candidate', 'Position', 'Offer and dates', 'Pay', 'Terms of joining', 'Consultant engagement', 'Signing', 'Company']);
+        ->and(array_column($groups, 'title'))->toBe(['Candidate', 'Position', 'Offer and dates', 'Pay', 'Terms of joining', 'Category and target', 'Consultant engagement', 'Signing', 'Company']);
 });
 
 test('the guide page shows each kind with its rules and the placeholders to copy', function (): void {

@@ -135,16 +135,15 @@ class OfferForm
                             ->afterStateUpdated(HumiqPlacementFields::dropWhatNoLongerApplies(...)),
                     ]),
                 self::handOver(),
-                // A consultant is paid referral fees by category: no CTC, breakup or salary approval.
+                // A consultant is paid by a salary structure too, the one made for consultants (owner, 2026-12-24).
                 Section::make('Compensation')
                     ->columns(['default' => 1, 'md' => 2])
                     ->disabled(self::salaryIsLocked(...))
-                    ->visible(fn (Get $get): bool => ! self::isConsultant($get))
                     ->description(OfferCompensationFields::definition(...))
                     ->schema(OfferCompensationFields::make()),
                 Section::make('Salary breakup')
                     ->disabled(self::salaryIsLocked(...))
-                    ->visible(fn (Get $get, ?Offer $record): bool => ! self::isConsultant($get) && OfferSalaryFields::visible($record))
+                    ->visible(fn (?Offer $record): bool => OfferSalaryFields::visible($record))
                     ->description(OfferSalaryFields::description(...))
                     ->schema(OfferSalaryFields::make()),
                 Section::make('Timeline')
@@ -171,12 +170,10 @@ class OfferForm
                     ->description('What is shown in grey goes into the letter by itself. Type only what is different for this person.')
                     ->schema(LetterDetailFields::forOffer()),
                 // Last, because it follows from everything above. It can still be changed after release: it is no offer term.
-                Section::make(fn (Get $get): string => self::isConsultant($get) ? 'Grade in HumIQ' : 'Salary in HumIQ')
+                Section::make('Salary in HumIQ')
                     ->columns(['default' => 1, 'md' => 2])
                     ->visible(HumiqPlacementFields::available(...))
-                    ->description(fn (Get $get): string => self::isConsultant($get)
-                        ? 'Choose from HumIQ\'s own lists. Anything left open here can be settled when you hand the consultant over.'
-                        : 'Choose from HumIQ\'s own lists, so HumIQ works out the salary from the same details. Anything left open here can be settled when you hand the candidate over.')
+                    ->description('Choose from HumIQ\'s own lists, so HumIQ works out the salary from the same details. Anything left open here can be settled when you hand the person over.')
                     ->schema(HumiqPlacementFields::make(withCompany: false)),
                 Textarea::make('remarks')
                     ->columnSpanFull(),
@@ -190,7 +187,7 @@ class OfferForm
                     ->columnSpanFull(),
                 // The offer's own remarks stay inside; this goes to the approvers with the salary.
                 Section::make('Send for approval')
-                    ->visible(fn (string $operation, Get $get): bool => $operation === 'create' && app(SalaryApprovals::class)->areNeededFor(OfferLetterType::of($get('letter_type'))))
+                    ->visible(fn (string $operation): bool => $operation === 'create' && app(SalaryApprovals::class)->areNeeded())
                     ->description('The approvers see the whole salary above and can change it. You send the offer to the candidate once the last level has approved it.')
                     ->schema([
                         SalaryApprovalTrail::make(fn () => null),
@@ -244,8 +241,8 @@ class OfferForm
     }
 
     /**
-     * What kind of letter the person gets, which one, from which company, and for a consultant the category they are
-     * engaged in: chosen first, because the rest of the form follows from it (owner, 2026-12-23).
+     * What kind of letter the person gets, which one, from which company, and the category with its target (every offer
+     * has one since 2026-12-24, owner): chosen first, because the rest of the form follows from it (owner, 2026-12-23).
      */
     private static function letter(): Section
     {
@@ -261,19 +258,15 @@ class OfferForm
                     ->default(OfferLetterType::Employment->value)
                     ->required()
                     ->columnSpanFull()
-                    // A salary already with the approvers, or approved, is not taken away by turning the offer into an engagement.
+                    // The type decides the employment type, and so the salary structure: not changed under a salary with the approvers or approved.
                     ->disabled(fn (?Offer $record): bool => $termsLocked($record) || self::salaryIsLocked($record))
-                    ->helperText(fn (?Offer $record): ?string => ! $termsLocked($record) && self::salaryIsLocked($record) ? 'The salary is with the approvers or approved, so this stays an employment offer.' : null)
+                    ->helperText(fn (?Offer $record): ?string => ! $termsLocked($record) && self::salaryIsLocked($record) ? 'The salary is with the approvers or approved, so the type stays as it is.' : null)
                     ->live()
                     ->afterStateUpdated(function (Get $get, Set $set, ?Offer $record): void {
                         $type = OfferLetterType::of($get('letter_type'));
 
                         if (filled($get('offer_letter_template_id')) && ! array_key_exists((int) $get('offer_letter_template_id'), OfferLetterTemplate::options($type))) {
                             $set('offer_letter_template_id', null);
-                        }
-
-                        if ($type === OfferLetterType::Employment) {
-                            $set('consultant_category_id', null);
                         }
 
                         self::takeTheLettersCompany($get, $set, $record);
@@ -290,17 +283,17 @@ class OfferForm
                 HumiqPlacementFields::company()
                     ->disabled($termsLocked),
                 Select::make('consultant_category_id')
-                    ->label('Consultant category')
+                    ->label('Category')
                     ->options(fn (?Offer $record): array => ConsultantCategory::options($record?->consultant_category_id))
-                    ->visible(fn (Get $get): bool => self::isConsultant($get))
-                    ->required(fn (Get $get): bool => self::isConsultant($get))
+                    // Every offer names one (owner, 2026-12-24), once there is one to choose.
+                    ->required(fn (?Offer $record): bool => ConsultantCategory::options($record?->consultant_category_id) !== [])
                     ->disabled($termsLocked)
                     ->searchable()
                     ->live()
                     ->helperText(fn (Get $get): string => match (true) {
-                        ($category = filled($get('consultant_category_id')) ? ConsultantCategory::query()->find($get('consultant_category_id')) : null) !== null => 'Target '.$category->targetInWords().'; referral fee '.$category->referral_fee.' '.$category->referral_fee_basis.'.',
-                        ConsultantCategory::options() === [] => 'There is no category yet. Someone who manages the offer letters adds them under Consultant Categories.',
-                        default => 'Its target and referral fee go into the letter.',
+                        ($category = filled($get('consultant_category_id')) ? ConsultantCategory::query()->find($get('consultant_category_id')) : null) !== null => 'Target '.$category->targetInWords().'.',
+                        ConsultantCategory::options() === [] => 'There is no category yet. Someone who manages the offer letters adds them under Categories.',
+                        default => 'Its target goes into the letter.',
                     }),
             ]);
     }

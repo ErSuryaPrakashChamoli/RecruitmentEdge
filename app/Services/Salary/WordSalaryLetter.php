@@ -192,9 +192,9 @@ class WordSalaryLetter extends TemplateProcessor
     }
 
     /**
-     * Puts the table of every consultant category, with its target and referral fee, where the placeholder is.
+     * Puts the table of every category, with its target, where the placeholder is.
      *
-     * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $rows  as ConsultantCategory::letterRows() gives them
+     * @param  list<array{0: string, 1: string, 2: string}>  $rows  as ConsultantCategory::letterRows() gives them
      */
     public function putCategories(string $placeholder, array $rows): void
     {
@@ -335,12 +335,12 @@ class WordSalaryLetter extends TemplateProcessor
     }
 
     /**
-     * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $rows
+     * @param  list<array{0: string, 1: string, 2: string}>  $rows
      */
     private function categoriesTable(array $rows): Table
     {
         $table = new Table(self::TABLE_STYLE);
-        $widths = [2100, 2500, 2700, 2300];
+        $widths = [2700, 3100, 3800];
 
         $table->addRow(null, ['tblHeader' => true, 'cantSplit' => true]);
 
@@ -358,7 +358,7 @@ class WordSalaryLetter extends TemplateProcessor
 
         if ($rows === []) {
             $table->addRow(null, ['cantSplit' => true]);
-            $table->addCell(array_sum($widths), ['gridSpan' => 4])->addText(ConsultantCategory::NONE_YET, ['size' => 9, 'color' => '475569']);
+            $table->addCell(array_sum($widths), ['gridSpan' => 3])->addText(ConsultantCategory::NONE_YET, ['size' => 9, 'color' => '475569']);
         }
 
         return $table;

@@ -85,7 +85,6 @@ class OfferLetterTemplateForm
                             ->label('Add the salary breakup')
                             ->helperText('As an annexure on a page of its own. Not added when the letter has the "Salary breakup" or "Annexure A" tag.')
                             ->default(true)
-                            ->visible(fn (Get $get): bool => OfferLetterType::of($get('letter_type')) === OfferLetterType::Employment)
                             ->inline(false),
                     ]),
                 PositionFields::section('Who gets this letter', 'letter'),
@@ -127,7 +126,8 @@ class OfferLetterTemplateForm
                                     }
                                 }
                             })
-                            ->saveUploadedFileUsing(fn (TemporaryUploadedFile $file): string => LetterLogo::store((string) $file->getRealPath())),
+                            ->saveUploadedFileUsing(fn (TemporaryUploadedFile $file): string => LetterLogo::store((string) $file->getRealPath()))
+                            ->preventFilePathTampering(allowFilePathUsing: OfferLetterTemplateActions::storedByThisPage()),
                         Toggle::make('watermark')
                             ->label('Watermark')
                             ->helperText('The company\'s name and "CONFIDENTIAL", light grey and slanting, again and again across every page.')

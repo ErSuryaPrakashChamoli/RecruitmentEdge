@@ -6,6 +6,8 @@ use App\Enums\OfferLetterTemplateFormat;
 use App\Enums\OfferLetterType;
 use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
+use App\Enums\PayBasis;
+use App\Enums\SalaryApprovalStatus;
 use App\Filament\Resources\OfferLetterTemplates\Pages\CreateOfferLetterTemplate;
 use App\Filament\Resources\Offers\Pages\CreateOffer;
 use App\Models\CandidateApplication;
@@ -16,6 +18,7 @@ use App\Models\Offer;
 use App\Models\OfferLetterTemplate;
 use App\Models\SalaryApproval;
 use App\Models\SalaryApprovalLevel;
+use App\Models\SalaryStructure;
 use App\Models\Shift;
 use App\Models\Tenant;
 use App\Models\User;
@@ -23,7 +26,6 @@ use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqPayload;
-use App\Services\Integrations\Humiq\HumiqPlacement;
 use App\Services\OfferLetterRenderer;
 use App\Services\OfferService;
 use App\Services\WordToPdfConverter;
@@ -40,9 +42,10 @@ use Tests\Feature\Api\HumiqWorld;
 use function Pest\Laravel\actingAs;
 
 /*
- * Two kinds of letter (owner, 2026-12-23): an offer of employment, or the engagement of an independent consultant, who is
- * paid referral fees by category and has no CTC or salary approval. The recruiter chooses the kind, the letter, the company
- * and the category, and before the offer is made whom the person reports to and what else HumIQ keeps of them.
+ * Two kinds of letter (owner, 2026-12-23): an offer of employment, or the engagement of an independent consultant. The
+ * recruiter chooses the kind, the letter, the company and the category, and before the offer is made whom the person
+ * reports to and what else HumIQ keeps of them. Since 2026-12-24 (owner) a consultant is offered a salary structure as an
+ * employee is, with its breakup and the salary approval: theirs pays referral fees less TDS, a fixed pay or a commission.
  */
 
 beforeEach(function (): void {
@@ -58,9 +61,11 @@ beforeEach(function (): void {
 
     $this->category = ConsultantCategory::factory()->create([
         'name' => 'Lead Partner', 'target' => '25', 'target_unit' => 'qualified leads', 'target_period' => 'month',
-        'qualifying_basis' => 'Leads passing the first check', 'referral_fee' => '₹500', 'referral_fee_basis' => 'per disbursed loan', 'sort_order' => 1,
+        'qualifying_basis' => 'Leads passing the first check', 'sort_order' => 1,
     ]);
     $this->letter = OfferLetterTemplate::factory()->consultant()->create(['name' => 'Consultant Engagement Letter']);
+    $this->structure = SalaryStructure::factory()->consultant()->create(['name' => 'Consultant fixed pay']);
+    $this->approver = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('chro');
     $this->offers = app(OfferService::class);
 });
 
@@ -76,6 +81,7 @@ function consultantOffer(array $with = []): Offer
         'consultant_category_id' => test()->category->id,
         'offer_letter_template_id' => test()->letter->id,
         'reporting_manager_id' => test()->manager->id,
+        'offered_ctc' => 600000,
         'offer_date' => now()->toDateString(),
         'offer_expiry' => now()->addWeek()->toDateString(),
         'expected_joining_date' => now()->addMonth()->toDateString(),
@@ -106,20 +112,21 @@ function humiqWithTwoCompanies(Tenant $tenant): void
 }
 
 describe('the offer form', function (): void {
-    test('engages a consultant with a consultant letter and a category: no CTC, and no salary approval', function (): void {
-        SalaryApprovalLevel::factory()->people($this->user)->create(['name' => 'Finance']);
+    test('makes a consultant offer as an employee\'s: a consultant letter, a category, the consultant\'s structure and the salary approval', function (): void {
+        SalaryApprovalLevel::factory()->people($this->approver)->create(['name' => 'Finance']);
 
         Livewire::test(CreateOffer::class)
             ->fillForm([
                 'candidate_application_id' => $this->application->id,
                 'letter_type' => OfferLetterType::Consultant->value,
                 'consultant_category_id' => $this->category->id,
+                'offered_ctc' => 600000,
                 'offer_date' => now()->toDateString(),
                 'offer_expiry' => now()->addWeek()->toDateString(),
                 'expected_joining_date' => now()->addMonth()->toDateString(),
                 'details_checked' => true,
             ])
-            ->assertFormFieldHidden('offered_ctc')
+            ->assertFormFieldVisible('offered_ctc')
             ->assertFormFieldHidden('employment_type')
             ->assertFormFieldExists('offer_letter_template_id', fn (Select $letter): bool => $letter->getOptions() === [$this->letter->id => 'Consultant Engagement Letter'])
             ->call('create')
@@ -127,24 +134,26 @@ describe('the offer form', function (): void {
 
         $offer = Offer::query()->sole();
 
+        // Referral fees of 50,000 a month, less TDS of 10%.
         expect($offer)
             ->letter_type->toBe(OfferLetterType::Consultant)
             ->employment_type->toBe(EmploymentType::Consultant)
             ->consultant_category_id->toBe($this->category->id)
-            ->offered_ctc->toBeNull()
-            ->reporting_manager_id->toBe($this->manager->id)
-            ->status->toBe(OfferStatus::Initiated)
-            ->and(app(OfferLetterRenderer::class)->templateFor($offer)?->id)->toBe($this->letter->id)
-            ->and(SalaryApproval::query()->count())->toBe(0);
+            ->offered_ctc->toEqual(600000)
+            ->status->toBe(OfferStatus::Draft)
+            ->and($offer->breakup())->structure->toBe('Consultant fixed pay')
+            ->and($offer->breakup()->gross()['monthly'])->toEqual(50000)
+            ->and($offer->breakup()->takeHome()['monthly'])->toEqual(45000)
+            ->and(SalaryApproval::query()->sole()->status)->toBe(SalaryApprovalStatus::Pending);
     });
 
-    test('asks for the category of a consultant and for the reporting manager of anyone', function (): void {
+    test('asks every offer for its category, and for the reporting manager', function (OfferLetterType $type): void {
         $this->application->requisition->forceFill(['reporting_manager_id' => null, 'hiring_manager_id' => null])->saveQuietly();
 
         Livewire::test(CreateOffer::class)
             ->fillForm([
                 'candidate_application_id' => $this->application->id,
-                'letter_type' => OfferLetterType::Consultant->value,
+                'letter_type' => $type->value,
                 'offer_date' => now()->toDateString(),
                 'offer_expiry' => now()->addWeek()->toDateString(),
                 'expected_joining_date' => now()->addMonth()->toDateString(),
@@ -153,7 +162,7 @@ describe('the offer form', function (): void {
             ->assertHasFormErrors(['consultant_category_id' => 'required', 'reporting_manager_id' => 'required']);
 
         expect(Offer::query()->count())->toBe(0);
-    });
+    })->with([OfferLetterType::Employment, OfferLetterType::Consultant]);
 
     test('lists only employment letters for an employment offer, and drops a consultant letter chosen before', function (): void {
         $sales = OfferLetterTemplate::factory()->create(['name' => 'Sales Offer Letter']);
@@ -163,7 +172,7 @@ describe('the offer form', function (): void {
             ->fillForm(['letter_type' => OfferLetterType::Employment->value])
             ->assertSet('data.offer_letter_template_id', null)
             ->assertFormFieldVisible('offered_ctc')
-            ->assertFormFieldHidden('consultant_category_id')
+            ->assertFormFieldVisible('consultant_category_id')
             ->assertFormFieldExists('offer_letter_template_id', fn (Select $letter): bool => array_key_exists($sales->id, $letter->getOptions()) && ! array_key_exists($this->letter->id, $letter->getOptions()));
     });
 
@@ -182,7 +191,7 @@ describe('the offer form', function (): void {
 
         Livewire::withQueryParams(['application' => $this->application->id])->test(CreateOffer::class)
             ->assertSet('data.letter_type', OfferLetterType::Consultant->value)
-            ->assertFormFieldHidden('offered_ctc')
+            ->assertFormFieldVisible('offered_ctc')
             ->assertFormFieldVisible('consultant_category_id');
     });
 
@@ -204,8 +213,8 @@ describe('the service', function (): void {
             ->toThrow(DomainException::class, '"Sales Offer Letter" is an employment offer letter. Choose a consultant engagement letter for this offer.');
     });
 
-    test('keeps no salary on a consultant offer, and no category on an employment offer', function (): void {
-        $consultant = consultantOffer(['offered_ctc' => 600000, 'variable_salary' => 50000]);
+    test('keeps the salary of a consultant offer, and the category of an employment offer', function (): void {
+        $consultant = consultantOffer(['offered_ctc' => 600000]);
         $employee = $this->offers->create([
             'offer_code' => 'OFR-EMPLOY-1',
             'candidate_application_id' => CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected])->id,
@@ -215,23 +224,36 @@ describe('the service', function (): void {
             'offer_date' => now()->toDateString(),
         ], $this->user->employee);
 
-        expect($consultant)->offered_ctc->toBeNull()->variable_salary->toBeNull()
-            ->and($employee)->consultant_category_id->toBeNull()->offered_ctc->toEqual(600000);
+        expect($consultant)->offered_ctc->toEqual(600000)
+            ->and($consultant->breakup()->takeHome()['monthly'])->toEqual(45000)
+            ->and($employee)->consultant_category_id->toBe($this->category->id)->offered_ctc->toEqual(600000);
     });
 
-    test('never sends a consultant\'s pay to the approvers', function (): void {
-        SalaryApprovalLevel::factory()->people($this->user)->create(['name' => 'Finance']);
+    test('sends a consultant\'s pay to the approvers, and holds the offer until it is approved', function (): void {
         $offer = consultantOffer();
+        SalaryApprovalLevel::factory()->people($this->approver)->create(['name' => 'Finance']);
 
-        expect(fn () => $this->offers->sendForApproval($offer, $this->user))
-            ->toThrow(DomainException::class, 'A consultant is paid referral fees and has no salary to approve.');
+        expect($this->offers->sendForApproval($offer, $this->user)->status)->toBe(SalaryApprovalStatus::Pending)
+            ->and(fn () => $this->offers->moveTo($offer->fresh(), OfferStatus::Released, $this->user->employee))->toThrow(DomainException::class, 'The offer can go to the candidate once it is approved.');
+    });
+
+    test('pays a consultant on commission: the business times the commission percent, less TDS', function (): void {
+        $commission = SalaryStructure::factory()->consultant(PayBasis::Commission)->create(['name' => 'Consultant on commission']);
+
+        $offer = consultantOffer(['salary_structure_id' => $commission->id, 'salary_options' => ['amounts' => ['business_per_month' => 200000, 'commission_percent' => 5]]]);
+
+        // 5% of 2,00,000 is 10,000 a month; TDS takes 1,000 of it. The CTC is what is paid in a year.
+        expect($offer->offered_ctc)->toEqual(120000)
+            ->and($offer->breakup()->gross()['monthly'])->toEqual(10000)
+            ->and($offer->breakup()->takeHome()['monthly'])->toEqual(9000)
+            ->and(consultantLetterWords((string) app(OfferLetterRenderer::class)->renderBody($offer)))->toContain('Your pay: Commission basis,');
     });
 
     test('releases a consultant offer with its category, and holds one without a consultant letter or a category', function (): void {
         $withoutCategory = consultantOffer(['consultant_category_id' => null]);
 
         expect(fn () => $this->offers->moveTo($withoutCategory, OfferStatus::Released, $this->user->employee))
-            ->toThrow(DomainException::class, 'The offer letter still has blanks: Consultant category.');
+            ->toThrow(DomainException::class, 'The offer letter still has blanks: Category.');
 
         $this->letter->update(['is_active' => false]);
         $withoutLetter = consultantOffer(['offer_letter_template_id' => null, 'candidate_application_id' => CandidateApplication::factory()->create(['current_stage' => CandidateStage::Selected])->id]);
@@ -245,35 +267,33 @@ describe('the service', function (): void {
         expect($this->offers->moveTo($withoutCategory->fresh(), OfferStatus::Released, $this->user->employee)->status)->toBe(OfferStatus::Released);
     });
 
-    test('revises a consultant\'s category without the approvers', function (): void {
-        SalaryApprovalLevel::factory()->people($this->user)->create(['name' => 'Finance']);
+    test('revises a consultant\'s pay through the approvers, as an employee\'s', function (): void {
         $offer = $this->offers->moveTo(consultantOffer(), OfferStatus::Released, $this->user->employee);
+        SalaryApprovalLevel::factory()->people($this->approver)->create(['name' => 'Finance']);
         $branch = ConsultantCategory::factory()->create(['name' => 'Branch Partner']);
 
         $revision = $this->offers->requestRevision($offer, ['consultant_category_id' => $branch->id, 'offered_ctc' => 900000], 'Moved to branch partners', $this->user);
 
-        expect($revision->status)->toBe(OfferRevisionStatus::Pending);
-
-        $this->offers->releaseRevision($revision, $this->user);
-
-        expect($offer->fresh())->consultant_category_id->toBe($branch->id)->offered_ctc->toBeNull()
-            ->and(SalaryApproval::query()->count())->toBe(0);
+        expect($revision->status)->toBe(OfferRevisionStatus::AwaitingApproval)
+            ->and(SalaryApproval::query()->sole()->offer_revision_id)->toBe($revision->id)
+            ->and($offer->fresh()->offered_ctc)->toEqual(600000);
     });
 });
 
 describe('the engagement letter', function (): void {
-    test('names the category, its target and fee and the company, and lists every category in use', function (): void {
+    test('names the category, its target, the pay and the company, and lists every category in use', function (): void {
         ConsultantCategory::factory()->create(['name' => 'Branch Partner', 'sort_order' => 2]);
         ConsultantCategory::factory()->inactive()->create(['name' => 'Retired Partner']);
 
         $letter = consultantLetterWords((string) app(OfferLetterRenderer::class)->renderBody(consultantOffer()));
 
         expect($letter)->toContain('Acme Hiring engages you as a consultant.')
-            ->toContain('Your category is Lead Partner: 25 qualified leads per month, ₹500 per disbursed loan.')
-            ->toContain('Category Target Qualifying Basis Referral Fee')
-            ->toContain('Lead Partner 25 qualified leads per month Leads passing the first check ₹500 per disbursed loan')
+            ->toContain('Your category is Lead Partner: 25 qualified leads per month.')
+            ->toContain('Your pay: Fixed pay,')
+            ->toContain('Category Target Qualifying Basis Lead Partner 25 qualified leads per month Leads passing the first check')
             ->toContain('Branch Partner')
-            ->not->toContain('Retired Partner');
+            ->not->toContain('Retired Partner')
+            ->not->toContain('Referral Fee');
     });
 
     test('carries the legal name of the company chosen from HumIQ\'s list', function (): void {
@@ -303,7 +323,7 @@ describe('the engagement letter', function (): void {
 
         $word = new PhpWord;
         $section = $word->addSection();
-        foreach (['Issued by ${company_name}', 'Category: ${consultant_category}', 'Target: ${assigned_target} ${target_unit} per ${target_period}', 'Fee: ${referral_fee} ${referral_fee_basis}', '${consultant_categories}'] as $paragraph) {
+        foreach (['Issued by ${company_name}', 'Category: ${consultant_category}', 'Target: ${assigned_target} ${target_unit} per ${target_period}', 'Pay: ${pay_basis}', '${consultant_categories}'] as $paragraph) {
             $section->addText($paragraph);
         }
         $template = OfferLetterTemplate::factory()->word()->create(['letter_type' => OfferLetterType::Consultant, 'attach_breakup' => false]);
@@ -312,14 +332,14 @@ describe('the engagement letter', function (): void {
         app(OfferLetterRenderer::class)->pdf(consultantOffer(['offer_letter_template_id' => $template->id]));
         $text = consultantLetterWords($converter->documentXml);
 
-        expect($text)->toContain('Issued by Acme Hiring', 'Category: Lead Partner', 'Target: 25 qualified leads per month', 'Fee: ₹500 per disbursed loan')
-            ->toContain('Category Target Qualifying Basis Referral Fee Lead Partner 25 qualified leads per month Leads passing the first check ₹500 per disbursed loan')
+        expect($text)->toContain('Issued by Acme Hiring', 'Category: Lead Partner', 'Target: 25 qualified leads per month', 'Pay: Fixed pay')
+            ->toContain('Category Target Qualifying Basis Lead Partner 25 qualified leads per month Leads passing the first check')
             ->not->toContain('${');
     });
 
     test('in Word is accepted with every tag of the consultant engagement letter', function (): void {
         $tags = ['offer_code', 'offer_date', 'offer_valid_until', 'candidate_name', 'candidate_address', 'consultant_category', 'category_description', 'department', 'company_name',
-            'assigned_target', 'target_unit', 'target_period', 'referral_fee', 'referral_fee_basis', 'payment_timeline', 'expected_joining_date', 'engagement_notice_period', 'consultant_categories', 'signatures'];
+            'assigned_target', 'target_unit', 'target_period', 'pay_basis', 'take_home_per_month', 'salary_annexure', 'payment_timeline', 'expected_joining_date', 'engagement_notice_period', 'consultant_categories', 'signatures'];
         $word = new PhpWord;
         $word->addSection()->addText(implode(' ', array_map(fn (string $tag): string => '${'.$tag.'}', $tags)));
         $path = sys_get_temp_dir().'/'.uniqid('consultant-letter-').'.docx';
@@ -336,6 +356,27 @@ describe('the engagement letter', function (): void {
             ->assertHasNoFormErrors();
 
         expect(OfferLetterTemplate::query()->where('name', 'Consultant Letter In Word')->sole()->letter_type)->toBe(OfferLetterType::Consultant);
+    });
+
+    test('in Word is refused while it still asks for the referral fee, which the salary structure pays now', function (): void {
+        $word = new PhpWord;
+        $word->addSection()->addText('Fee: ${referral_fee} ${referral_fee_basis}');
+        $path = sys_get_temp_dir().'/'.uniqid('consultant-letter-').'.docx';
+        IOFactory::createWriter($word, 'Word2007')->save($path);
+
+        Livewire::test(CreateOfferLetterTemplate::class)
+            ->fillForm([
+                'name' => 'Old Consultant Letter',
+                'letter_type' => OfferLetterType::Consultant->value,
+                'format' => OfferLetterTemplateFormat::Word->value,
+                'file_path' => UploadedFile::fake()->createWithContent('consultant-letter.docx', (string) file_get_contents($path)),
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['file_path'])
+            ->assertNotified('Unknown placeholders in the Word file');
+
+        expect(app(OfferLetterRenderer::class)->unknownPlaceholdersIn($path))->toBe(['referral_fee', 'referral_fee_basis'])
+            ->and(OfferLetterTemplate::query()->where('name', 'Old Consultant Letter')->exists())->toBeFalse();
     });
 
     test('is never the default letter of employment offers', function (): void {
@@ -361,18 +402,18 @@ describe('the hand-over', function (): void {
             ->humiq_position->toBe(['team' => 'PLAT']);
     });
 
-    test('tells HumIQ a consultant is a consultant with no CTC and no salary structure, and needs none', function (): void {
+    test('tells HumIQ a consultant is a consultant, with the CTC HumIQ works the salary out from, as for an employee', function (): void {
         humiqWithTwoCompanies($this->tenant);
         $joining = HumiqWorld::readyForHandover();
-        lifecycleFixture(fn () => $joining->offer->forceFill(['letter_type' => OfferLetterType::Consultant, 'offered_ctc' => null, 'fixed_salary' => null, 'humiq_company_code' => 'FEA'])->save());
+        lifecycleFixture(fn () => $joining->offer->forceFill(['letter_type' => OfferLetterType::Consultant, 'humiq_company_code' => 'FEA'])->save());
         $offer = $joining->offer->fresh();
 
-        $data = HumiqPayload::data($offer, $joining->fresh());
-        $placement = HumiqPlacement::of($offer, app(HumiqCatalogues::class)->lists(), '2027-01-04', $joining);
+        expect(HumiqPayload::data($offer, $joining->fresh()))
+            ->offer->ctc->toEqual($offer->offered_ctc)
+            ->position->toMatchArray(['company' => 'FynnEdge Advisory', 'employment_type' => 'Consultant']);
 
-        expect($data['offer'])->toMatchArray(['ctc' => null, 'salary_template' => null])
-            ->and($data['position'])->toMatchArray(['company' => 'FynnEdge Advisory', 'employment_type' => 'Consultant'])
-            ->and($placement->structureProblem())->toBeNull()
-            ->and(app(HumiqHandovers::class)->problems($joining->fresh()))->not->toContain('The offer has no CTC: HumIQ works out the salary from it.');
+        lifecycleFixture(fn () => $offer->forceFill(['offered_ctc' => null, 'fixed_salary' => null])->save());
+
+        expect(app(HumiqHandovers::class)->problems($joining->fresh()))->toContain('The offer has no CTC: HumIQ works out the salary from it.');
     });
 });

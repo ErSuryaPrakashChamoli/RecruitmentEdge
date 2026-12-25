@@ -193,8 +193,7 @@ class HumiqHandovers
 
         if ($offer === null || $offer->status !== OfferStatus::Accepted || (int) $offer->candidate_application_id !== (int) $joining->candidate_application_id) {
             $problems[] = 'The offer is not accepted (or it was withdrawn, declined or lapsed).';
-        } elseif (! $offer->isConsultant() && (float) $offer->offered_ctc <= 0) {
-            // A consultant is paid referral fees and has no CTC (owner, 2026-12-23).
+        } elseif ((float) $offer->offered_ctc <= 0) {
             $problems[] = 'The offer has no CTC: HumIQ works out the salary from it.';
         }
 

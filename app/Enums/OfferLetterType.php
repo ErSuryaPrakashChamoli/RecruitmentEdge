@@ -3,9 +3,10 @@
 namespace App\Enums;
 
 /**
- * The two kinds of letter an offer goes out with (owner, 2026-12-23): an offer of employment, with a salary, or the
- * engagement of an independent consultant, who earns referral fees by category and has no salary, CTC or salary
- * approval. The recruiter chooses the kind first, then a letter of that kind.
+ * The two kinds of letter an offer goes out with (owner, 2026-12-23): an offer of employment, or the engagement of an
+ * independent consultant. Since 2026-12-24 (owner) both are made the same way, with a salary structure, its breakup and
+ * the salary approval: a consultant's structure is the one the administrator made for them (referral fees less TDS, a
+ * fixed pay or a commission). The recruiter chooses the kind first, then a letter of that kind.
  */
 enum OfferLetterType: string
 {
@@ -24,7 +25,7 @@ enum OfferLetterType: string
     {
         return match ($this) {
             self::Employment => 'An employee, with a CTC and its salary breakup.',
-            self::Consultant => 'An independent consultant paid referral fees by category: no salary, CTC or salary approval.',
+            self::Consultant => 'An independent consultant, paid by the consultant\'s salary structure (referral fees less TDS).',
         };
     }
 

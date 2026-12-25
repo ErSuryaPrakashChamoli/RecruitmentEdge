@@ -515,18 +515,16 @@ class OffersTable
                         ->placeholder(fn (Offer $record): string => 'As on the requisition: '.($record->candidateApplication?->requisition?->employment_type?->label() ?? 'none')),
                     Grid::make(['default' => 1, 'md' => 2])
                         ->columnSpanFull()
-                        ->hidden(fn (Offer $record): bool => $record->isConsultant())
                         ->schema(OfferCompensationFields::make(revision: true)),
                     Select::make('consultant_category_id')
-                        ->label('Consultant category')
+                        ->label('Category')
                         ->options(fn (Offer $record): array => ConsultantCategory::options($record->consultant_category_id))
-                        ->visible(fn (Offer $record): bool => $record->isConsultant())
-                        ->required(fn (Offer $record): bool => $record->isConsultant())
+                        ->required(fn (Offer $record): bool => ConsultantCategory::options($record->consultant_category_id) !== [])
                         ->searchable(),
                     DatePicker::make('offer_expiry')->label('Offer valid until'),
                     DatePicker::make('expected_joining_date')->live(),
                     Section::make('Salary breakup')
-                        ->visible(fn (Offer $record): bool => ! $record->isConsultant() && OfferSalaryFields::available())
+                        ->visible(fn (): bool => OfferSalaryFields::available())
                         ->columnSpanFull()
                         ->schema(OfferSalaryFields::make(revision: true)),
                     OfferLetterSelect::make()->columnSpanFull(),
@@ -534,7 +532,7 @@ class OffersTable
                     Textarea::make('reason')->label('Reason for the revision')->required()->rows(2)->maxLength(255)->columnSpanFull(),
                 ]),
             ])
-            ->modalDescription(fn (Offer $record): string => app(SalaryApprovals::class)->areNeededFor($record)
+            ->modalDescription(fn (): string => app(SalaryApprovals::class)->areNeeded()
                 ? 'The released terms stay in force and on record until this revision is released. If the salary changes, it goes to the approvers first.'
                 : 'The released terms stay in force and on record until this revision is released by someone with release permission.')
             ->action(function (Offer $record, array $data): void {
@@ -644,7 +642,7 @@ class OffersTable
 
         return collect(app(OfferService::class)->allowedNextStatuses($record))
             ->reject(fn (OfferStatus $s): bool => $s === OfferStatus::Released && ! $canRelease)
-            ->reject(fn (OfferStatus $s): bool => in_array($s, [OfferStatus::Initiated, OfferStatus::Released], true) && app(SalaryApprovals::class)->areNeededFor($record))
+            ->reject(fn (OfferStatus $s): bool => in_array($s, [OfferStatus::Initiated, OfferStatus::Released], true) && app(SalaryApprovals::class)->areNeeded())
             ->mapWithKeys(fn (OfferStatus $s) => [$s->value => $s->label()])
             ->all();
     }

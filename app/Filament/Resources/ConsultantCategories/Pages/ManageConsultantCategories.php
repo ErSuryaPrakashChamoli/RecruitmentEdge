@@ -13,7 +13,7 @@ class ManageConsultantCategories extends ManageRecords
     protected function getHeaderActions(): array
     {
         return [
-            CreateAction::make()->label('Add consultant category'),
+            CreateAction::make()->label('Add category'),
         ];
     }
 }

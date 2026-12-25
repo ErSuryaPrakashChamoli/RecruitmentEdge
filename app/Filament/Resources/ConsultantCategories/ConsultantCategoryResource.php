@@ -23,8 +23,9 @@ use Filament\Tables\Table;
 use UnitEnum;
 
 /**
- * The categories independent consultants are engaged in, with their targets and referral fees: what a consultant's
- * engagement letter names for the person, and lists in full in its Annexure A.
+ * The categories people are hired in, with their targets: every offer names one, employee or consultant (owner,
+ * 2026-12-24), and a letter can list them all. What a person is paid comes from the salary structure, so a category has
+ * no referral fee any more; the columns stay, unread.
  */
 class ConsultantCategoryResource extends Resource
 {
@@ -35,6 +36,12 @@ class ConsultantCategoryResource extends Resource
     protected static string|UnitEnum|null $navigationGroup = 'Templates & Setup';
 
     protected static ?int $navigationSort = 22;
+
+    protected static ?string $navigationLabel = 'Categories';
+
+    protected static ?string $modelLabel = 'category';
+
+    protected static ?string $pluralModelLabel = 'categories';
 
     protected static ?string $recordTitleAttribute = 'name';
 
@@ -84,19 +91,6 @@ class ConsultantCategoryResource extends Resource
                 ->placeholder('e.g. Leads logged in with consent and passing the first check')
                 ->required()
                 ->maxLength(255),
-            Grid::make(2)->schema([
-                TextInput::make('referral_fee')
-                    ->label('Referral fee')
-                    ->placeholder('e.g. 500, or 0.5% of the disbursed amount')
-                    ->helperText('As the letter should say it, with the currency.')
-                    ->required()
-                    ->maxLength(100),
-                TextInput::make('referral_fee_basis')
-                    ->label('Paid')
-                    ->placeholder('e.g. per disbursed loan')
-                    ->required()
-                    ->maxLength(150),
-            ]),
             TextInput::make('sort_order')
                 ->label('Place in the letter\'s list')
                 ->helperText('Annexure A lists the active categories from the lowest number up.')
@@ -121,9 +115,6 @@ class ConsultantCategoryResource extends Resource
                     ->label('Target')
                     ->state(fn (ConsultantCategory $record): string => $record->targetInWords())
                     ->description(fn (ConsultantCategory $record): string => $record->qualifying_basis),
-                TextColumn::make('referral_fee')
-                    ->label('Referral fee')
-                    ->description(fn (ConsultantCategory $record): string => $record->referral_fee_basis),
                 TextColumn::make('sort_order')
                     ->label('Place in letter')
                     ->sortable(),
@@ -147,7 +138,7 @@ class ConsultantCategoryResource extends Resource
                     ->visible(fn (ConsultantCategory $record): bool => $record->is_active && (bool) auth()->user()?->can('update', $record))
                     ->action(function (ConsultantCategory $record): void {
                         $record->update(['is_active' => false]);
-                        Notification::make()->title('Consultant category deactivated')->success()->send();
+                        Notification::make()->title('Category deactivated')->success()->send();
                     }),
                 Action::make('activateConsultantCategory')
                     ->label('Activate')
@@ -157,12 +148,12 @@ class ConsultantCategoryResource extends Resource
                     ->visible(fn (ConsultantCategory $record): bool => ! $record->is_active && (bool) auth()->user()?->can('update', $record))
                     ->action(function (ConsultantCategory $record): void {
                         $record->update(['is_active' => true]);
-                        Notification::make()->title('Consultant category activated')->success()->send();
+                        Notification::make()->title('Category activated')->success()->send();
                     }),
             ])
             ->toolbarActions([])
-            ->emptyStateHeading('No consultant categories yet')
-            ->emptyStateDescription('Add the categories consultants are engaged in, each with its target and referral fee. The consultant engagement letter lists them in its Annexure A.');
+            ->emptyStateHeading('No categories yet')
+            ->emptyStateDescription('Add the categories people are hired in, each with its target. Every offer names one, and a letter can list them all.');
     }
 
     public static function getPages(): array

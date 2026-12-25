@@ -24,8 +24,6 @@ class ConsultantCategoryFactory extends Factory
             'target_unit' => 'qualified leads',
             'target_period' => 'month',
             'qualifying_basis' => 'Leads logged in and passing the first check',
-            'referral_fee' => (string) fake()->numberBetween(2, 20).'00',
-            'referral_fee_basis' => 'per disbursed loan',
             'sort_order' => 0,
             'is_active' => true,
         ];
