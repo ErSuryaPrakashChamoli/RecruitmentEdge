@@ -189,7 +189,7 @@ Otherwise the rule is paused (audited) and nothing runs. Re-activation by someon
 - **MFA:** authenticator app with recovery codes, using Filament v5 and the installed `pragmarx/google2fa`.
   - It is **required** for the role keys in `identity.mfa.required_roles` (CHRO, VP HR, Manager) and for holders of any `identity.mfa.privileged_permissions`, switched by `identity.mfa.enforce`.
   - `EnsureStaffMfa` sends someone who hasn't enrolled to set-up before any page.
-  - A person who must use MFA cannot turn it off. An administrator can reset it; this is audited and signs the person out.
+  - A person who must use MFA can turn their authenticator off only to change it: the password and a code (or a recovery code) are checked, then set-up opens and no other page does until it is finished. An administrator can reset it; this is audited and signs the person out.
   - Secrets and recovery codes are encrypted, hidden attributes: never in serialization, the audit log, AI, notifications or responses.
 
 ## 11. Audit and observability

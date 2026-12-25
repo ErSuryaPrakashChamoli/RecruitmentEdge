@@ -140,7 +140,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     /**
      * Phase 8.4: MFA enrolment and removal are audited (never the secret), and someone whose role
-     * requires MFA cannot remove it themselves (MfaService).
+     * requires MFA removes it only to change to a new authenticator (MfaService).
      */
     public function saveAppAuthenticationSecret(#[SensitiveParameter] ?string $secret): void
     {

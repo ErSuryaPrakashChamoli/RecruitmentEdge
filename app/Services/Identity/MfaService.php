@@ -6,6 +6,7 @@ use App\Enums\AccessState;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
+use Closure;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,8 +20,9 @@ use Illuminate\Support\Facades\Log;
  * identity.mfa.privileged_permissions, and (SaaS-2) for every member of a tenant whose own policy
  * requires it (tenants.mfa_required) — switched on platform-wide by identity.mfa.enforce. The
  * requirement is the identity's: required in one tenant means required everywhere it signs in.
- * A person who must use MFA cannot turn it off themselves; an administrator can reset it (the
- * person then enrols again at their next sign-in).
+ * A person who must use MFA may turn their authenticator off only to change to a new one (password
+ * and code checked, StaffAppAuthentication): they enrol again before any other page opens. An
+ * administrator can also reset it (the person then enrols again at their next sign-in).
  */
 class MfaService
 {
@@ -28,6 +30,11 @@ class MfaService
      * Set while an administrator resets someone's MFA, so the model allows clearing it.
      */
     public static bool $resetting = false;
+
+    /**
+     * Set while someone turns their own authenticator off to change to a new one.
+     */
+    private static bool $replacing = false;
 
     public function __construct(
         private readonly AuthorityGuard $authority,
@@ -149,7 +156,7 @@ class MfaService
      */
     public function secretChanged(User $user, bool $enabled): void
     {
-        if (! $enabled && ! self::$resetting && $this->isEnforced() && $this->isRequiredFor($user)) {
+        if (! $enabled && ! self::$resetting && ! self::$replacing && $this->isEnforced() && $this->isRequiredFor($user)) {
             AuditLog::record($user, 'mfa_disable_refused', null, null);
             Log::warning('identity.mfa_disable_refused', ['user_id' => $user->getKey()]);
 
@@ -159,6 +166,23 @@ class MfaService
         if (! self::$resetting) {
             AuditLog::record($user, $enabled ? 'mfa_enabled' : 'mfa_disabled', null, ['method' => 'app']);
             Log::info('identity.mfa_'.($enabled ? 'enabled' : 'disabled'), ['user_id' => $user->getKey()]);
+        }
+    }
+
+    /**
+     * Runs the removal of a person's own authenticator, after their password and code were checked,
+     * so secretChanged() allows (and audits) it for a role that requires MFA too.
+     *
+     * @param  Closure(): void  $remove
+     */
+    public function allowingReplacement(Closure $remove): void
+    {
+        self::$replacing = true;
+
+        try {
+            $remove();
+        } finally {
+            self::$replacing = false;
         }
     }
 
