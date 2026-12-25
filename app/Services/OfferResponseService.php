@@ -209,11 +209,12 @@ class OfferResponseService
     }
 
     /**
-     * Whether the code goes to the candidate by email, or has to be shown on the page because email is not set up.
+     * Whether the code goes to the candidate by email, or has to be shown on the page because email is not set up, or
+     * because the administrator set a dummy code until it is.
      */
     public function emailsCode(Offer $offer): bool
     {
-        return $this->mail->canReach((string) $offer->candidateApplication->candidate->email);
+        return CandidateStepUpService::dummyCode() === null && $this->mail->canReach((string) $offer->candidateApplication->candidate->email);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Services\Operations;
 
+use App\Services\CandidateStepUpService;
 use App\Services\Tenancy\TenantPermissionRegistrar;
 use App\Services\WordToPdfConverter;
 use Illuminate\Encryption\Encrypter;
@@ -210,6 +211,10 @@ class ProductionPreflight
 
         if ($this->tier() === 'production' && $guarded) {
             $add('outbound_guard_on', 'production', 'OUTBOUND_GUARD is on in production: candidates and staff would receive only mail and messages sent to the test allow-list.');
+        }
+
+        if (CandidateStepUpService::dummyCode() !== null) {
+            $add('offer_dummy_code', 'advice', 'OFFER_DUMMY_CODE is set: every copied offer link shows its code on the page, so whoever has the link can answer the offer. Remove it once email works.');
         }
 
         if ($this->tier() !== 'production' && ! $guarded) {

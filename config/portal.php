@@ -31,5 +31,9 @@ return [
         // While this install cannot send email, an offer_answer code is shown on the offer page (owner, 2026-12-25).
         // offer_answer: accepting or declining an offer opened with a link staff copied (OfferResponseService).
         'purposes' => ['sensitive_action', 'offer_answer'],
+
+        // Until email works (owner, 2026-12-25): six digits that every offer page shows as its code, whatever the mail
+        // settings say. Unset once email is connected; codes are emailed again from then on.
+        'offer_dummy_code' => env('OFFER_DUMMY_CODE'),
     ],
 ];

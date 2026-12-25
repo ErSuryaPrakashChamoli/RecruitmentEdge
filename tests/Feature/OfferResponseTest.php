@@ -281,6 +281,30 @@ test('while email is not set up the page shows the code, and the answer is not k
     'the outbound guard stops the email' => [['communications.outbound_guard.enabled' => true, 'communications.outbound_guard.allow_emails' => []]],
 ]);
 
+test('a dummy code set until email works is the code of every offer page, whatever the mail settings say', function (): void {
+    config(['portal.step_up.offer_dummy_code' => '123456']);
+    $offer = releasedOffer();
+    $link = offerResponses()->linkForStaff($offer);
+
+    $this->get($link)->assertSee('Get the code')->assertDontSee('we email a code');
+    $this->post(offerResponses()->signed('portal.offers.code', $offer, isCopied: true))->assertSessionHas('codeOnPage', '123456');
+    Mail::assertNotQueued(CandidateStepUpCode::class);
+    $this->post(offerResponses()->signed('portal.offers.code.check', $offer, isCopied: true), ['code' => '123456'])->assertSessionHasNoErrors();
+    readOfferLetter($offer, isCopied: true);
+    $this->post(offerResponses()->signed('portal.offers.answer', $offer, isCopied: true, parameters: ['release' => 1]), signedAcceptance())->assertSessionHasNoErrors();
+
+    expect(offerResponses()->acceptanceOf($offer)->proved_by)->toBe('code on the page');
+});
+
+test('a dummy code that is not six digits counts as none', function (string $code): void {
+    config(['portal.step_up.offer_dummy_code' => $code]);
+    $offer = releasedOffer();
+
+    $this->post(offerResponses()->signed('portal.offers.code', $offer, isCopied: true))->assertSessionMissing('codeOnPage');
+
+    expect(Mail::queued(CandidateStepUpCode::class)->sole()->code)->toMatch('/^\d{6}$/');
+})->with(['', '1234', 'abcdef']);
+
 test('once email is set up the code is never shown on the page', function (): void {
     $offer = releasedOffer();
 

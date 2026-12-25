@@ -162,6 +162,13 @@ test('preflight blocks an unsafe production configuration', function (array $uns
     'the outbound guard left on' => [['communications.outbound_guard.enabled' => true], 'outbound_guard_on'],
 ]);
 
+test('preflight warns, and does not stop production, while offer pages show a dummy code', function (): void {
+    operationsSafeProduction();
+    config(['portal.step_up.offer_dummy_code' => '123456']);
+
+    expect(collect(app(ProductionPreflight::class)->problems())->firstWhere('check', 'offer_dummy_code'))->toMatchArray(['level' => 'warning']);
+});
+
 test('staging applies the security rules but only warns on what production alone needs', function (): void {
     operationsSafeProduction('staging');
     config(['mail.default' => 'log', 'platform.notify_email' => null, 'app.debug' => true]);
