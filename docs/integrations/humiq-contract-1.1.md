@@ -20,7 +20,7 @@ Contract: HumIQ `docs/api/rms-handover-contract.md` (1.2; §7 covers what 1.2 ad
   every joining document that goes to HumIQ verified by a recruiter (setting: verified **default** /
   not required; "submitted" is no longer a choice since 2026-12-21 and a saved one counts as verified);
   the candidate's details verified by a recruiter (since 2026-12-21, when any of them is required);
-  joining date set, and not past for somebody still to join (a past day of joining is sent, and HumIQ's HR then gives the date); HumIQ has not already recorded
+  joining date set: past, today or to come, HumIQ takes it as it is (since 2026-12-26); HumIQ has not already recorded
   joined / not joined; hand-over not closed; the previous send not still in flight and not failed.
   Settings live on the HumIQ HRMS page (connection config `handover_documents`). Once HumIQ has given its lists, the checks of §7 apply as well; without them
   the company check stays with HumIQ, which refuses one it does not allow (`company_not_permitted`).

@@ -139,7 +139,7 @@ test('the hand-over is offered once the person joined, and HumIQ gets the day th
     lifecycleFixture(fn () => $joining->forceFill(['status' => JoiningStatus::Joined, 'actual_doj' => '2026-12-12'])->save());
     Livewire::test(ViewCandidateJoining::class, ['record' => $joining->id])
         ->mountAction('handOverToHumiq')
-        ->assertMountedActionModalSee('The candidate joined on 12 Dec 2026. HumIQ takes only a joining date of today or later');
+        ->assertMountedActionModalDontSee('joining date of today or later');
     app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin);
 
     expect(HumiqWorld::sentEvents()[0]['data']['offer']['expected_joining_date'])->toBe('2026-12-12');
@@ -153,7 +153,7 @@ test('someone handed over before they joined, as it was done earlier, can be sen
     expect($problems())->toBe([]);
 
     lifecycleFixture(fn () => $handover->joining->fresh()->forceFill(['expected_doj' => '2026-12-13'])->save());
-    expect($problems())->toBe(['The expected joining date has passed: set a date to come.']);
+    expect($problems())->toBe([]);
 });
 
 test('details corrected after the person joined are verified again, and reach HumIQ while the hand-over is open', function (): void {

@@ -152,15 +152,20 @@ test('what is not a proof of pay is refused, and papers of a salary that was not
         ->and(Storage::disk('local')->allFiles())->toBe([]);
 });
 
-test('a fresher\'s salary needs a supporting document too', function (): void {
+test('a fresher\'s salary goes without, as their information form says, or else their record', function (): void {
     proofsLevel();
     $offers = app(OfferService::class);
-    $this->candidate->update(['total_experience' => 0, 'current_salary' => null]);
-    proofsSheet(fresher: true);
 
-    expect(SalaryProofs::hasWorkedBefore($this->candidate))->toBeFalse()
-        ->and(fn () => $offers->propose(proofsTerms(), $this->recruiter))->toThrow(DomainException::class, SalaryProofs::MISSING)
-        ->and($offers->propose(proofsTerms(), $this->recruiter, null, [['document_type' => DocumentType::OtherPayProof->value, 'file' => proofsPdf('campus-offer.pdf')]])->latestSalaryApproval()->status)->toBe(SalaryApprovalStatus::Pending);
+    // The form says experienced, though the record has no experience.
+    $this->candidate->update(['total_experience' => 0, 'current_salary' => null]);
+    proofsSheet();
+    expect(fn () => $offers->propose(proofsTerms(), $this->recruiter))->toThrow(DomainException::class, SalaryProofs::MISSING);
+
+    // The latest form says fresher, though the record has experience.
+    $this->travel(1)->minutes();
+    $this->candidate->update(['total_experience' => 4.5, 'current_salary' => 35000]);
+    proofsSheet(fresher: true);
+    expect($offers->propose(proofsTerms(), $this->recruiter)->latestSalaryApproval()->status)->toBe(SalaryApprovalStatus::Pending);
 });
 
 test('the recruiter adds documents while the salary waits for approval, and not once it is decided', function (): void {

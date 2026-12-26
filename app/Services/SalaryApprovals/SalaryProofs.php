@@ -18,18 +18,19 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * The papers that support a proposed salary (owner, 2026-12-25): a salary slip, a bank statement, the offer letter of the
- * last employer or another document. No salary goes for approval without one, a fresher's neither (owner, 2026-12-26), and its approvers open them on the request (CandidateDocumentPolicy::view()). They are the candidate's documents,
- * kept in RMS and never handed over to HumIQ (HumiqDocuments::NEVER_HANDED_OVER).
+ * last employer or another document. The salary of a candidate who has worked before goes for approval only with one of them;
+ * a fresher's needs none (owner, 2026-12-26). Its approvers open them on the request (CandidateDocumentPolicy::view()). They
+ * are the candidate's documents, kept in RMS and never handed over to HumIQ (HumiqDocuments::NEVER_HANDED_OVER).
  */
 final class SalaryProofs
 {
-    public const string MISSING = 'A salary goes for approval with at least one supporting document: a salary slip, a bank statement, the offer letter of the last employer or, for a fresher, another document the salary is based on. Add one under "Supporting documents for the salary", or on the candidate\'s Documents tab.';
+    public const string MISSING = 'This candidate has worked before, so their salary goes for approval with at least one supporting document: a salary slip, a bank statement, the offer letter of their last employer or another document. Add one under "Supporting documents for the salary", or on the candidate\'s Documents tab.';
 
     private const string DIRECTORY = 'candidate-documents';
 
     /**
-     * Whether the candidate has worked before: as their latest information form
-     * says, else as their record does.
+     * Whether the candidate has worked before, so that their salary needs a supporting document: as their latest information
+     * form says, else as their record does.
      */
     public static function hasWorkedBefore(Candidate $candidate): bool
     {
@@ -51,15 +52,15 @@ final class SalaryProofs
     }
 
     /**
-     * Whether nothing supports the candidate's salary yet: a refused paper does not count.
+     * Whether the candidate has worked before and nothing supports their salary yet: a refused paper does not count.
      */
     public static function areMissingFor(Candidate $candidate): bool
     {
-        return ! self::query($candidate)->where('status', '!=', DocumentStatus::Rejected->value)->exists();
+        return self::hasWorkedBefore($candidate) && ! self::query($candidate)->where('status', '!=', DocumentStatus::Rejected->value)->exists();
     }
 
     /**
-     * @throws DomainException when nothing supports the candidate's salary yet
+     * @throws DomainException when the candidate has worked before and nothing supports their salary yet
      */
     public static function ensureProvided(Candidate $candidate): void
     {

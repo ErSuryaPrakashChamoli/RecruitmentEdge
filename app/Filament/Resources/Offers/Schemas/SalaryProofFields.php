@@ -14,8 +14,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * The papers that support the salary, sent with it (owner, 2026-12-25): on the new offer, in "Send salary for approval" and,
- * while it is with the approvers, in "Add supporting documents". Required while the candidate has none (SalaryProofs). The files stay
- * unsaved until the salary is sent (OfferService::sendForApproval()), so one that is refused can simply be sent again.
+ * while it is with the approvers, in "Add supporting documents". Required while a candidate who has worked before has none (SalaryProofs). The files
+ * stay unsaved until the salary is sent (OfferService::sendForApproval()), so one that is refused can simply be sent again.
  */
 final class SalaryProofFields
 {
@@ -62,7 +62,7 @@ final class SalaryProofFields
         $kinds = 'PDF, Word, JPEG or PNG, up to '.(CandidateDocument::STAFF_UPLOAD_MAX_KB / 1024).' MB each. The approvers open them with the salary.';
 
         if ($candidate === null) {
-            return 'Required: a salary slip, a bank statement or the offer letter of the last employer. '.$kinds;
+            return 'A salary slip, a bank statement or the offer letter of the last employer. Required for a candidate who has worked before. '.$kinds;
         }
 
         $onFile = SalaryProofs::of($candidate);
@@ -70,7 +70,7 @@ final class SalaryProofFields
         return match (true) {
             $onFile->isNotEmpty() => 'Already with the candidate: '.$onFile->map(fn (CandidateDocument $document): string => $document->document_type->label())->unique()->implode(', ').'. Add a newer or a further one if you have it. '.$kinds,
             SalaryProofs::hasWorkedBefore($candidate) => 'Required. Add at least one paper that shows what they earn now: a salary slip, a bank statement or the offer letter of their last employer. '.$kinds,
-            default => 'Required. The candidate is a fresher, so add what the salary is based on, for example a campus offer or a marksheet, as "Other Supporting Document". '.$kinds,
+            default => 'The candidate is a fresher, so none is needed. Add any that help the approvers. '.$kinds,
         };
     }
 

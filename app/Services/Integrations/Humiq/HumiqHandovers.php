@@ -24,7 +24,6 @@ use App\Services\CandidateOnboardingService;
 use App\Services\HierarchyService;
 use App\Services\JoiningVerificationService;
 use App\Services\Lifecycle\RowLock;
-use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
 use App\Services\OnboardingSections;
 use App\Services\SequenceCodeGenerator;
@@ -50,8 +49,8 @@ use Throwable;
  * - the joining documents are verified (default) or, as the connection's hand-over settings say, not
  *   required;
  * - a recruiter verified the candidate's details (JoiningVerificationService; owner, 2026-12-21);
- * - for someone still to join, an expected joining date that is not past. HumIQ parks a past date for its HR, also the
- *   one a person joined on: the approver is told (datePassed());
+ * - someone still to join has an expected joining date. It may be past, today or to come, like the day a person joined on:
+ *   HumIQ takes it as it is (owner, 2026-12-26);
  * - HumIQ has not reported this hire joined or not joining, the hand-over is still open in HumIQ,
  *   and no earlier send of it is still on its way or failed.
  * - once HumIQ has given its lists (contract 1.2): the company, place, department, designation and
@@ -202,13 +201,9 @@ class HumiqHandovers
 
         if ($joining->isToCome() && $handover === null) {
             $problems[] = 'The candidate is not marked as joined yet: the hand-over comes after that.';
-        } elseif ($joining->isToCome()) {
-            if ($joining->expected_doj === null) {
-                $problems[] = 'Set the expected joining date.';
-            } elseif ($joining->expected_doj->toDateString() < MetricPeriod::now()->toDateString()) {
-                $problems[] = 'The expected joining date has passed: set a date to come.';
-            }
-        } elseif ($joining->status !== JoiningStatus::Joined) {
+        } elseif ($joining->isToCome() && $joining->expected_doj === null) {
+            $problems[] = 'Set the expected joining date.';
+        } elseif (! $joining->isToCome() && $joining->status !== JoiningStatus::Joined) {
             $problems[] = "The joining is {$joining->status->label()}.";
         }
 
@@ -235,14 +230,6 @@ class HumiqHandovers
         }
 
         return $problems;
-    }
-
-    /**
-     * The person joined on a day that is over: HumIQ then asks its HR for a date before it creates the employee.
-     */
-    public static function datePassed(CandidateJoining $joining): bool
-    {
-        return $joining->status === JoiningStatus::Joined && $joining->dateForHumiq() < MetricPeriod::now()->toDateString();
     }
 
     /**
