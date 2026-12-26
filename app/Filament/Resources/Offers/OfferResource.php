@@ -50,7 +50,7 @@ class OfferResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         // Whole rows: what may be done with an offer depends on the approvals of its salary.
-        $query = parent::getEloquentQuery()->with('salaryApprovals.steps');
+        $query = parent::getEloquentQuery()->with(['salaryApprovals.steps', 'pendingRevision']);
 
         /** @var User $user */
         $user = Filament::auth()->user();

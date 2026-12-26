@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\EmploymentType;
 use App\Enums\OfferLetterType;
+use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
 use App\Enums\SalaryApprovalStatus;
 use App\Models\Casts\StoredJson;
@@ -171,6 +172,16 @@ class Offer extends Model
     public function revisions(): HasMany
     {
         return $this->hasMany(OfferRevision::class)->orderBy('revision');
+    }
+
+    /**
+     * The new terms waiting to be released; there is never more than one (OfferService::requestRevision()).
+     *
+     * @return HasOne<OfferRevision, $this>
+     */
+    public function pendingRevision(): HasOne
+    {
+        return $this->hasOne(OfferRevision::class)->where('status', OfferRevisionStatus::Pending);
     }
 
     /**

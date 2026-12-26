@@ -15,6 +15,7 @@ use App\Models\RecruitmentIncentiveRule;
 use App\Models\RecruitmentIncentiveSlab;
 use App\Models\User;
 use App\Services\CandidateJoiningService;
+use App\Services\Lifecycle\LifecycleGuard;
 use App\Services\RecruiterDailyMetricsService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
@@ -112,6 +113,43 @@ test('the Mark Joined button stores the business date and announces that date to
     expect(joiningBusinessDateStored($joining))->toBe('2026-11-01');
     Event::assertDispatched(CandidateJoined::class, fn (CandidateJoined $event): bool => $event->joiningId === $joining->id && $event->joinedAt === '2026-11-01');
 });
+
+test('the Mark Joined button takes the day the person really joined, which sets the incentive month', function (): void {
+    $this->seed(RolePermissionSeeder::class);
+    $this->travelTo(CarbonImmutable::parse('2026-11-02 06:00:00', 'UTC'));
+    $recruiter = Employee::factory()->create(['reports_to_id' => Employee::factory()->create()->id]);
+    $joining = joiningBusinessDateConfirmed($recruiter);
+    LifecycleGuard::allow(fn () => $joining->offer->update(['offer_date' => '2026-10-20']));
+    $joining->update(['expected_doj' => '2026-11-04']);
+    actingAs(User::factory()->create(['employee_id' => $recruiter->id])->assignRole('recruiter'));
+
+    Livewire::test(ListCandidateJoinings::class)
+        ->callAction(TestAction::make('markJoined')->table($joining), data: ['joined_on' => '2026-10-31'])
+        ->assertHasNoFormErrors()
+        ->assertNotified('Candidate marked as joined');
+
+    expect(joiningBusinessDateStored($joining))->toBe('2026-10-31')
+        ->and(RecruiterIncentiveCalculation::query()->sole()->period_start->toDateString())->toBe('2026-10-01');
+});
+
+test('the Mark Joined button refuses a day still to come, one before the offer, and none', function (?string $joinedOn, string $rule): void {
+    $this->seed(RolePermissionSeeder::class);
+    $this->travelTo(CarbonImmutable::parse('2026-11-02 06:00:00', 'UTC'));
+    $recruiter = Employee::factory()->create(['reports_to_id' => Employee::factory()->create()->id]);
+    $joining = joiningBusinessDateConfirmed($recruiter);
+    LifecycleGuard::allow(fn () => $joining->offer->update(['offer_date' => '2026-10-20']));
+    actingAs(User::factory()->create(['employee_id' => $recruiter->id])->assignRole('recruiter'));
+
+    Livewire::test(ListCandidateJoinings::class)
+        ->callAction(TestAction::make('markJoined')->table($joining), data: ['joined_on' => $joinedOn])
+        ->assertHasFormErrors(['joined_on' => $rule]);
+
+    expect($joining->fresh()->status)->toBe(JoiningStatus::Confirmed);
+})->with([
+    'tomorrow' => ['2026-11-03', 'before_or_equal'],
+    'the day before the offer' => ['2026-10-19', 'after_or_equal'],
+    'no date' => [null, 'required'],
+]);
 
 test('a date given explicitly is stored as given, never shifted to another day', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-10-31 18:45:00', 'UTC'));

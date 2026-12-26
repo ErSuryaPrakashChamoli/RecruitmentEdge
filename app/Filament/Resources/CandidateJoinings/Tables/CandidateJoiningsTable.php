@@ -31,6 +31,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ExportAction;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -40,6 +41,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 
 class CandidateJoiningsTable
 {
@@ -212,23 +214,48 @@ class CandidateJoiningsTable
             // Owner, 2026-12-23: while the asset team has not said the assets are ready, the person joins only when
             // someone who may let a candidate go ahead gives the reason.
             ->modalDescription(fn (CandidateJoining $record): ?string => self::assetHold($record))
-            ->schema(fn (CandidateJoining $record): array => self::mayJoinWithoutAssets($record) ? [
-                Textarea::make('assets_go_ahead')
-                    ->label('Why should the person join before the assets are ready?')
-                    ->helperText('Kept on the asset request with your name, and told to the asset team.')
+            ->schema(fn (CandidateJoining $record): array => [
+                // Owner, 2026-12-26: somebody who joined earlier than expected, or is marked a day late, keeps the real date.
+                DatePicker::make('joined_on')
+                    ->label('Joined on')
+                    ->helperText('The day the person really joined. It cannot be changed afterwards.')
+                    ->default(fn (): string => MetricPeriod::now()->toDateString())
                     ->required()
-                    ->maxLength(500)
-                    ->rows(2),
-            ] : [])
+                    ->minDate(fn (): ?string => self::earliestJoiningDate($record))
+                    ->maxDate(fn (): string => MetricPeriod::now()->toDateString())
+                    ->validationMessages([
+                        'after_or_equal' => 'The person cannot have joined before the date of the offer.',
+                        'before_or_equal' => 'The person cannot have joined on a day still to come.',
+                    ]),
+                ...(self::mayJoinWithoutAssets($record) ? [
+                    Textarea::make('assets_go_ahead')
+                        ->label('Why should the person join before the assets are ready?')
+                        ->helperText('Kept on the asset request with your name, and told to the asset team.')
+                        ->required()
+                        ->maxLength(500)
+                        ->rows(2),
+                ] : []),
+            ])
             ->action(fn (CandidateJoining $record, array $data) => self::perform(
                 fn (CandidateJoiningService $service) => $service->markJoined(
                     $record,
-                    actor: auth()->user()?->employee,
+                    Carbon::parse($data['joined_on']),
+                    auth()->user()?->employee,
                     assetsGoAheadBy: filled($data['assets_go_ahead'] ?? null) ? auth()->user() : null,
                     assetsGoAheadReason: $data['assets_go_ahead'] ?? null,
                 ),
                 'Candidate marked as joined',
             ));
+    }
+
+    /**
+     * The date of the offer, and today where that is still to come.
+     */
+    private static function earliestJoiningDate(CandidateJoining $record): ?string
+    {
+        $offeredOn = $record->offer?->offer_date?->toDateString();
+
+        return $offeredOn === null ? null : min($offeredOn, MetricPeriod::now()->toDateString());
     }
 
     /**

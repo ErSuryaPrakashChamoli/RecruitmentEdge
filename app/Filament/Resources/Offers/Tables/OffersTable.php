@@ -27,6 +27,8 @@ use App\Models\OfferRevision;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\SigningAuthority;
 use App\Services\InformationSheets\InformationSheetLinks;
+use App\Services\Metrics\MetricPeriod;
+use App\Services\OfferCompensation;
 use App\Services\OfferLetterDetails;
 use App\Services\OfferLetterIssuanceService;
 use App\Services\OfferLetterRenderer;
@@ -139,6 +141,7 @@ class OffersTable
                 self::changeStatusAction(),
                 self::chooseOfferLetterAction(),
                 self::customizeOfferLetterAction(),
+                self::releaseRevisionAction(),
                 self::requestRevisionAction(),
                 self::downloadOfferLetterAction(),
                 self::downloadSignedLetterAction(),
@@ -551,10 +554,75 @@ class OffersTable
                 $revision = self::guarded('Revision could not be requested', fn () => app(OfferService::class)->requestRevision($record, collect($data)->only(OfferRevision::TERMS)->all(), $data['reason'], auth()->user()));
                 Notification::make()
                     ->title('Revision requested')
-                    ->body($revision->status === OfferRevisionStatus::AwaitingApproval ? 'Its salary was sent for approval. Once approved, release the revision.' : 'It takes effect once released.')
+                    ->body($revision->status === OfferRevisionStatus::AwaitingApproval ? 'Its salary was sent for approval. Once approved, release the revision.' : 'It takes effect once released, with "Release revision" on the offer in the Offers list.')
                     ->success()
                     ->send();
             });
+    }
+
+    /**
+     * Releases the waiting revision from the offer's own row (owner, 2026-12-26: under Revisions nobody found it). The
+     * window names the revision it shows, so that another one requested meanwhile is never released unseen.
+     */
+    public static function releaseRevisionAction(): Action
+    {
+        return Action::make('releaseRevision')
+            ->label('Release revision')
+            ->icon('heroicon-o-paper-airplane')
+            ->color('warning')
+            ->visible(fn (Offer $record): bool => $record->status === OfferStatus::Released
+                && $record->pendingRevision !== null
+                && (bool) auth()->user()?->can('release', $record))
+            ->requiresConfirmation()
+            ->modalDescription('The revised terms replace the released terms; the earlier release stays on record as superseded.')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->schema([
+                Hidden::make('revision_id')->default(fn (Offer $record): ?int => $record->pendingRevision?->id),
+                TextEntry::make('revision_valid_until')
+                    ->label('Offer valid until')
+                    ->state(fn (Offer $record): string => $record->pendingRevision?->offer_expiry?->toFormattedDateString() ?? 'No last date')
+                    ->color(fn (Offer $record): ?string => self::hasLapsed($record->pendingRevision) ? 'danger' : null)
+                    ->helperText(fn (Offer $record): ?string => self::hasLapsed($record->pendingRevision)
+                        ? 'This date has passed, so the candidate could not open the offer. Cancel this revision under Revisions and request one with a new date.'
+                        : null),
+                TextEntry::make('revision_joining_date')
+                    ->label('Expected joining date')
+                    ->state(fn (Offer $record): string => $record->pendingRevision?->expected_joining_date?->toFormattedDateString() ?? '—'),
+                TextEntry::make('revision_ctc')
+                    ->label('CTC per year')
+                    ->state(fn (Offer $record): string => OfferCompensation::money((float) $record->pendingRevision?->offered_ctc))
+                    ->visible(fn (): bool => (bool) auth()->user()?->can('compensation.view')),
+                TextEntry::make('revision_reason')
+                    ->label('Reason for the revision')
+                    ->state(fn (Offer $record): ?string => $record->pendingRevision?->reason),
+                self::sendLinkChoice(),
+                Textarea::make('remarks')->rows(2),
+            ])
+            ->action(function (Offer $record, array $data): void {
+                $revision = self::guarded('Revision could not be released', fn (): OfferRevision => $record->revisions()->find($data['revision_id'] ?? null)
+                    ?? throw new DomainException('This revision is no longer there. Reload the page and look again.'));
+
+                self::performRevisionRelease($revision, $data);
+            });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public static function performRevisionRelease(OfferRevision $revision, array $data): void
+    {
+        self::guarded('Revision could not be released', fn () => app(OfferService::class)->releaseRevision($revision, auth()->user(), $data['remarks'] ?? null, self::emailsLink($data)));
+
+        Notification::make()->title('Revised offer released')->success()->send();
+
+        if (! self::emailsLink($data)) {
+            self::linkToCopyNotice();
+        }
+    }
+
+    private static function hasLapsed(?OfferRevision $revision): bool
+    {
+        return $revision?->offer_expiry !== null && $revision->offer_expiry->toDateString() < MetricPeriod::now()->toDateString();
     }
 
     public static function downloadOfferLetterAction(): Action

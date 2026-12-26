@@ -85,12 +85,7 @@ class RevisionsRelationManager extends RelationManager
                     ->modalDescription('The revised terms replace the released terms; the earlier release stays on record as superseded.')
                     ->schema([OffersTable::sendLinkChoice(), Textarea::make('remarks')->rows(2)])
                     ->action(function (OfferRevision $record, array $data): void {
-                        self::guarded('Revision could not be released', fn () => app(OfferService::class)->releaseRevision($record, auth()->user(), $data['remarks'] ?? null, OffersTable::emailsLink($data)));
-                        Notification::make()->title('Revised offer released')->success()->send();
-
-                        if (! OffersTable::emailsLink($data)) {
-                            OffersTable::linkToCopyNotice();
-                        }
+                        OffersTable::performRevisionRelease($record, $data);
                     }),
                 Action::make('cancelRevision')
                     ->label('Cancel')

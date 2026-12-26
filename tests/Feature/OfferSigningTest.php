@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\CandidateStage;
+use App\Enums\OfferRevisionStatus;
 use App\Enums\OfferStatus;
 use App\Filament\Resources\Offers\Pages\ListOffers;
 use App\Filament\Resources\Offers\Pages\ViewOffer;
@@ -233,6 +234,63 @@ describe('sending the offer', function (): void {
 
         expect(app(OfferResponseService::class)->release($offer))->toBe(2);
         Mail::assertQueued(CandidateOfferLink::class, 1);
+    });
+
+    test('a waiting revision is released from the row of its offer, and the new last date is in force', function (): void {
+        $offer = releasedForSigning();
+        actingAs($this->chro);
+        Livewire::test(ListOffers::class)->assertActionHidden(TestAction::make('releaseRevision')->table($offer));
+
+        $until = MetricPeriod::now()->addDays(20)->toDateString();
+        app(OfferService::class)->requestRevision($offer, ['offer_expiry' => $until], 'More time', $this->chro);
+
+        Livewire::test(ListOffers::class)
+            ->mountAction(TestAction::make('releaseRevision')->table($offer))
+            ->assertMountedActionModalSee('More time')
+            ->assertMountedActionModalDontSee('This date has passed')
+            ->setActionData(['send_link' => 'myself'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertNotified('Now send the candidate the link');
+
+        expect($offer->fresh()->offer_expiry->toDateString())->toBe($until)
+            ->and(app(OfferResponseService::class)->release($offer))->toBe(2);
+        Livewire::test(ListOffers::class)->assertActionHidden(TestAction::make('releaseRevision')->table($offer));
+    });
+
+    test('who may not release an offer does not get the button', function (): void {
+        $offer = releasedForSigning();
+        app(OfferService::class)->requestRevision($offer, ['expected_joining_date' => MetricPeriod::now()->addDays(40)->toDateString()], 'Later start', $this->chro);
+        $recruiter = $offer->candidateApplication->recruiter;
+        actingAs(User::factory()->create(['employee_id' => $recruiter->id])->assignRole('recruiter'));
+
+        Livewire::test(ListOffers::class)
+            ->assertCanSeeTableRecords([$offer])
+            ->assertActionHidden(TestAction::make('releaseRevision')->table($offer));
+    });
+
+    test('the window warns when the last date of the revision has passed', function (): void {
+        $offer = releasedForSigning();
+        app(OfferService::class)->requestRevision($offer, ['offer_expiry' => MetricPeriod::now()->subDay()->toDateString()], 'Old date', $this->chro);
+        actingAs($this->chro);
+
+        Livewire::test(ListOffers::class)
+            ->mountAction(TestAction::make('releaseRevision')->table($offer))
+            ->assertMountedActionModalSee('This date has passed');
+    });
+
+    test('a revision requested while the window was open is not released unseen', function (): void {
+        $offer = releasedForSigning();
+        $service = app(OfferService::class);
+        $shown = $service->requestRevision($offer, ['expected_joining_date' => MetricPeriod::now()->addDays(40)->toDateString()], 'Shown', $this->chro);
+        actingAs($this->chro);
+        $page = Livewire::test(ListOffers::class)->mountAction(TestAction::make('releaseRevision')->table($offer));
+
+        $service->cancelRevision($shown, $this->chro, 'Wrong date');
+        $unseen = $service->requestRevision($offer, ['expected_joining_date' => MetricPeriod::now()->addDays(50)->toDateString()], 'Unseen', $this->chro);
+        $page->callMountedAction()->assertNotified('Revision could not be released');
+
+        expect($unseen->fresh()->status)->toBe(OfferRevisionStatus::Pending);
     });
 });
 

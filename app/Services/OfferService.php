@@ -706,7 +706,7 @@ class OfferService
 
             if (($open = $offer->revisions()->whereIn('status', OfferRevisionStatus::open())->first()) !== null) {
                 throw new DomainException($open->status === OfferRevisionStatus::Pending
-                    ? 'A revision of this offer is already awaiting release.'
+                    ? 'A revision of this offer is already awaiting release. Use "Release revision" on the offer in the Offers list, or cancel it under Revisions before you request another.'
                     : 'A revision of this offer is already waiting for approval of its salary.');
             }
 
