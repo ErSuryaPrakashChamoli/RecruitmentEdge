@@ -19,8 +19,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The recruiter's check of what a selected candidate sent in, without which nobody is handed over to HumIQ (owner,
- * 2026-12-21): every document that goes to HumIQ, and the details themselves.
+ * The recruiter's check of what a selected candidate sent in, without which nobody is marked as joined (owner,
+ * 2026-12-26) or handed over to HumIQ (owner, 2026-12-21): every document that goes to HumIQ, and the details themselves.
  *
  * - A refused document goes back to the candidate with the reason: their form opens again and they are emailed.
  * - Details that change after they were verified have to be verified again (CandidateOnboardingService::save()).
@@ -90,10 +90,10 @@ class JoiningVerificationService
             AuditLog::record($document, 'document_rejected', null, ['document_type' => $document->document_type->value, 'reason' => trim($reason)]);
         });
 
-        $joining = $this->onboarding->openJoining((int) $document->candidate_id);
+        $joining = $this->onboarding->askableJoining((int) $document->candidate_id);
 
         if ($joining === null) {
-            return 'This person is not about to join, so nobody was asked for a new copy.';
+            return 'This person is not about to join or already has, so nobody was asked for a new copy. Upload it here yourself.';
         }
 
         try {
@@ -116,7 +116,8 @@ class JoiningVerificationService
             throw new DomainException('You cannot verify the details of this joining.');
         }
 
-        if (! $joining->isToCome()) {
+        // Once joined, details that change before HumIQ has the person are verified again for the hand-over.
+        if (! $joining->isToCome() && ! $joining->awaitsHumiq()) {
             throw new DomainException("The joining is {$joining->status->label()}: there is nothing left to verify.");
         }
 

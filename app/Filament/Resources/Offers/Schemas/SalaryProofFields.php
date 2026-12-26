@@ -13,20 +13,23 @@ use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * The papers that show what the candidate earns now, sent with the salary (owner, 2026-12-25): on the new offer and in
- * "Send salary for approval". Required while a candidate who has worked before has none (SalaryProofs). The files stay
+ * The papers that support the salary, sent with it (owner, 2026-12-25): on the new offer, in "Send salary for approval" and,
+ * while it is with the approvers, in "Add supporting documents". Required while the candidate has none (SalaryProofs). The files stay
  * unsaved until the salary is sent (OfferService::sendForApproval()), so one that is refused can simply be sent again.
  */
 final class SalaryProofFields
 {
     public const string FIELD = 'salary_proofs';
 
-    public const string REQUIRED = 'This candidate has worked before: add a salary slip, a bank statement, the offer letter of their last employer or another proof of pay.';
+    public const string REQUIRED = 'Add at least one supporting document: a salary slip, a bank statement, the offer letter of the last employer or another document the salary is based on.';
 
-    public static function make(): Repeater
+    /**
+     * @param  bool  $always  whether one has to be added even where the candidate has some
+     */
+    public static function make(bool $always = false): Repeater
     {
         $candidate = fn (Get $get, ?Model $record): ?Candidate => OfferCompensationFields::application($get, $record)?->candidate;
-        $isRequired = fn (Get $get, ?Model $record): bool => ($found = $candidate($get, $record)) !== null && SalaryProofs::areMissingFor($found);
+        $isRequired = fn (Get $get, ?Model $record): bool => $always || ($found = $candidate($get, $record)) !== null && SalaryProofs::areMissingFor($found);
 
         return Repeater::make(self::FIELD)
             ->label('Supporting documents for the salary')
@@ -59,15 +62,15 @@ final class SalaryProofFields
         $kinds = 'PDF, Word, JPEG or PNG, up to '.(CandidateDocument::STAFF_UPLOAD_MAX_KB / 1024).' MB each. The approvers open them with the salary.';
 
         if ($candidate === null) {
-            return 'A salary slip, a bank statement or the offer letter of the last employer. '.$kinds;
+            return 'Required: a salary slip, a bank statement or the offer letter of the last employer. '.$kinds;
         }
 
         $onFile = SalaryProofs::of($candidate);
 
         return match (true) {
-            $onFile->isNotEmpty() => 'Already with the candidate: '.$onFile->map(fn (CandidateDocument $document): string => $document->document_type->label())->unique()->implode(', ').'. Add more if you have them. '.$kinds,
-            SalaryProofs::areNeededFor($candidate) => 'Required: the candidate has worked before. Add at least one paper that shows what they earn now: a salary slip, a bank statement or the offer letter of their last employer. '.$kinds,
-            default => 'The candidate is a fresher, so none is needed. Add any that help the approvers. '.$kinds,
+            $onFile->isNotEmpty() => 'Already with the candidate: '.$onFile->map(fn (CandidateDocument $document): string => $document->document_type->label())->unique()->implode(', ').'. Add a newer or a further one if you have it. '.$kinds,
+            SalaryProofs::hasWorkedBefore($candidate) => 'Required. Add at least one paper that shows what they earn now: a salary slip, a bank statement or the offer letter of their last employer. '.$kinds,
+            default => 'Required. The candidate is a fresher, so add what the salary is based on, for example a campus offer or a marksheet, as "Other Supporting Document". '.$kinds,
         };
     }
 

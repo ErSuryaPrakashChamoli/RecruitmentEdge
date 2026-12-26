@@ -273,8 +273,8 @@ class OfferService
 
     /**
      * Sends the salary of an offer that did not go out yet to the first level, worked out with the structure and the rules
-     * as they are now. From here on only the approvers change it. The papers that show what the candidate earns now go with
-     * it, kept as the candidate's documents; a candidate who has worked before needs one (SalaryProofs).
+     * as they are now. From here on only the approvers change it. The papers that support it go with it, kept as the
+     * candidate's documents; no salary goes without one (SalaryProofs).
      *
      * @param  list<array<string, mixed>>  $proofs  SalaryProofs::attach()
      */
@@ -305,6 +305,27 @@ class OfferService
             SalaryProofs::attach($offer, $proofs);
 
             return $this->approvals->open($offer, null, $actor, $note);
+        });
+    }
+
+    /**
+     * Adds papers to a salary that is with the approvers, who read them on the request at once. The salary stays as it is.
+     *
+     * @param  list<array<string, mixed>>  $proofs  SalaryProofs::attach()
+     */
+    public function addSalaryProofs(SalaryApproval $approval, User $actor, array $proofs): void
+    {
+        if (! $actor->can('addProofs', $approval)) {
+            throw new DomainException('Documents can be added only while the salary is waiting for approval, by whoever manages the offer.');
+        }
+
+        if ($proofs === []) {
+            throw new DomainException('Choose at least one document.');
+        }
+
+        DB::transaction(function () use ($approval, $actor, $proofs): void {
+            SalaryProofs::attach($approval->offer, $proofs);
+            AuditLog::record($approval->offer, 'salary_documents_added', null, ['approval_id' => $approval->id, 'documents' => count($proofs), 'by_user_id' => $actor->id]);
         });
     }
 

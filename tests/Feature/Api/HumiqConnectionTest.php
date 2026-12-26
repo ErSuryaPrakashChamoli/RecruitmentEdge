@@ -288,13 +288,13 @@ test('the first setup starts with the recommended hand-over checks, and saves th
 
     Livewire::test(HumiqIntegration::class)
         ->mountAction('configure')
-        ->assertActionDataSet(['handover_requires_confirmed_joining' => true, 'handover_documents' => 'verified', 'handover_details' => $details, 'enabled' => false])
+        ->assertActionDataSet(['handover_documents' => 'verified', 'handover_details' => $details, 'enabled' => false])
         ->setActionData(['base_url' => 'https://humiq.example.com', 'system_code' => 'rms', 'api_key' => 'hq_live_FirstApiKey0123456789', 'signing_secret' => str_repeat('s', 20), 'webhook_secret' => str_repeat('w', 20)])
         ->callMountedAction()
         ->assertHasNoActionErrors();
 
     expect(HumiqConnectionService::current())->status->toBe(ConnectionStatus::Disabled)
-        ->config->toMatchArray(['handover_requires_confirmed_joining' => true, 'handover_documents' => 'verified', 'handover_details' => $details]);
+        ->config->toMatchArray(['handover_documents' => 'verified', 'handover_details' => $details]);
 });
 
 test('members without integrations.manage reach neither HumIQ page', function (string $page): void {

@@ -146,6 +146,7 @@ class OffersTable
                 self::downloadOfferLetterAction(),
                 self::downloadSignedLetterAction(),
                 SalaryApprovalActions::open(),
+                SalaryApprovalActions::addProofs(),
                 SalaryApprovalActions::takeBack(),
                 EditAction::make()
                     ->hidden(fn (Offer $record): bool => $record->isLockedByApproval()),

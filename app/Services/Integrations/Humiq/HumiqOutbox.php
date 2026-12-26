@@ -332,15 +332,15 @@ class HumiqOutbox
 
     /**
      * The offer is still an open hand-over for HumIQ: released, or accepted with its joining still
-     * pending. After a withdrawal, a decline, a lapse, or a joining closed or joined, HumIQ has no
-     * upcoming joiner left to update.
+     * pending, or joined in RMS and handed over while HumIQ has not closed it. After a withdrawal, a decline, a lapse or a
+     * closed joining, HumIQ has no upcoming joiner left to update.
      */
     private function handOverOpen(Offer $offer): bool
     {
         return match ($offer->status) {
             OfferStatus::Released => true,
-            OfferStatus::Accepted => ! CandidateJoining::query()->where('offer_id', $offer->id)
-                ->whereNotIn('status', [JoiningStatus::Expected->value, JoiningStatus::Confirmed->value])->exists(),
+            OfferStatus::Accepted => CandidateJoining::query()->where('offer_id', $offer->id)->get()
+                ->every(fn (CandidateJoining $joining): bool => $joining->isToCome() || ($joining->awaitsHumiq() && HumiqHandovers::forJoining($joining) !== null)),
             default => false,
         };
     }

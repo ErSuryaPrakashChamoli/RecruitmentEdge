@@ -24,6 +24,7 @@ use App\Services\HierarchyService;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\JoiningAssetService;
+use App\Services\JoiningSteps;
 use App\Services\Metrics\MetricPeriod;
 use DomainException;
 use Filament\Actions\Action;
@@ -42,6 +43,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\HtmlString;
 
 class CandidateJoiningsTable
 {
@@ -213,8 +215,10 @@ class CandidateJoiningsTable
             ->requiresConfirmation()
             // Owner, 2026-12-23: while the asset team has not said the assets are ready, the person joins only when
             // someone who may let a candidate go ahead gives the reason.
-            ->modalDescription(fn (CandidateJoining $record): ?string => self::assetHold($record))
-            ->schema(fn (CandidateJoining $record): array => [
+            // Owner, 2026-12-26: nor before every step up to it is done, which the window then names instead.
+            ->modalDescription(fn (CandidateJoining $record): string|HtmlString|null => self::openSteps($record) ?? self::assetHold($record))
+            ->modalSubmitAction(fn (Action $action, CandidateJoining $record): Action|false => self::openSteps($record) === null ? $action : false)
+            ->schema(fn (CandidateJoining $record): array => self::openSteps($record) !== null ? [] : [
                 // Owner, 2026-12-26: somebody who joined earlier than expected, or is marked a day late, keeps the real date.
                 DatePicker::make('joined_on')
                     ->label('Joined on')
@@ -239,13 +243,25 @@ class CandidateJoiningsTable
             ->action(fn (CandidateJoining $record, array $data) => self::perform(
                 fn (CandidateJoiningService $service) => $service->markJoined(
                     $record,
-                    Carbon::parse($data['joined_on']),
+                    isset($data['joined_on']) ? Carbon::parse($data['joined_on']) : null,
                     auth()->user()?->employee,
                     assetsGoAheadBy: filled($data['assets_go_ahead'] ?? null) ? auth()->user() : null,
                     assetsGoAheadReason: $data['assets_go_ahead'] ?? null,
                 ),
                 'Candidate marked as joined',
+                $record->awaitsHumiq(...),
             ));
+    }
+
+    /**
+     * The steps still open before the person can be marked as joined, or null when there are none.
+     */
+    private static function openSteps(CandidateJoining $record): ?HtmlString
+    {
+        $open = app(JoiningSteps::class)->beforeJoining($record);
+
+        return $open === [] ? null : new HtmlString('Not yet. First:<ul class="mt-2 list-disc ps-5 text-start">'
+            .implode('', array_map(fn (string $line): string => '<li>'.e($line).'</li>', $open)).'</ul>');
     }
 
     /**
@@ -420,8 +436,9 @@ class CandidateJoiningsTable
      * surface them as a notification and halt instead of rendering a 500 over the panel.
      *
      * @param  callable(CandidateJoiningService): mixed  $callback
+     * @param  (callable(): bool)|null  $handOverNext  whether the hand-over to HumIQ comes next
      */
-    private static function perform(callable $callback, string $successTitle): void
+    private static function perform(callable $callback, string $successTitle, ?callable $handOverNext = null): void
     {
         try {
             $callback(app(CandidateJoiningService::class));
@@ -436,6 +453,10 @@ class CandidateJoiningsTable
             throw new Halt;
         }
 
-        Notification::make()->title($successTitle)->success()->send();
+        Notification::make()
+            ->title($successTitle)
+            ->body($handOverNext !== null && $handOverNext() ? 'Next: hand them over to HumIQ from the joining\'s page.' : null)
+            ->success()
+            ->send();
     }
 }

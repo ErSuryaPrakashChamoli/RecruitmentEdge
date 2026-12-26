@@ -199,6 +199,7 @@ test('an offer is released and a joining confirmed from the card', function (): 
         ->callAction(cardAction('offerReleaseOffer', $offer), ['details_checked' => true]);
     expect($offer->refresh()->status)->toBe(OfferStatus::Released);
 
+    joiningStepsDone();
     $joining = lifecycleFixture(fn () => CandidateJoining::factory()->create(['candidate_application_id' => $this->application->id, 'status' => JoiningStatus::Expected]));
 
     applicationCard($this->application)->callAction(cardAction('joiningConfirmJoining', $joining));

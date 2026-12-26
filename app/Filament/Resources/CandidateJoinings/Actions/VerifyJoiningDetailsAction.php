@@ -12,7 +12,7 @@ use Filament\Notifications\Notification;
 
 /**
  * "Verify details": the recruiter confirms that what the candidate filled in is right. The documents are verified one by
- * one in their table; a hand-over to HumIQ waits for both.
+ * one in their table; Mark Joined and the hand-over to HumIQ wait for both.
  */
 class VerifyJoiningDetailsAction
 {
@@ -27,7 +27,7 @@ class VerifyJoiningDetailsAction
             ->visible(function (CandidateJoining $record): bool {
                 $detail = $record->candidateApplication?->candidate?->onboardingDetail;
 
-                return $record->isToCome() && $detail !== null && $detail->details_verified_at === null && (bool) auth()->user()?->can('update', $record);
+                return $detail !== null && $detail->details_verified_at === null && ($record->isToCome() || $record->awaitsHumiq()) && (bool) auth()->user()?->can('update', $record);
             })
             ->requiresConfirmation()
             ->modalHeading('Verify the joining details')

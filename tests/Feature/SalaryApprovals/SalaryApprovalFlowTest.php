@@ -24,6 +24,7 @@ use App\Services\SalaryApprovals\SalaryApprovalService;
 use Database\Seeders\RolePermissionSeeder;
 
 beforeEach(function (): void {
+    salaryDocumentsOnFile();
     $this->seed(RolePermissionSeeder::class);
 
     $person = fn (string $role, ?Employee $manager = null, string $name = ''): User => User::factory()->create([

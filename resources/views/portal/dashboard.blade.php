@@ -5,7 +5,7 @@
     </div>
 
     @if ($preboardingOpen)
-        <x-portal.card title="Your joining details" description="We need a few details and documents before you join.">
+        <x-portal.card title="Your joining details" description="The HR team needs a few details and documents from you.">
             <a href="{{ route('portal.preboarding.show') }}" class="inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-brand-ink hover:opacity-90">Fill in your details</a>
         </x-portal.card>
     @endif

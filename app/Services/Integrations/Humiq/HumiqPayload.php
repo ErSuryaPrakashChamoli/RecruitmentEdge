@@ -64,7 +64,7 @@ final class HumiqPayload
         $handedOver = $handover !== null || HumiqHandover::query()->where('candidate_application_id', $application->id)->exists();
         $details = $handedOver ? (array) $candidate->onboardingDetail()->first()?->details() : [];
         $onboarding = OnboardingSections::payload($details);
-        $joiningDate = ($joining?->expected_doj ?? $offer->expected_joining_date)?->toDateString();
+        $joiningDate = $joining?->dateForHumiq() ?? $offer->expected_joining_date?->toDateString();
         $lists = app(HumiqCatalogues::class)->lists();
         $placement = $lists !== null ? HumiqPlacement::of($offer, $lists, $joiningDate, $joining) : null;
 

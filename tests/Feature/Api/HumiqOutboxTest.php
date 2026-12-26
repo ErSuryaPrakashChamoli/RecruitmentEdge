@@ -162,7 +162,7 @@ test('candidate details are sent only while the hand-over is open: not after a w
     $person->update(['email' => 'while.released@example.com']);
     $this->offers->moveTo($hired->fresh(), OfferStatus::Accepted, $this->humiq->releaser);
     $person->update(['email' => 'while.joining@example.com']);
-    app(CandidateJoiningService::class)->markJoined(CandidateJoining::query()->sole());
+    app(CandidateJoiningService::class)->markJoined(CandidateJoining::query()->sole(), isReported: true);
     $person->update(['email' => 'after.joining@example.com']);
 
     $withdrawn = $this->humiq->release(HumiqWorld::offer());

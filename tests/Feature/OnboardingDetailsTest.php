@@ -74,7 +74,7 @@ function onboardingChange(CandidateJoining $joining, array $change): void
 describe('the preboarding link', function (): void {
     test('the recruiter sends it; a candidate without a password starts by setting one, and is then taken to the form', function (): void {
         Mail::fake();
-        $joining = HumiqWorld::readyForHandover();
+        $joining = HumiqWorld::readyForHandover(hasJoined: false);
         $this->actingAs($this->humiq->admin);
 
         Livewire::test(ViewCandidateJoining::class, ['record' => $joining->getRouteKey()])
@@ -99,7 +99,7 @@ describe('the preboarding link', function (): void {
 
     test('it is not sent for somebody who is no longer to join, nor without an email address', function (Closure $change, string $why): void {
         Mail::fake();
-        $joining = HumiqWorld::readyForHandover();
+        $joining = HumiqWorld::readyForHandover(hasJoined: false);
         lifecycleFixture(fn () => $change($joining));
 
         expect(fn () => app(CandidateOnboardingService::class)->request($joining->fresh(), null))->toThrow(DomainException::class, $why);
@@ -110,7 +110,7 @@ describe('the preboarding link', function (): void {
     ]);
 
     test('the form exists only for a candidate who was asked', function (): void {
-        $joining = HumiqWorld::readyForHandover();
+        $joining = HumiqWorld::readyForHandover(hasJoined: false);
         $this->get(route('portal.preboarding.show'))->assertRedirect(route('portal.login'));
 
         $this->actingAs(CandidatePortalAccount::factory()->create(['candidate_id' => $joining->candidateApplication->candidate_id]), 'candidate');
@@ -122,7 +122,7 @@ describe('the preboarding link', function (): void {
 
 describe('what the candidate fills in', function (): void {
     test('every section is kept, encrypted; identity numbers are never shown back in full and stay when left empty', function (): void {
-        $joining = HumiqWorld::readyForHandover();
+        $joining = HumiqWorld::readyForHandover(hasJoined: false);
         $account = onboardingCandidate($joining);
         $full = CandidateOnboardingDetailFactory::complete();
 
@@ -146,7 +146,7 @@ describe('what the candidate fills in', function (): void {
     });
 
     test('a half-filled section can be saved, and another row added', function (): void {
-        $joining = HumiqWorld::readyForHandover();
+        $joining = HumiqWorld::readyForHandover(hasJoined: false);
         onboardingCandidate($joining);
 
         $this->put(route('portal.preboarding.update', 'education'), ['education' => [['qualification' => 'B.Tech'], ['qualification' => '']], 'add' => 'education'])
@@ -158,7 +158,7 @@ describe('what the candidate fills in', function (): void {
     });
 
     test('an Aadhaar number typed beside a mistake is not left in the session', function (): void {
-        onboardingCandidate(HumiqWorld::readyForHandover());
+        onboardingCandidate(HumiqWorld::readyForHandover(hasJoined: false));
 
         $this->from(route('portal.preboarding.edit', 'statutory'))
             ->put(route('portal.preboarding.update', 'statutory'), ['statutory' => ['pan' => 'ABC123', 'aadhaar_reference' => '123412341234', 'uan' => '100200300400']])
@@ -168,7 +168,7 @@ describe('what the candidate fills in', function (): void {
     });
 
     test('a value that is not well formed is refused by name and nothing is kept', function (string $section, array $data, string $field): void {
-        $joining = HumiqWorld::readyForHandover();
+        $joining = HumiqWorld::readyForHandover(hasJoined: false);
         onboardingCandidate($joining);
 
         $this->from(route('portal.preboarding.edit', $section))->put(route('portal.preboarding.update', $section), $data)
@@ -187,7 +187,7 @@ describe('what the candidate fills in', function (): void {
     ]);
 
     test('the same address twice names a mistake in it once', function (): void {
-        onboardingCandidate(HumiqWorld::readyForHandover());
+        onboardingCandidate(HumiqWorld::readyForHandover(hasJoined: false));
 
         $this->put(route('portal.preboarding.update', 'address'), ['address' => ['current' => ['country_code' => 'IN', 'postal_code' => '12']], 'same_address' => '1'])
             ->assertSessionHasErrors(['address.current.postal_code' => 'The current address: PIN code is not valid: six digits in India.'])
@@ -195,7 +195,7 @@ describe('what the candidate fills in', function (): void {
     });
 
     test('they submit once nothing is missing; the form then closes, the documents count as submitted and the recruiter is told', function (): void {
-        $joining = HumiqWorld::readyForHandover();
+        $joining = HumiqWorld::readyForHandover(hasJoined: false);
         $recruiter = User::factory()->create(['employee_id' => $joining->candidateApplication->recruiter_id])->assignRole('recruiter');
         CandidateDocument::query()->where('document_type', DocumentType::AddressProof)->sole()->update(['status' => DocumentStatus::Submitted]);
         $joining->refresh()->update(['documents_status' => DocumentStatus::Pending]);

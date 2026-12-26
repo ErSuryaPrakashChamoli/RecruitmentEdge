@@ -92,6 +92,7 @@ class CandidateActions
             ...self::entries('offer', [
                 ...($salariesAreApproved ? [
                     [SalaryApprovalActions::send(), 'Send salary for approval', 'approve ctc breakup salary manager offer hierarchy levels', 'offers.manage'],
+                    [SalaryApprovalActions::addProofs(), 'Add supporting documents to the salary', 'payslip salary slip bank statement proof upload update approval', 'offers.manage'],
                     [SalaryApprovalActions::takeBack(), 'Take salary back from approval', 'change approved salary cancel approval ctc', 'offers.manage'],
                 ] : []),
                 [OffersTable::releaseAction(), 'Release offer', 'send approve issue offer letter', $salariesAreApproved ? 'offers.manage' : 'offers.release'],

@@ -152,20 +152,41 @@ test('what is not a proof of pay is refused, and papers of a salary that was not
         ->and(Storage::disk('local')->allFiles())->toBe([]);
 });
 
-test('a fresher\'s salary goes without, as their information form says, or else their record', function (): void {
+test('a fresher\'s salary needs a supporting document too', function (): void {
     proofsLevel();
     $offers = app(OfferService::class);
-
-    // The form says experienced, though the record has no experience.
     $this->candidate->update(['total_experience' => 0, 'current_salary' => null]);
-    proofsSheet();
-    expect(fn () => $offers->propose(proofsTerms(), $this->recruiter))->toThrow(DomainException::class, SalaryProofs::MISSING);
-
-    // The latest form says fresher, though the record has experience.
-    $this->travel(1)->minutes();
-    $this->candidate->update(['total_experience' => 4.5, 'current_salary' => 35000]);
     proofsSheet(fresher: true);
-    expect($offers->propose(proofsTerms(), $this->recruiter)->latestSalaryApproval()->status)->toBe(SalaryApprovalStatus::Pending);
+
+    expect(SalaryProofs::hasWorkedBefore($this->candidate))->toBeFalse()
+        ->and(fn () => $offers->propose(proofsTerms(), $this->recruiter))->toThrow(DomainException::class, SalaryProofs::MISSING)
+        ->and($offers->propose(proofsTerms(), $this->recruiter, null, [['document_type' => DocumentType::OtherPayProof->value, 'file' => proofsPdf('campus-offer.pdf')]])->latestSalaryApproval()->status)->toBe(SalaryApprovalStatus::Pending);
+});
+
+test('the recruiter adds documents while the salary waits for approval, and not once it is decided', function (): void {
+    proofsLevel();
+    $approval = app(OfferService::class)->propose(proofsTerms(), $this->recruiter, null, [['document_type' => DocumentType::SalarySlip->value, 'file' => proofsPdf()]])->latestSalaryApproval();
+    $undo = Repeater::fake();
+    actingAs($this->recruiter);
+
+    Livewire::test(ViewSalaryApproval::class, ['record' => $approval->id])
+        ->callAction('addSalaryProofs', data: ['salary_proofs' => []])
+        ->assertHasFormErrors(['salary_proofs' => 'required']);
+    Livewire::test(ViewSalaryApproval::class, ['record' => $approval->id])
+        ->callAction('addSalaryProofs', data: ['salary_proofs' => [['document_type' => DocumentType::BankStatement->value, 'file' => [proofsPdf('statement.pdf')]]]])
+        ->assertHasNoFormErrors()
+        ->assertNotified('Supporting documents added');
+    $undo();
+
+    expect(SalaryProofs::of($this->candidate)->pluck('document_type')->all())->toBe([DocumentType::BankStatement, DocumentType::SalarySlip])
+        ->and($approval->fresh()->status)->toBe(SalaryApprovalStatus::Pending)
+        ->and(AuditLog::query()->where('action', 'salary_documents_added')->count())->toBe(1);
+
+    // The approver reads them and adds none; nobody does once it is decided.
+    $proofs = [['document_type' => DocumentType::SalarySlip->value, 'file' => proofsPdf()]];
+    expect(fn () => app(OfferService::class)->addSalaryProofs($approval->fresh(), $this->finance, $proofs))->toThrow(DomainException::class, 'only while the salary is waiting');
+    app(SalaryApprovalService::class)->approve($approval->fresh()->currentStep(), $this->finance);
+    expect(fn () => app(OfferService::class)->addSalaryProofs($approval->fresh(), $this->recruiter, $proofs))->toThrow(DomainException::class, 'only while the salary is waiting');
 });
 
 test('the new offer form asks for the papers and sends them with the salary', function (): void {
@@ -185,7 +206,7 @@ test('the new offer form asks for the papers and sends them with the salary', fu
     ]);
 
     $offer()
-        ->assertSee(['Supporting documents for the salary', 'Required: the candidate has worked before'])
+        ->assertSee(['Supporting documents for the salary', 'Required. Add at least one paper that shows what they earn now'])
         ->call('create')
         ->assertHasFormErrors(['salary_proofs' => 'required']);
     expect(Offer::query()->exists())->toBeFalse();

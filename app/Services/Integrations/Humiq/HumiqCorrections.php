@@ -151,20 +151,18 @@ class HumiqCorrections
     }
 
     /**
-     * Whether somebody who may not hand over can ask for it: the person is still to join, and was never handed over or
+     * Whether somebody who may not hand over can ask for it: the person has joined and was never handed over, or
      * HumIQ sent the hand-over back.
      */
     public function mayAsk(User $actor, CandidateJoining $joining): bool
     {
-        $isToCome = in_array($joining->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true);
-
-        if (! $isToCome || ! $actor->can('update', $joining) || $this->handovers->mayApprove($actor, $joining)) {
+        if ((! $joining->isToCome() && ! $joining->awaitsHumiq()) || ! $actor->can('update', $joining) || $this->handovers->mayApprove($actor, $joining)) {
             return false;
         }
 
         $handover = HumiqHandovers::forJoining($joining);
 
-        return $handover === null || ($handover->status->isOpen() && ($handover->action_by === 'sender' || $this->open((int) $joining->candidate_application_id)->isNotEmpty()));
+        return ($handover === null && $joining->status === JoiningStatus::Joined) || ($handover !== null && $handover->status->isOpen() && ($handover->action_by === 'sender' || $this->open((int) $joining->candidate_application_id)->isNotEmpty()));
     }
 
     /**
@@ -177,7 +175,7 @@ class HumiqCorrections
     public function askToHandOver(CandidateJoining $joining, User $actor): Collection
     {
         if (! $this->mayAsk($actor, $joining)) {
-            throw new DomainException('There is nothing to ask for: the hand-over is on its way, closed, or yours to send, or the person is no longer expected to join.');
+            throw new DomainException('There is nothing to ask for: the hand-over is on its way, closed, or yours to send, or the person is not marked as joined.');
         }
 
         $missing = [

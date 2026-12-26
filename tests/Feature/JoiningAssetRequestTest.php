@@ -56,6 +56,7 @@ use function Pest\Laravel\get;
  * joiner leaves, raised in RMS or in HumIQ, the asset team is told again, with the last working day and the reason.
  */
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->travelTo(Carbon::parse('2026-12-14T09:00:00Z'));
     $this->seed(RolePermissionSeeder::class);
 });

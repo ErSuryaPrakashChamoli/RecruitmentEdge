@@ -57,6 +57,7 @@ use function Pest\Laravel\actingAs;
  */
 
 beforeEach(function (): void {
+    salaryDocumentsOnFile();
     Storage::fake('local');
     $this->seed(RolePermissionSeeder::class);
 

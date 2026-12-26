@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Storage;
  * exercised against MySQL by tests/Concurrency.)
  */
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->seed(RolePermissionSeeder::class);
     Storage::fake('local');
 });

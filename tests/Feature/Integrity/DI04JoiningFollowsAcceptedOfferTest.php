@@ -31,6 +31,7 @@ use function Pest\Laravel\actingAs;
  * whose joining is missing stays.
  */
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->seed(RolePermissionSeeder::class);
 
     $managerEmployee = Employee::factory()->create();

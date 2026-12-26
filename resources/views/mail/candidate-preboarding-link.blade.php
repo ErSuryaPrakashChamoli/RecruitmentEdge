@@ -2,13 +2,15 @@
 # Hello {{ $candidateName }},
 
 @if ($corrections !== [])
-{{ $isReminder ? 'We are still waiting for you to correct' : 'Thank you for your joining details. Please correct' }} the following, so that we can get ready for you to join {{ $organisationName }}{{ $joiningDate !== null ? ' on '.$joiningDate : '' }}:
+{{ $isReminder ? 'We are still waiting for you to correct' : 'Thank you for your joining details. Please correct' }} the following{{ $hasJoined ? '' : ', so that we can get ready for you to join '.$organisationName.($joiningDate !== null ? ' on '.$joiningDate : '') }}:
 
 @foreach ($corrections as $correction)
 - {{ str($correction)->squish() }}
 @endforeach
 
 Open your joining details, make the change or upload the new document, and press "Submit to HR" again.
+@elseif ($hasJoined)
+Please open your joining details, check them, make any change that is needed and press "Submit to HR" again.
 @else
 @if ($isReminder)
 We are still waiting for your joining details, so that we can get ready for you to join {{ $organisationName }}{{ $joiningDate !== null ? ' on '.$joiningDate : '' }}. Please fill in what is missing and press "Submit to HR".

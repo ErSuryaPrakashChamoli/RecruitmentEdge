@@ -4,6 +4,8 @@ namespace Database\Seeders;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Enums\EmploymentType;
 use App\Enums\InterviewMode;
 use App\Enums\InterviewResult;
@@ -12,6 +14,7 @@ use App\Enums\Priority;
 use App\Enums\RequisitionStatus;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\CandidateJoining;
 use App\Models\CandidateSource;
 use App\Models\Department;
 use App\Models\Designation;
@@ -24,15 +27,18 @@ use App\Models\RecruitmentRequisition;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\CandidateJoiningService;
+use App\Services\CandidateOnboardingService;
 use App\Services\InformationSheets\InformationSheetLinks;
 use App\Services\InformationSheets\InformationSheetService;
 use App\Services\InterviewFeedbackService;
 use App\Services\InterviewService;
+use App\Services\JoiningVerificationService;
 use App\Services\OfferService;
 use App\Services\RequisitionService;
 use App\Services\SequenceCodeGenerator;
 use App\Services\StageTransitionService;
 use App\Services\Tenancy\TenantContext;
+use App\Services\Tenancy\TenantStorage;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -207,7 +213,40 @@ class DemoHiringJourneySeeder extends Seeder
         $joinings = app(CandidateJoiningService::class);
         $joining = $application->refresh()->joining()->firstOrFail();
         $joinings->confirm($joining, $this->recruiter);
+        $this->completeJoiningDetails($application->candidate, $joining);
         $joinings->markJoined($joining->refresh(), actor: $this->recruiter);
+    }
+
+    /**
+     * The details and documents the recruiter collects and verifies before anybody is marked as joined.
+     */
+    private function completeJoiningDetails(Candidate $candidate, CandidateJoining $joining): void
+    {
+        $recruiter = $this->recruiter->user()->firstOrFail();
+        $address = ['address_line_1' => '12 Residency Road', 'city' => 'Bengaluru', 'state_code' => 'KA', 'postal_code' => '560025', 'country_code' => 'IN'];
+
+        app(CandidateOnboardingService::class)->save($candidate, [
+            'personal' => ['salutation' => 'mr', 'date_of_birth' => '1996-04-18', 'gender' => 'male', 'marital_status' => 'single', 'nationality' => 'Indian'],
+            'address' => ['current' => $address, 'permanent' => $address],
+            'family' => [['name' => 'Ramesh Kumar', 'relation' => 'father', 'date_of_birth' => '1965-02-11', 'gender' => 'male', 'phone' => '9000200002', 'is_dependent' => true, 'occupation' => 'Retired']],
+            'emergency_contact' => [['name' => 'Ramesh Kumar', 'relation' => 'Father', 'phone' => '9000200002']],
+            'education' => [['qualification' => 'B.Com', 'institution' => 'Example College', 'board_or_university' => 'Example University', 'year_started' => 2014, 'year_of_completion' => 2017, 'grade_or_score' => '7.8 CGPA', 'mode' => 'full_time', 'is_highest' => true]],
+            'is_fresher' => false,
+            'previous_employment' => [['employer' => 'Example Services', 'designation' => 'Team Leader', 'from_date' => '2021-06-01', 'to_date' => now()->subMonth()->toDateString(), 'location' => 'Bengaluru', 'reason_for_leaving' => 'Better opportunity']],
+            'statutory' => ['pan' => 'ABCPV1234F', 'aadhaar_reference' => '999941057058'],
+        ]);
+
+        foreach ([DocumentType::IdProof, DocumentType::AddressProof, DocumentType::EducationCertificate, DocumentType::ExperienceLetter] as $type) {
+            $document = $candidate->documents()->create([
+                'candidate_joining_id' => $joining->id,
+                'document_type' => $type,
+                'file_path' => $this->picture($type->value)->store(TenantStorage::path('candidate-documents'), 'local'),
+                'status' => DocumentStatus::Submitted,
+            ]);
+            app(JoiningVerificationService::class)->verifyDocument($document, $recruiter);
+        }
+
+        app(JoiningVerificationService::class)->verifyDetails($joining->refresh(), $recruiter);
     }
 
     private function goesPast(string $step, string $reached): bool

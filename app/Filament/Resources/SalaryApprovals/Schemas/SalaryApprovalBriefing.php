@@ -39,7 +39,7 @@ final class SalaryApprovalBriefing
             ->collapsible()
             ->schema([
                 TextEntry::make('candidate_experience')->label('Experience')
-                    ->state(fn (SalaryApproval $record): string => SalaryProofs::areNeededFor($candidate($record))
+                    ->state(fn (SalaryApproval $record): string => SalaryProofs::hasWorkedBefore($candidate($record))
                         ? 'Has worked before'.(($total = ExperienceDuration::label($candidate($record)->total_experience)) !== null && $total !== 'Fresher' ? ", {$total} in all" : '')
                         : 'Fresher'),
                 TextEntry::make('candidate_relevant_experience')->label('Relevant experience')
@@ -83,9 +83,8 @@ final class SalaryApprovalBriefing
         return Section::make('Supporting documents for the salary')
             ->key('salaryProofs')
             ->description(fn (SalaryApproval $record): string => match (true) {
-                SalaryProofs::of(self::candidateOf($record))->isNotEmpty() => 'What the candidate earns now, as these papers show. Each opens in a new tab.',
-                SalaryProofs::areNeededFor(self::candidateOf($record)) => 'None came with this salary, though the candidate has worked before. Send it back to ask for a salary slip, a bank statement or the offer letter of the last employer.',
-                default => 'None: the candidate is a fresher.',
+                SalaryProofs::of(self::candidateOf($record))->isNotEmpty() => 'What the salary is based on. Each opens in a new tab.',
+                default => 'None came with this salary. Send it back to ask for a salary slip, a bank statement or another document it is based on.',
             })
             ->schema(fn (SalaryApproval $record): array => ($documents = SalaryProofs::of(self::candidateOf($record)))->isEmpty() ? [] : [
                 View::make('filament.components.salary-proofs')->viewData(['documents' => $documents, 'timezone' => MetricPeriod::timezone()]),

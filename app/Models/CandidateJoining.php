@@ -5,11 +5,14 @@ namespace App\Models;
 use App\Enums\DocumentationStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\HumiqHandoverStatus;
+use App\Enums\HumiqJoiningStatus;
 use App\Enums\JoiningStatus;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GuardsLifecycleAttributes;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
+use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\JoiningAssetService;
 use App\Services\Metrics\MetricPeriod;
 use Carbon\CarbonImmutable;
@@ -89,6 +92,42 @@ class CandidateJoining extends Model
     public function isToCome(): bool
     {
         return in_array($this->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true);
+    }
+
+    /**
+     * The person has joined and HumIQ still takes what RMS sends about them: they were not handed over yet, or the
+     * hand-over is open there. So their details can still be corrected and verified.
+     */
+    public function awaitsHumiq(): bool
+    {
+        $connection = HumiqConnectionService::current();
+
+        if ($connection === null || $this->status !== JoiningStatus::Joined) {
+            return false;
+        }
+
+        $handover = HumiqHandovers::forJoining($this);
+        $settled = HumiqEmployeeLink::query()->where('integration_connection_id', $connection->id)
+            ->where('candidate_application_id', $this->candidate_application_id)->first()?->joining_status;
+
+        return ($handover === null || $handover->status->isOpen()) && ! in_array($settled, [HumiqJoiningStatus::Joined, HumiqJoiningStatus::NotJoined], true);
+    }
+
+    /**
+     * Whether the candidate can still be asked for their details or a new copy of a document: until they join, and after
+     * that while HumIQ has their hand-over open and may send something back.
+     */
+    public function mayAskCandidate(): bool
+    {
+        return $this->isToCome() || ($this->awaitsHumiq() && HumiqHandovers::forJoining($this) !== null);
+    }
+
+    /**
+     * The day HumIQ is told: when the person joined, or is expected to.
+     */
+    public function dateForHumiq(): ?string
+    {
+        return ($this->actual_doj ?? $this->expected_doj)?->toDateString();
     }
 
     /**

@@ -39,6 +39,9 @@ use Illuminate\Support\Facades\DB;
  * derives the offer), and Mark Joined needs the joining's offer to be that application's accepted
  * offer, so a hand-made joining can no longer move an application to Joined, price an incentive
  * or count a hire.
+ *
+ * The steps are taken in order (owner, 2026-12-26; JoiningSteps): Confirm needs the preboarding link sent, Mark Joined the
+ * joining confirmed and the details and documents collected and verified.
  */
 class CandidateJoiningService
 {
@@ -48,6 +51,7 @@ class CandidateJoiningService
         private readonly HierarchyService $hierarchy,
         private readonly RequisitionOpenings $openings,
         private readonly JoiningAssetService $assets,
+        private readonly JoiningSteps $steps,
     ) {}
 
     /**
@@ -133,9 +137,14 @@ class CandidateJoiningService
         return $existing;
     }
 
+    /**
+     * @throws DomainException while the candidate was not sent the preboarding link
+     */
     public function confirm(CandidateJoining $joining, ?Employee $actor = null): CandidateJoining
     {
         return $this->lockedActive($joining, function () use ($joining, $actor): CandidateJoining {
+            $this->steps->ensureReadyToConfirm($joining);
+
             LifecycleGuard::allow(fn () => $joining->forceFill(['status' => JoiningStatus::Confirmed, 'confirmed_at' => now()])->save());
 
             $this->stageTransitions->transitionTo($joining->candidateApplication, CandidateStage::JoiningConfirmed, $actor);
@@ -150,30 +159,31 @@ class CandidateJoiningService
      * metrics read as a business date. now() would store the UTC date, a day early between 00:00 and
      * 05:30 in India. A date the caller gives is stored as given, never converted.
      *
-     * Refused when as many others as the requisition has openings have joined already (RequisitionOpenings), and,
+     * Refused while a step before it is still open (JoiningSteps), when as many others as the requisition has openings have joined already (RequisitionOpenings), and,
      * when the asset team was asked, while the assets are not ready and nobody let the person join without them
      * (JoiningAssetService, owner 2026-12-23). $assetsGoAheadBy, holding "Let a candidate go ahead", lets the person
-     * join anyway with $assetsGoAheadReason; it is recorded under the same locks. $holdForAssets is false only for a
-     * join HumIQ reports as a fact.
+     * join anyway with $assetsGoAheadReason; it is recorded under the same locks. $isReported is true only for a
+     * join HumIQ reports: a fact, whatever was still open in RMS.
      */
     public function markJoined(
         CandidateJoining $joining,
         ?Carbon $actualDoj = null,
         ?Employee $actor = null,
-        bool $holdForAssets = true,
+        bool $isReported = false,
         ?User $assetsGoAheadBy = null,
         ?string $assetsGoAheadReason = null,
     ): CandidateJoining {
         $requisitionId = $joining->candidateApplication->requisition_id;
 
-        return DB::transaction(function () use ($joining, $actualDoj, $actor, $requisitionId, $holdForAssets, $assetsGoAheadBy, $assetsGoAheadReason): CandidateJoining {
+        return DB::transaction(function () use ($joining, $actualDoj, $actor, $requisitionId, $isReported, $assetsGoAheadBy, $assetsGoAheadReason): CandidateJoining {
             $this->openings->lock($requisitionId);
 
-            return $this->lockedActive($joining, function () use ($joining, $actualDoj, $actor, $holdForAssets, $assetsGoAheadBy, $assetsGoAheadReason): CandidateJoining {
+            return $this->lockedActive($joining, function () use ($joining, $actualDoj, $actor, $isReported, $assetsGoAheadBy, $assetsGoAheadReason): CandidateJoining {
                 $this->guardAcceptedOffer($joining);
                 $this->openings->ensurePlace($joining->candidateApplication, OpeningStep::Joined);
 
-                if ($holdForAssets) {
+                if (! $isReported) {
+                    $this->steps->ensureReadyToJoin($joining);
                     $this->assets->ensureReadyForJoining($joining, $assetsGoAheadBy, $assetsGoAheadReason);
                 }
 

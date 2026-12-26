@@ -106,6 +106,7 @@ class ViewSalaryApproval extends ViewRecord
                 ->modalSubmitActionLabel('Send back')
                 ->schema([Textarea::make('reason')->label('What has to change')->required()->rows(3)->maxLength(500)])
                 ->action(fn (array $data) => $this->decide('Not sent back', 'Salary sent back', fn (SalaryApprovalStep $step, User $user) => app(SalaryApprovalService::class)->sendBack($step, $user, $data['reason']))),
+            SalaryApprovalActions::addProofs(fn (): SalaryApproval => $this->approval()),
             SalaryApprovalActions::takeBack(fn (): SalaryApproval => $this->approval())
                 ->after(fn () => $this->approval()->refresh()),
             // Made on the click, as the link lasts a few minutes (SalaryApprovalBriefing::resumeUrl()).

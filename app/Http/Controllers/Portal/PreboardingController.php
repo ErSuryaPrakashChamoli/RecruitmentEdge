@@ -44,7 +44,7 @@ class PreboardingController extends Controller
         return view('portal.preboarding.show', [
             'open' => $this->onboarding->isOpenFor($account),
             'submittedAt' => $detail->submitted_at?->setTimezone(MetricPeriod::timezone()),
-            'joining' => $this->onboarding->openJoining((int) $account->candidate_id),
+            'joining' => $this->onboarding->askableJoining((int) $account->candidate_id),
             'pages' => collect(self::PAGES)->map(fn (array $sections): array => [
                 'label' => implode(' and ', array_map(fn (string $section): string => $section === $sections[0] ? OnboardingSections::labels()[$section] : lcfirst(OnboardingSections::labels()[$section]), $sections)),
                 'missing' => collect($sections)->flatMap(fn (string $section): array => $missing[$section] ?? [])->all(),

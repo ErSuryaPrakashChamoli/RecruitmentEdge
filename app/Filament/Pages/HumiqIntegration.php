@@ -180,7 +180,6 @@ class HumiqIntegration extends Page implements HasTable
                     'base_url' => ($connection = $this->connection())?->config['base_url'] ?? null,
                     'system_code' => $connection?->config['system_code'] ?? null,
                     'not_joined_reason_id' => $connection?->config['not_joined_reason_id'] ?? null,
-                    'handover_requires_confirmed_joining' => HumiqHandovers::checks($connection)['requires_confirmed_joining'],
                     'handover_documents' => HumiqHandovers::checks($connection)['documents'],
                     'handover_details' => HumiqHandovers::checks($connection)['details'],
                     'enabled' => false,
@@ -198,7 +197,6 @@ class HumiqIntegration extends Page implements HasTable
                     Select::make('not_joined_reason_id')->label('Reason recorded when HumIQ reports "not joined"')
                         ->options(fn (): array => HumiqConnectionService::notJoinedReasonOptions())
                         ->helperText('Without one, a "not joined" report waits on the HumIQ webhooks list.'),
-                    Toggle::make('handover_requires_confirmed_joining')->label('A hand-over needs the candidate\'s joining confirmed'),
                     Select::make('handover_documents')->label('A hand-over needs the joining documents')
                         ->options(HumiqHandovers::documentOptions())->required()
                         ->helperText('The recruiter verifies them in RMS, and HumIQ HR once more before the person joins.'),

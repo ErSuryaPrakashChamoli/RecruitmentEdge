@@ -1,6 +1,8 @@
 <?php
 
 use App\Enums\CandidateStage;
+use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Enums\IncentiveTriggerEvent;
 use App\Enums\InterviewResult;
 use App\Enums\JoiningStatus;
@@ -10,6 +12,7 @@ use App\Enums\OutcomeType;
 use App\Enums\RequisitionStatus;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\CandidateSource;
@@ -35,6 +38,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Tests\Feature\Api\HumiqWorld;
 
 use function Pest\Laravel\actingAs;
 
@@ -131,6 +135,9 @@ test('a requisition becomes an observed, retained hire end to end', function ():
     // 14–15. Joining confirmed and marked Joined: the incentive is priced once; a second Joined is refused.
     $joinings = app(CandidateJoiningService::class);
     $joinings->confirm($joining, $recruiterEmployee);
+    expect(fn () => $joinings->markJoined($joining->fresh(), now(), $recruiterEmployee))->toThrow(DomainException::class, 'Not ready to be marked as joined');
+    HumiqWorld::fillOnboarding($joining);
+    CandidateDocument::factory()->create(['candidate_id' => $application->candidate_id, 'document_type' => DocumentType::IdProof, 'status' => DocumentStatus::Verified]);
     $joinings->markJoined($joining->fresh(), now(), $recruiterEmployee);
 
     expect($joining->fresh()->status)->toBe(JoiningStatus::Joined)

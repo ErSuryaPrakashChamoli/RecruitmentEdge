@@ -30,7 +30,7 @@ enum DocumentType: string
             self::SalarySlip => 'Salary Slip',
             self::BankStatement => 'Bank Statement',
             self::PreviousOfferLetter => 'Offer Letter from Last Employer',
-            self::OtherPayProof => 'Other Proof of Pay',
+            self::OtherPayProof => 'Other Supporting Document',
             self::PhotoId => 'Photo ID',
             self::BankDetails => 'Bank Details',
             self::Other => 'Other',

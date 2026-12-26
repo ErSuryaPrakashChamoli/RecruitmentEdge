@@ -75,14 +75,16 @@ test('nobody sets an offer stage by hand', function (CandidateStage $at, Candida
     'offer lapsed' => [CandidateStage::OfferReleased, CandidateStage::OfferAccepted, OfferStatus::Expired, 'Raise a new one'],
 ]);
 
-test('an accepted offer opens the next stage', function (): void {
+test('an accepted offer opens the joining, whose steps set the stages after it', function (): void {
     $application = offerStageApplication(CandidateStage::OfferReleased, OfferStatus::Released);
     app(OfferService::class)->moveTo($application->offers()->sole(), OfferStatus::Accepted);
     $application->refresh();
 
     expect($application->current_stage)->toBe(CandidateStage::OfferAccepted)
         ->and($this->transitions->offerStageBlocker($application))->toBeNull()
-        ->and($this->transitions->advance($application, CandidateStage::JoiningConfirmed, $this->manager)->current_stage)->toBe(CandidateStage::JoiningConfirmed);
+        ->and($this->transitions->joiningStep($application))->not->toBeNull()
+        ->and(fn () => $this->transitions->advance($application, CandidateStage::JoiningConfirmed, $this->manager))->toThrow(DomainException::class, 'follow the joining')
+        ->and($application->fresh()->current_stage)->toBe(CandidateStage::OfferAccepted);
 });
 
 test('not even an override goes past the offer on a configured pipeline', function (): void {

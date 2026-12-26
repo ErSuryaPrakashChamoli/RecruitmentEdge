@@ -31,6 +31,9 @@ class CandidatePreboardingLink extends Mailable implements ShouldBeEncrypted, Sh
 
     public readonly string $organisationName;
 
+    /** Asked after they joined, because HumIQ sent something back: the text no longer speaks of joining to come. */
+    public bool $hasJoined = false;
+
     /**
      * @param  list<string>  $corrections  what the recruiter asked to put right, in their words
      */
@@ -48,9 +51,11 @@ class CandidatePreboardingLink extends Mailable implements ShouldBeEncrypted, Sh
 
     public function envelope(): Envelope
     {
-        $subject = $this->corrections !== []
-            ? "Before you join {$this->organisationName}: please correct your details"
-            : "Before you join {$this->organisationName}: please fill in your details";
+        $subject = match (true) {
+            $this->hasJoined => "{$this->organisationName}: please ".($this->corrections !== [] ? 'correct' : 'check').' your joining details',
+            $this->corrections !== [] => "Before you join {$this->organisationName}: please correct your details",
+            default => "Before you join {$this->organisationName}: please fill in your details",
+        };
 
         return new Envelope(subject: ($this->isReminder ? 'Reminder: ' : '').$subject);
     }

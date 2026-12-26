@@ -30,6 +30,7 @@ use Database\Seeders\RolePermissionSeeder;
  * they are.
  */
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->seed(RolePermissionSeeder::class);
     CandidateSource::factory()->create(['name' => 'Employee Referral', 'code' => CandidateSource::CODE_EMPLOYEE_REFERRAL]);
     $this->rule = RecruitmentIncentiveRule::factory()->fixed(5000)->create(['trigger_event' => IncentiveTriggerEvent::ReferralJoining, 'effective_from' => now()->subYear()]);

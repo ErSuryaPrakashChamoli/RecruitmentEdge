@@ -23,6 +23,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Event;
 
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->requisition = RecruitmentRequisition::factory()->create(['skills' => ['Laravel', 'PHP'], 'salary_max' => 88888888]);
     $this->application = CandidateApplication::factory()->create(['requisition_id' => $this->requisition->id, 'current_stage' => CandidateStage::JoiningConfirmed, 'remarks' => 'PRIVATE-APP-REMARK']);
     $this->application->candidate->update([

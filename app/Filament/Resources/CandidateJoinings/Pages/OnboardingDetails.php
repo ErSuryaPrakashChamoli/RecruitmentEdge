@@ -61,7 +61,7 @@ class OnboardingDetails extends EditRecord
 
         return $progress.match (true) {
             $detail->details_verified_at !== null => " Details verified on {$on($detail->details_verified_at)}".($detail->detailsVerifiedBy !== null ? " by {$detail->detailsVerifiedBy->fullName()}" : '').'.',
-            $detail->submitted_at !== null => ' Verify the documents and the details before the hand-over.',
+            $detail->submitted_at !== null => ' Verify the documents and the details before you mark the candidate as joined.',
             default => '',
         };
     }
@@ -74,7 +74,7 @@ class OnboardingDetails extends EditRecord
             return [
                 ...$handovers->missingDetails($joining),
                 ...($handovers->placement($joining)?->placeProblems($handovers->required()) ?? []),
-                ...($joining->isToCome() ? $handovers->unverified($joining) : []),
+                ...($joining->isToCome() || $joining->awaitsHumiq() ? $handovers->unverified($joining) : []),
             ];
         });
     }

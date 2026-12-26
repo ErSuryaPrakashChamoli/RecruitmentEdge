@@ -43,9 +43,8 @@ use UnitEnum;
  * board stays usable; a card's "Move to..." action still targets the exact granular stage.
  *
  * Drag-and-drop (Stage 4) uses Livewire 4's native wire:sort/wire:sort:group, but only between the
- * 8 columns that map to exactly one CandidateStage — the 3 multi-stage columns (Interview/Offer/
- * Joined-group) stay click-only via the existing "Move to..." modal, since a single target stage
- * can't be inferred from a drop into a group of 3-6 granular stages. handleSort() calls the exact
+ * columns up to Selected that map to exactly one CandidateStage. The multi-stage columns stay click-only via the
+ * existing "Move to..." modal, and the Joining and Joined columns follow the joining (JoiningSteps). handleSort() calls the exact
  * same authorization check and StageTransitionService::transitionTo() the modal action already
  * uses — one write path, two ways to reach it.
  *
@@ -128,7 +127,7 @@ class Pipeline extends Page
             ['key' => 'offer', 'label' => 'Offer', 'stages' => [
                 CandidateStage::OfferInitiated, CandidateStage::OfferReleased, CandidateStage::OfferAccepted,
             ], 'dragStage' => null],
-            ['key' => 'joining', 'label' => 'Joining', 'stages' => [CandidateStage::JoiningConfirmed], 'dragStage' => CandidateStage::JoiningConfirmed],
+            ['key' => 'joining', 'label' => 'Joining', 'stages' => [CandidateStage::JoiningConfirmed], 'dragStage' => null],
             ['key' => 'joined', 'label' => 'Joined', 'stages' => [
                 CandidateStage::Joined, CandidateStage::DocumentsCompleted, CandidateStage::OnboardingCompleted,
             ], 'dragStage' => null],

@@ -33,6 +33,7 @@ use Illuminate\Validation\ValidationException;
  * - request() emails the candidate the link and opens the form; asked again, it reopens a submitted one. The first time
  *   is by itself, once the offer is accepted (App\Listeners\AskForJoiningDetails);
  * - remind() emails them again while they have not submitted;
+ * - somebody who has joined can still be asked while HumIQ has their hand-over open and sends something back;
  * - save() keeps any section, half finished or not: what is written must be well formed, nothing has to be there;
  * - submit() is the candidate's "this is all": only once nothing is missing. The form is then closed to them;
  * - markVerified() is the recruiter's "this is right" (JoiningVerificationService). Whatever changes later undoes it.
@@ -73,13 +74,23 @@ class CandidateOnboardingService
     }
 
     /**
+     * The joining the candidate can still be asked about: the one to come, or one whose hand-over is open in HumIQ.
+     */
+    public function askableJoining(int $candidateId): ?CandidateJoining
+    {
+        return $this->openJoining($candidateId) ?? CandidateJoining::query()->where('status', JoiningStatus::Joined)
+            ->whereHas('candidateApplication', fn ($application) => $application->where('candidate_id', $candidateId))
+            ->latest('id')->get()->first(fn (CandidateJoining $joining): bool => $joining->mayAskCandidate());
+    }
+
+    /**
      * Whether the candidate was asked for their details and can still change them.
      */
     public function isOpenFor(CandidatePortalAccount $account): bool
     {
         $detail = CandidateOnboardingDetail::query()->where('candidate_id', $account->candidate_id)->first();
 
-        return $detail?->requested_at !== null && $detail->submitted_at === null && $this->openJoining((int) $account->candidate_id) !== null;
+        return $detail?->requested_at !== null && $detail->submitted_at === null && $this->askableJoining((int) $account->candidate_id) !== null;
     }
 
     /**
@@ -93,7 +104,7 @@ class CandidateOnboardingService
      */
     public function request(CandidateJoining $joining, ?Employee $actor, ?string $note = null): void
     {
-        if (! $joining->isToCome()) {
+        if (! $joining->mayAskCandidate()) {
             throw new DomainException("The joining is {$joining->status->label()}: there is nothing left to ask the candidate.");
         }
 
@@ -177,14 +188,17 @@ class CandidateOnboardingService
     {
         $hasPassword = filled($account->getRawOriginal('password'));
 
-        Mail::to($account->email)->send(new CandidatePreboardingLink(
+        $mail = new CandidatePreboardingLink(
             $candidate->full_name,
             $hasPassword ? route('portal.preboarding.show') : $this->portal->passwordLink($account),
             $hasPassword,
             $joining->expected_doj?->format('j F Y'),
             $this->corrections($candidate),
             $isReminder,
-        ));
+        );
+        $mail->hasJoined = $joining->status === JoiningStatus::Joined;
+
+        Mail::to($account->email)->send($mail);
     }
 
     /**
@@ -307,7 +321,7 @@ class CandidateOnboardingService
 
         $joining = DB::transaction(function () use ($account, $candidate): CandidateJoining {
             $detail = $this->locked($candidate);
-            $joining = $this->openJoining((int) $candidate->id);
+            $joining = $this->askableJoining((int) $candidate->id);
 
             if ($joining === null || $detail->requested_at === null || $detail->submitted_at !== null) {
                 throw new DomainException('These details are already submitted.');

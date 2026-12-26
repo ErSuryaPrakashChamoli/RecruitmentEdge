@@ -17,22 +17,21 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * The papers that show what a candidate earns now (owner, 2026-12-25): a salary slip, a bank statement, the offer letter of
- * the last employer or another proof of pay. The salary of a candidate who has worked before goes for approval only with one
- * of them, and its approvers open them on the request (CandidateDocumentPolicy::view()). They are the candidate's documents,
+ * The papers that support a proposed salary (owner, 2026-12-25): a salary slip, a bank statement, the offer letter of the
+ * last employer or another document. No salary goes for approval without one, a fresher's neither (owner, 2026-12-26), and its approvers open them on the request (CandidateDocumentPolicy::view()). They are the candidate's documents,
  * kept in RMS and never handed over to HumIQ (HumiqDocuments::NEVER_HANDED_OVER).
  */
 final class SalaryProofs
 {
-    public const string MISSING = 'This candidate has worked before, so their salary goes for approval with proof of what they earn now: a salary slip, a bank statement, the offer letter of their last employer or another proof of pay. Add one under "Supporting documents for the salary", or on the candidate\'s Documents tab.';
+    public const string MISSING = 'A salary goes for approval with at least one supporting document: a salary slip, a bank statement, the offer letter of the last employer or, for a fresher, another document the salary is based on. Add one under "Supporting documents for the salary", or on the candidate\'s Documents tab.';
 
     private const string DIRECTORY = 'candidate-documents';
 
     /**
-     * Whether the candidate has worked before, so that their salary needs proof of their pay: as their latest information form
+     * Whether the candidate has worked before: as their latest information form
      * says, else as their record does.
      */
-    public static function areNeededFor(Candidate $candidate): bool
+    public static function hasWorkedBefore(Candidate $candidate): bool
     {
         $details = $candidate->informationSheets()->first()?->details() ?? [];
 
@@ -52,15 +51,15 @@ final class SalaryProofs
     }
 
     /**
-     * Whether the candidate has worked before and nothing shows what they earn now: a refused paper does not count.
+     * Whether nothing supports the candidate's salary yet: a refused paper does not count.
      */
     public static function areMissingFor(Candidate $candidate): bool
     {
-        return self::areNeededFor($candidate) && ! self::query($candidate)->where('status', '!=', DocumentStatus::Rejected->value)->exists();
+        return ! self::query($candidate)->where('status', '!=', DocumentStatus::Rejected->value)->exists();
     }
 
     /**
-     * @throws DomainException when the candidate has worked before and nothing shows what they earn now
+     * @throws DomainException when nothing supports the candidate's salary yet
      */
     public static function ensureProvided(Candidate $candidate): void
     {
@@ -86,7 +85,7 @@ final class SalaryProofs
             $file = Arr::first(Arr::wrap($proof['file'] ?? null));
 
             if ($type === null || ! $type->isPayProof()) {
-                throw new DomainException('Say what each supporting document is: a salary slip, a bank statement, the offer letter of the last employer or another proof of pay.');
+                throw new DomainException('Say what each supporting document is: a salary slip, a bank statement, the offer letter of the last employer or another document.');
             }
 
             if (! $file instanceof UploadedFile || ! in_array($file->getMimeType(), CandidateDocument::STAFF_UPLOAD_MIME_TYPES, true) || $file->getSize() > CandidateDocument::STAFF_UPLOAD_MAX_KB * 1024) {

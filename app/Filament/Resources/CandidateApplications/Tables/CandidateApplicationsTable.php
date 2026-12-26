@@ -4,12 +4,16 @@ namespace App\Filament\Resources\CandidateApplications\Tables;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
+use App\Enums\JoiningStep;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Enums\Priority;
 use App\Enums\SalaryApprovalStatus;
 use App\Filament\Exports\CandidateApplicationExporter;
 use App\Filament\Resources\CandidateApplications\Actions\ApplicationActions;
+use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
+use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\Employees\EmployeeResource;
 use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
@@ -20,6 +24,7 @@ use App\Filament\Support\CandidateActions;
 use App\Filament\Support\InterviewRatings;
 use App\Filament\Support\OpeningPlaces;
 use App\Models\CandidateApplication;
+use App\Models\CandidateJoining;
 use App\Models\CandidateStageHistory;
 use App\Models\Employee;
 use App\Models\Interview;
@@ -28,6 +33,7 @@ use App\Models\RecruitmentRejectionReason;
 use App\Models\RecruitmentRequisition;
 use App\Models\RequisitionPipelineStage;
 use App\Services\ApplicationAssignmentService;
+use App\Services\JoiningSteps;
 use App\Services\OfferService;
 use App\Services\Openings\RequisitionOpenings;
 use App\Services\SalaryApprovals\SalaryApprovals;
@@ -206,6 +212,7 @@ class CandidateApplicationsTable
         $openingBlocker = $blocker === null && $ratingBlocker === null ? $transitions->openingBlocker($record) : null;
         $offerBlocker = $blocker === null && $ratingBlocker === null && $openingBlocker === null ? $transitions->offerStageBlocker($record) : null;
         $offer = $offerBlocker !== null ? $record->offers()->latest('id')->first() : null;
+        $joiningStep = $blocker === null && $ratingBlocker === null && $openingBlocker === null && $offerBlocker === null ? $transitions->joiningStep($record) : null;
         $choices = self::nextChoices($record);
         $journey = View::make('filament.components.stage-stepper')->viewData([
             'steps' => self::stageJourney($record),
@@ -220,6 +227,7 @@ class CandidateApplicationsTable
                     OfferStatus::Draft, OfferStatus::Initiated => app(SalaryApprovals::class)->blocker($offer) !== null ? 'the salary is approved' : 'the offer is released to the candidate',
                     default => 'the offer is raised',
                 },
+                $joiningStep !== null => $joiningStep->waitsFor(),
                 default => null,
             },
         ]);
@@ -252,6 +260,11 @@ class CandidateApplicationsTable
             return [$journey, self::offerNotice($record, $offer, $offerBlocker)];
         }
 
+        // Nor for this one: the joining moves the candidate on, one step after the other.
+        if ($joiningStep !== null) {
+            return [$journey, self::joiningNotice($record, $joiningStep)];
+        }
+
         if ($record->pipeline_stage_id !== null) {
             return [$journey, ...self::pipelineStageFields($record)];
         }
@@ -282,7 +295,7 @@ class CandidateApplicationsTable
         $extraRound = $transitions->extraRoundOnOffer($record);
 
         $stages = $record->pipeline_stage_id !== null
-            ? $transitions->allowedNextStages($record)->reject(fn (RequisitionPipelineStage $stage): bool => $transitions->waitsForOffer($record, $stage->milestone))->map(fn (RequisitionPipelineStage $stage): array => [
+            ? $transitions->allowedNextStages($record)->reject(fn (RequisitionPipelineStage $stage): bool => $transitions->waitsForOffer($record, $stage->milestone) || $transitions->waitsForJoining($record, $stage->milestone))->map(fn (RequisitionPipelineStage $stage): array => [
                 'key' => $stage->id,
                 'label' => $stage->name,
                 'round' => $stage->isInterviewRound(),
@@ -328,7 +341,7 @@ class CandidateApplicationsTable
     }
 
     /**
-     * False when the move waits for the information form, a higher interview rating, a free opening, the offer, or interview feedback
+     * False when the move waits for the information form, a higher interview rating, a free opening, the offer, a step of the joining, or interview feedback
      * this person cannot override, so there is nothing to save.
      */
     public static function canSubmitStageMove(CandidateApplication $record): bool
@@ -339,6 +352,7 @@ class CandidateApplicationsTable
             && $transitions->nextStageRatingBlocker($record) === null
             && $transitions->openingBlocker($record) === null
             && $transitions->offerStageBlocker($record) === null
+            && $transitions->joiningStep($record) === null
             && (self::canOverrideStageMove($record) || $transitions->interviewFeedbackBlocker($record) === null);
     }
 
@@ -427,6 +441,47 @@ class CandidateApplicationsTable
             ->description($description)
             ->info()
             ->actions([$settle->button()->size('sm')]);
+    }
+
+    /**
+     * The step of the joining that comes next, and the button that takes it (owner, 2026-12-26).
+     */
+    private static function joiningNotice(CandidateApplication $record, JoiningStep $step): Callout
+    {
+        $joining = $record->joining()->first();
+        $onboarding = ['joiningOnboardingDetails', CandidateJoiningsTable::onboardingDetailsAction(), 'Open onboarding details'];
+
+        $target = match ($step) {
+            JoiningStep::SendLink => ['joiningRequestPreboarding', RequestPreboardingAction::make(), 'Send preboarding link'],
+            JoiningStep::Confirm => ['joiningConfirmJoining', CandidateJoiningsTable::confirmAction(), 'Confirm joining'],
+            JoiningStep::Collect, JoiningStep::Verify => $onboarding,
+            JoiningStep::Join => ['joiningMarkJoined', CandidateJoiningsTable::markJoinedAction(), 'Mark Joined'],
+            JoiningStep::CompleteDocuments => ['joiningMarkDocumentsCompleted', CandidateJoiningsTable::markDocumentsCompletedAction(), 'Mark documents completed'],
+            JoiningStep::CompleteOnboarding => ['joiningMarkOnboardingCompleted', CandidateJoiningsTable::markOnboardingCompletedAction(), 'Mark onboarding completed'],
+            default => null,
+        };
+
+        $settle = match (true) {
+            $step === JoiningStep::AddRecord => Action::make('addTheJoining')
+                ->label('Add joining record')
+                ->url(fn (): string => CandidateJoiningResource::getUrl('create'))
+                ->visible(fn (): bool => (bool) auth()->user()?->can('create', CandidateJoining::class)),
+            // Its page has the hand-over, or the request to somebody who may do it.
+            $step === JoiningStep::HandOver => Action::make('openTheJoining')
+                ->label('Open the joining')
+                ->url(fn (): string => CandidateJoiningResource::getUrl('view', ['record' => $joining]))
+                ->visible(fn (): bool => (bool) auth()->user()?->can('view', $joining)),
+            $target !== null => Action::make('takeTheJoiningStep')
+                ->label($target[2])
+                ->url(fn (): string => CandidateActions::url($target[0], $target[1]->record($joining), $joining))
+                ->visible(fn (): bool => (bool) auth()->user()?->can('update', $joining)),
+            default => null,
+        };
+
+        return Callout::make($step->heading())
+            ->description(app(JoiningSteps::class)->describe($record, $step))
+            ->info()
+            ->actions($settle !== null ? [$settle->button()->size('sm')] : []);
     }
 
     /**

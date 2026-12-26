@@ -1,15 +1,19 @@
 ---
 paths:
-  - 'app/Services/CandidateOnboardingService.php,app/Services/JoiningVerificationService.php,app/Models/CandidateOnboardingDetail.php,app/Models/CandidateDocument.php,app/Models/CandidateJoining.php,app/Filament/Resources/CandidateJoinings/**,app/Listeners/AskForJoiningDetails.php,app/Console/Commands/RemindCandidatesOfJoiningDetails.php'
+  - 'app/Services/JoiningSteps.php,app/Enums/JoiningStep.php,app/Services/CandidateOnboardingService.php,app/Services/JoiningVerificationService.php,app/Models/CandidateOnboardingDetail.php,app/Models/CandidateDocument.php,app/Models/CandidateJoining.php,app/Filament/Resources/CandidateJoinings/**,app/Listeners/AskForJoiningDetails.php,app/Console/Commands/RemindCandidatesOfJoiningDetails.php'
 ---
 
 # Joining Documentation
+
+## After an accepted offer the steps come in order, and nobody jumps them
+Owner's requirement (2026-12-26): preboarding link sent, joining confirmed, details and documents collected, documents and then details verified by the recruiter, marked as joined with the real date, handed over to HumIQ, documents completed, onboarding completed. JoiningSteps is the one place that knows the order: CandidateJoiningService::confirm()/markJoined() enforce it, StageTransitionService and the stage dialog read the next step from it. No permission and no pipeline.override passes it. Only a joining HumIQ reports (markJoined(isReported: true)) is recorded as it is. HumiqHandovers refuses a first hand-over before RMS says Joined; one already handed over in the old order may still be sent again. In tests about something else call joiningStepsDone() (tests/Pest.php).
+
 
 ## From accepted offer to hand-over: asked by itself, verified by the recruiter
 Owner's decision (2026-12-21). AskForJoiningDetails sends the joining-details form as soon as an offer is accepted, once per joining (CandidateJoiningService::createForAcceptedOffer resets what an earlier joining asked for and verified); the recruiter is told only when the candidate could not be emailed. joinings:remind-details reminds, in the client's own morning, every 7 days, every 3 within 21 days of joining, never after the joining date or once access was revoked. Nobody is handed over before every document that goes to HumIQ (HumiqDocuments::types()) and the details are verified: HumiqHandovers::problems() enforces it, "submitted" is no longer a setting. Verify and reject only through JoiningVerificationService. Any change of the details undoes their verification, whoever makes it.
 
 ## Rejecting speaks to the candidate
-`candidate_documents.rejection_reason` and `candidate_onboarding_details.correction_note` are read by the candidate (email and form); `remarks` never are. Rejecting a document of somebody who is still to join opens their form again and emails them. Do not offer "Rejected" as a plain status choice in a form: it would ask nobody for a new copy.
+`candidate_documents.rejection_reason` and `candidate_onboarding_details.correction_note` are read by the candidate (email and form); `remarks` never are. Rejecting a document opens their form again and emails them while CandidateJoining::mayAskCandidate(): until they join, and after that while HumIQ has the hand-over open (a correction HumIQ asks for always comes after the joining now). openJoining() stays the joining to come; askableJoining() is the wider one. Do not offer "Rejected" as a plain status choice in a form: it would ask nobody for a new copy.
 
 ## One documentation status, in two forms
 CandidateJoining::documentationStatus() and the whereDocumentation() scope give the same answer from memory and from the database; change both together (a test compares them). It reads documents_status, which settleDocuments() keeps in step with the documents while the person is still to join, so do not work it out from the documents again.

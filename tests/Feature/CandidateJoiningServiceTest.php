@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\CandidateJoiningService;
 
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->service = app(CandidateJoiningService::class);
 });
 

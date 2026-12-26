@@ -281,7 +281,7 @@ describe('the pages for joining details', function (): void {
         $this->tenant->update(EMIRATES);
         $this->humiq = HumiqWorld::build($this->tenant);
         HumiqWorld::fakeHumiq(HumiqWorld::accepted());
-        $this->joining = HumiqWorld::readyForHandover();
+        $this->joining = HumiqWorld::readyForHandover(hasJoined: false);
         $this->detail = CandidateOnboardingDetail::query()->sole();
     });
 

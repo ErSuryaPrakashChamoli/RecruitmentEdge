@@ -47,6 +47,7 @@ use function Pest\Laravel\actingAs;
  * up one of its openings from the moment they are selected, whoever found them. RequisitionOpenings decides it.
  */
 beforeEach(function (): void {
+    joiningStepsDone();
     Mail::fake();
     $this->seed(RolePermissionSeeder::class);
     informationFormsReceived();

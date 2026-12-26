@@ -41,6 +41,7 @@ use Tests\Concurrency\Race;
 beforeEach(function (): void {
     Race::prepareDatabase();
     Storage::fake('local');
+    joiningStepsDone();
 
     if (! DB::table('roles')->exists()) {
         $this->seed(RolePermissionSeeder::class);

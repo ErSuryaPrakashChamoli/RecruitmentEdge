@@ -19,6 +19,7 @@ use Livewire\Livewire;
  * A salary structure whose allowance goes by the HumIQ grade, which is chosen on the offer and not where a salary is approved.
  */
 beforeEach(function (): void {
+    salaryDocumentsOnFile();
     $this->seed(RolePermissionSeeder::class);
     HumiqCatalogue::factory()->create();
     app(HumiqCatalogues::class)->forget();

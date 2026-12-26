@@ -34,6 +34,7 @@ use function Pest\Laravel\actingAs;
  * target. The instants are fixed with travelTo(), so the result is the same at any time of day.
  */
 beforeEach(function (): void {
+    joiningStepsDone();
     config(['metrics.business_timezone' => 'Asia/Kolkata']);
 
     $this->recruiter = Employee::factory()->create();

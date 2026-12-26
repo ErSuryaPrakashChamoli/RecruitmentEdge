@@ -299,12 +299,12 @@ class PageGuide
             CandidateJoiningResource::class => [
                 'purpose' => 'From accepted offer to first day, documents and hand-over to HR.',
                 'steps' => [
-                    'Confirm the joining date with the candidate.',
+                    'The steps go in order. First the preboarding link: it is emailed when the offer is accepted; if it was not, use "Send preboarding link". Then "Confirm" the joining date.',
                     'Use "Ask for assets" so the asset team gets the laptop, accounts and ID card ready. "Mark Joined" waits until they say the assets are ready; someone with "Let a candidate go ahead" can let the person join first, with a reason.',
                     'The candidate fills in their details and uploads their documents by an emailed link, with reminders until they submit. The Documentation column shows how far they are.',
                     'Open "Onboarding details" and compare: verify each document, or reject it with a reason so the candidate can send a new one, then use "Verify details".',
-                    'Hand the person over to HumIQ once everything is verified, or ask the manager who may do it.',
-                    'On the first day use "Mark Joined". If the person does not come, use "No Show" or "Dropout" with a reason.',
+                    'On the first day use "Mark Joined" with the date. It opens once everything is verified. If the person does not come, use "No Show" or "Dropout" with a reason.',
+                    'Then hand the person over to HumIQ, or ask the manager who may do it. Do it the same day: HumIQ takes only a joining date of today or later.',
                     'Without HumIQ: mark the documents completed and use "Convert to Employee".',
                     'When every opening is filled, close the requisition.',
                 ],

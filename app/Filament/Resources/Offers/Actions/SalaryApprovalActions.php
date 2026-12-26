@@ -93,6 +93,27 @@ final class SalaryApprovalActions
             });
     }
 
+    /**
+     * @param  Closure|null  $approval  gives the request; without it, that of the offer the action is on
+     */
+    public static function addProofs(?Closure $approval = null): Action
+    {
+        $approval ??= fn (Offer $record): ?SalaryApproval => $record->latestSalaryApproval();
+
+        return Action::make('addSalaryProofs')
+            ->label('Add supporting documents')
+            ->icon('heroicon-o-paper-clip')
+            ->color('gray')
+            ->visible(fn (Action $action): bool => ($request = $action->evaluate($approval)) !== null && (bool) auth()->user()?->can('addProofs', $request))
+            ->modalDescription('The approvers see them on the salary at once. The salary itself does not change.')
+            ->schema([SalaryProofFields::make(always: true)->defaultItems(1)])
+            ->modalSubmitActionLabel('Add')
+            ->action(function (Action $action, array $data) use ($approval): void {
+                self::guarded('Not added', fn () => app(OfferService::class)->addSalaryProofs($action->evaluate($approval), auth()->user(), SalaryProofFields::in($data)));
+                Notification::make()->title('Supporting documents added')->success()->send();
+            });
+    }
+
     public static function open(): Action
     {
         return Action::make('openSalaryApproval')

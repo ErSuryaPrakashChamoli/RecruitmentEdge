@@ -37,6 +37,7 @@ use Livewire\Livewire;
 use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->seed(RolePermissionSeeder::class);
     CandidateSource::factory()->create(['name' => 'Employee Referral', 'code' => CandidateSource::CODE_EMPLOYEE_REFERRAL]);
     $this->referrals = app(ReferralService::class);

@@ -44,12 +44,14 @@ use Throwable;
  *
  * Checks (contract §3), re-read under the application's lock:
  * - the joining's offer is this application's accepted offer, with the yearly CTC HumIQ works out the
- *   salary breakup from, the joining still pending;
- * - RMS's preboarding is complete, as the connection's hand-over settings say: the candidate
- *   confirmed joining (on by default) and the joining documents are verified (default) or not
+ *   salary breakup from;
+ * - the person was marked as joined in RMS (owner, 2026-12-26: the hand-over is the last step). Someone handed over
+ *   before that rule can be sent again while they are still to join;
+ * - the joining documents are verified (default) or, as the connection's hand-over settings say, not
  *   required;
  * - a recruiter verified the candidate's details (JoiningVerificationService; owner, 2026-12-21);
- * - an expected joining date is set and not past (business calendar) — HumIQ parks it otherwise;
+ * - for someone still to join, an expected joining date that is not past. HumIQ parks a past date for its HR, also the
+ *   one a person joined on: the approver is told (datePassed());
  * - HumIQ has not reported this hire joined or not joining, the hand-over is still open in HumIQ,
  *   and no earlier send of it is still on its way or failed.
  * - once HumIQ has given its lists (contract 1.2): the company, place, department, designation and
@@ -90,7 +92,7 @@ class HumiqHandovers
     /**
      * The connection's hand-over checks (Administration → HumIQ HRMS → Edit settings), with defaults.
      *
-     * @return array{requires_confirmed_joining: bool, documents: string, details: list<string>}
+     * @return array{documents: string, details: list<string>}
      */
     public static function checks(?IntegrationConnection $connection): array
     {
@@ -98,7 +100,6 @@ class HumiqHandovers
         $documents = $config['handover_documents'] ?? null;
 
         return [
-            'requires_confirmed_joining' => (bool) ($config['handover_requires_confirmed_joining'] ?? true),
             // "Submitted" was a choice until 2026-12-21; every hand-over waits for the check now.
             'documents' => $documents === self::DOCUMENTS_NONE ? self::DOCUMENTS_NONE : self::DOCUMENTS_VERIFIED,
             'details' => is_array($config['handover_details'] ?? null)
@@ -171,7 +172,7 @@ class HumiqHandovers
         $lists = $this->catalogues->lists();
         $offer = $joining->offer_id !== null ? Offer::query()->find($joining->offer_id) : null;
 
-        return $lists !== null && $offer !== null ? HumiqPlacement::of($offer, $lists, $joining->expected_doj?->toDateString(), $joining) : null;
+        return $lists !== null && $offer !== null ? HumiqPlacement::of($offer, $lists, $joining->dateForHumiq(), $joining) : null;
     }
 
     /**
@@ -188,7 +189,6 @@ class HumiqHandovers
         }
 
         $problems = [];
-        $checks = self::checks($connection);
         $offer = $joining->offer_id !== null ? Offer::query()->find($joining->offer_id) : null;
 
         if ($offer === null || $offer->status !== OfferStatus::Accepted || (int) $offer->candidate_application_id !== (int) $joining->candidate_application_id) {
@@ -197,16 +197,19 @@ class HumiqHandovers
             $problems[] = 'The offer has no CTC: HumIQ works out the salary from it.';
         }
 
-        if (! in_array($joining->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true)) {
-            $problems[] = "The joining is {$joining->status->label()}.";
-        } elseif ($checks['requires_confirmed_joining'] && $joining->status !== JoiningStatus::Confirmed) {
-            $problems[] = 'The candidate has not confirmed joining yet.';
-        }
+        $handover = HumiqHandover::query()->where('integration_connection_id', $connection->id)
+            ->where('candidate_application_id', $joining->candidate_application_id)->first();
 
-        if ($joining->expected_doj === null) {
-            $problems[] = 'Set the expected joining date.';
-        } elseif ($joining->expected_doj->toDateString() < MetricPeriod::now()->toDateString()) {
-            $problems[] = 'The expected joining date has passed: set a date to come.';
+        if ($joining->isToCome() && $handover === null) {
+            $problems[] = 'The candidate is not marked as joined yet: the hand-over comes after that.';
+        } elseif ($joining->isToCome()) {
+            if ($joining->expected_doj === null) {
+                $problems[] = 'Set the expected joining date.';
+            } elseif ($joining->expected_doj->toDateString() < MetricPeriod::now()->toDateString()) {
+                $problems[] = 'The expected joining date has passed: set a date to come.';
+            }
+        } elseif ($joining->status !== JoiningStatus::Joined) {
+            $problems[] = "The joining is {$joining->status->label()}.";
         }
 
         $problems = [...$problems, ...$this->missingDetails($joining, $connection), ...$this->unverified($joining, $connection)];
@@ -217,9 +220,6 @@ class HumiqHandovers
         if (in_array($settled, [HumiqJoiningStatus::Joined, HumiqJoiningStatus::NotJoined], true)) {
             $problems[] = "HumIQ reports this hire as {$settled->label()}.";
         }
-
-        $handover = HumiqHandover::query()->where('integration_connection_id', $connection->id)
-            ->where('candidate_application_id', $joining->candidate_application_id)->first();
 
         if ($handover !== null && ! $handover->status->isOpen()) {
             $problems[] = "The hand-over {$handover->reference} is closed in HumIQ ({$handover->status->label()}).";
@@ -235,6 +235,14 @@ class HumiqHandovers
         }
 
         return $problems;
+    }
+
+    /**
+     * The person joined on a day that is over: HumIQ then asks its HR for a date before it creates the employee.
+     */
+    public static function datePassed(CandidateJoining $joining): bool
+    {
+        return $joining->status === JoiningStatus::Joined && $joining->dateForHumiq() < MetricPeriod::now()->toDateString();
     }
 
     /**
@@ -303,7 +311,7 @@ class HumiqHandovers
                 RowLock::key(CandidateApplication::class, (int) $joining->candidate_application_id);
                 RowLock::fresh($joining);
 
-                if (! in_array($joining->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true)) {
+                if (! $joining->isToCome() && ! $joining->awaitsHumiq()) {
                     throw new DomainException("The joining is {$joining->status->label()}: its employment details no longer change here.");
                 }
 

@@ -23,7 +23,7 @@ class RequestPreboardingAction
             ->label(fn (CandidateJoining $record): string => self::detail($record)?->requested_at !== null ? 'Send preboarding link again' : 'Send preboarding link')
             ->icon('heroicon-o-envelope')
             ->color('gray')
-            ->visible(fn (CandidateJoining $record): bool => $record->isToCome() && (bool) auth()->user()?->can('update', $record))
+            ->visible(fn (CandidateJoining $record): bool => $record->mayAskCandidate() && (bool) auth()->user()?->can('update', $record))
             ->requiresConfirmation()
             ->modalHeading('Send the preboarding link')
             ->modalDescription(fn (CandidateJoining $record): string => 'We email '.($record->candidateApplication?->candidate?->email ?: 'the candidate (no email address yet)')

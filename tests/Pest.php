@@ -2,13 +2,16 @@
 
 use App\Http\Controllers\PrivateFileController;
 use App\Models\AuditLog;
+use App\Models\Candidate;
 use App\Models\CandidateApplication;
+use App\Models\CandidateDocument;
 use App\Models\CandidateInformationSheet;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
 use App\Models\Location;
 use App\Models\User;
+use App\Services\JoiningSteps;
 use App\Services\Lifecycle\LifecycleGuard;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -141,6 +144,25 @@ function informationFormsReceived(): void
             'recruiter_id' => $application->recruiter_id,
         ]);
     });
+}
+
+/**
+ * The steps before a joining count as done, for tests about something else (JoiningSteps).
+ */
+function joiningStepsDone(): void
+{
+    $steps = Mockery::mock(JoiningSteps::class)->makePartial();
+    $steps->shouldReceive('ensureReadyToConfirm', 'ensureReadyToJoin');
+    $steps->shouldReceive('beforeJoining')->andReturn([]);
+    app()->instance(JoiningSteps::class, $steps);
+}
+
+/**
+ * Every candidate made from now on has a document that supports their salary, for tests about something else (SalaryProofs).
+ */
+function salaryDocumentsOnFile(): void
+{
+    Candidate::created(fn (Candidate $candidate) => CandidateDocument::factory()->payProof($candidate)->create());
 }
 
 /**

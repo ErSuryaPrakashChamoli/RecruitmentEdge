@@ -25,6 +25,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Mail;
 
 beforeEach(function (): void {
+    salaryDocumentsOnFile();
     $this->seed(RolePermissionSeeder::class);
     Mail::fake();
 

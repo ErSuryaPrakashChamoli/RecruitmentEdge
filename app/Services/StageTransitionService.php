@@ -6,6 +6,7 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
+use App\Enums\JoiningStep;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
 use App\Enums\SalaryApprovalStatus;
@@ -66,6 +67,9 @@ use Illuminate\Support\Facades\DB;
  * The offer stages follow the offer (owner, 2026-12-19): OfferService sets them when the offer is raised,
  * released and accepted, nobody sets them by hand, and nobody goes past them without an accepted offer: see
  * waitsForOffer(). Not even an override passes it; an answer given on paper is recorded on the offer.
+ *
+ * So do the stages after it (owner, 2026-12-26): they follow the joining, step by step (JoiningSteps), and only
+ * CandidateJoiningService sets them: see waitsForJoining(). Not even an override passes it.
  *
  * Nobody moves ahead, and nobody becomes Selected by any path, on an interview rating below the pass mark
  * (InterviewRatingService). An override does not lift this by itself: someone with pipeline.override first allows the
@@ -146,6 +150,7 @@ class StageTransitionService
                 }
 
                 $this->ensureOfferAnswered($application, $stage);
+                $this->ensureJoiningDone($application, $stage);
 
                 $round = $this->roundToHoldAt($application, $stage);
 
@@ -189,6 +194,7 @@ class StageTransitionService
 
             $this->ensureInformationForm($application, $target->milestone);
             $this->ensureOfferAnswered($application, $target->milestone);
+            $this->ensureJoiningDone($application, $target->milestone);
 
             if ($override) {
                 if (! $this->canOverride($actor)) {
@@ -418,6 +424,44 @@ class StageTransitionService
         }
     }
 
+    /**
+     * Whether $target is a later stage only the joining leads to: confirmed, joined, documents and onboarding completed. A
+     * further stage of the same milestone claims nothing new, so it stays open.
+     */
+    public function waitsForJoining(CandidateApplication $application, CandidateStage $target): bool
+    {
+        return $target->order() > $application->current_stage->order()
+            && $target->order() >= CandidateStage::JoiningConfirmed->order();
+    }
+
+    /**
+     * The step of the joining this application waits for before its stage changes, or null when it waits for none.
+     */
+    public function joiningStep(CandidateApplication $application): ?JoiningStep
+    {
+        $next = $this->nextMilestones($application);
+        $isWaiting = $application->current_stage->order() >= CandidateStage::OfferAccepted->order()
+            && $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $this->waitsForJoining($application, $stage));
+
+        return $isWaiting ? app(JoiningSteps::class)->next($application) : null;
+    }
+
+    /**
+     * @throws DomainException when moving to $target has to wait for a step of the joining
+     */
+    public function ensureJoiningDone(CandidateApplication $application, CandidateStage $target): void
+    {
+        if (! $this->waitsForJoining($application, $target)) {
+            return;
+        }
+
+        // Asked for here, as the joining services lead back to this one.
+        $steps = app(JoiningSteps::class);
+        $step = $steps->next($application);
+
+        throw new DomainException('The stages after an accepted offer follow the joining, nobody sets them by hand.'.($step !== null ? ' '.$steps->describe($application, $step) : ''));
+    }
+
     private function offerReason(CandidateApplication $application): string
     {
         $offer = $application->offers()->latest('id')->first();
@@ -631,8 +675,8 @@ class StageTransitionService
     }
 
     /**
-     * Every later stage an override may reach (forward-only on the canonical milestone order, and never past an offer
-     * that is not accepted).
+     * Every later stage an override may reach (forward-only on the canonical milestone order, never past an offer that is
+     * not accepted, and never to a stage the joining leads to).
      *
      * @return Collection<int, RequisitionPipelineStage>
      */
@@ -643,7 +687,8 @@ class StageTransitionService
         return $this->currentPipeline($application)
             ->filter(fn (RequisitionPipelineStage $stage) => $stage->milestone->order() >= $application->current_stage->order()
                 && ($current === null || ! $stage->is($current))
-                && ! $this->waitsForOffer($application, $stage->milestone))
+                && ! $this->waitsForOffer($application, $stage->milestone)
+                && ! $this->waitsForJoining($application, $stage->milestone))
             ->values();
     }
 

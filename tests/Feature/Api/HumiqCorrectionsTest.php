@@ -162,7 +162,7 @@ test('a first hand-over is asked of the recruiter\'s nearest manager who may', f
         ->and(bellOf($this->humiq->admin))->toBe([]);
 });
 
-test('nobody asks for a hand-over they may send, of somebody else\'s candidate, or of a person who joined', function (): void {
+test('nobody asks for a hand-over they may send, of somebody else\'s candidate, or of a person who has not joined', function (): void {
     $joining = HumiqWorld::readyForHandover();
     $recruiter = HumiqWorld::recruiterOf($joining->candidateApplication, staffMember('manager'));
     $corrections = app(HumiqCorrections::class);
@@ -170,7 +170,7 @@ test('nobody asks for a hand-over they may send, of somebody else\'s candidate, 
     expect($corrections->mayAsk($this->humiq->admin, $joining))->toBeFalse()
         ->and($corrections->mayAsk(staffMember('recruiter'), $joining))->toBeFalse()
         ->and($corrections->mayAsk($recruiter, $joining))->toBeTrue()
-        ->and($corrections->mayAsk($recruiter, $joining->forceFill(['status' => JoiningStatus::Joined])))->toBeFalse();
+        ->and($corrections->mayAsk($recruiter, $joining->forceFill(['status' => JoiningStatus::Confirmed])))->toBeFalse();
 });
 
 test('hand-overs HumIQ sent back wait in the pending work and can be listed', function (): void {

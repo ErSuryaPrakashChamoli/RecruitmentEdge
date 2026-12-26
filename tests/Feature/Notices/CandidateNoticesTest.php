@@ -25,6 +25,7 @@ use Livewire\Livewire;
 use function Pest\Laravel\actingAs;
 
 beforeEach(function (): void {
+    joiningStepsDone();
     $this->seed(RolePermissionSeeder::class);
     $this->stages = app(StageTransitionService::class);
     $this->manager = staffMember('manager');

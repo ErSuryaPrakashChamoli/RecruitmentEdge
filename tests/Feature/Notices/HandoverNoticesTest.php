@@ -2,6 +2,7 @@
 
 use App\Enums\DocumentStatus;
 use App\Enums\EmployeeStatus;
+use App\Enums\JoiningStatus;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Mail\StaffNoticeMail;
 use App\Services\Integrations\Humiq\HumiqHandovers;
@@ -142,6 +143,8 @@ test('a send HumIQ refuses for good is brought to whoever manages the connection
 
 test('a joining date HumIQ changed reaches the recruiter with both dates', function (): void {
     $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    // Handed over before RMS asked for the joining first: the person is still to join.
+    lifecycleFixture(fn () => $handover->joining->forceFill(['status' => JoiningStatus::Confirmed, 'actual_doj' => null])->save());
     $recruiter = HumiqWorld::recruiterOf($handover->candidateApplication);
     HumiqWorld::webhook($this->humiq->connection, 'employee.created', HumiqWorld::employeeCreated($handover->joining->offer), 'dlv_1')->assertStatus(202);
 

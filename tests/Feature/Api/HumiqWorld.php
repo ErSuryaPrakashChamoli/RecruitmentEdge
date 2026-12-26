@@ -199,10 +199,10 @@ final class HumiqWorld
 
     /**
      * The hand-over the contract fixtures describe (tests/Fixtures/humiq): Asha Verma's accepted offer
-     * OFR-2026-000101 for APP-2026-000101 / REQ-2026-000101, joining confirmed on 13 Dec 2026 and due
-     * on 4 Jan 2027, documents and details verified — everything RMS's hand-over checks need, made through factories with fixed values so the payload is the same on every run.
+     * OFR-2026-000101 for APP-2026-000101 / REQ-2026-000101, joining confirmed on 13 Dec 2026 and
+     * joined on 4 Jan 2027 (the fixtures' date; $hasJoined false: due then), documents and details verified — everything RMS's hand-over checks need, made through factories with fixed values so the payload is the same on every run.
      */
-    public static function readyForHandover(): CandidateJoining
+    public static function readyForHandover(bool $hasJoined = true): CandidateJoining
     {
         $manager = Employee::factory()->create(['employee_code' => 'EMP00012', 'email' => 'manager@acme.example.com']);
         $requisition = RecruitmentRequisition::factory()->create([
@@ -215,7 +215,8 @@ final class HumiqWorld
         ]);
         $candidate = Candidate::factory()->create(['candidate_code' => 'CAND-2026-000101', 'full_name' => 'Asha Verma', 'email' => 'asha.verma@example.com', 'mobile' => '9810000001']);
         $application = CandidateApplication::factory()->create([
-            'application_code' => 'APP-2026-000101', 'candidate_id' => $candidate->id, 'requisition_id' => $requisition->id, 'current_stage' => CandidateStage::JoiningConfirmed,
+            'application_code' => 'APP-2026-000101', 'candidate_id' => $candidate->id, 'requisition_id' => $requisition->id,
+            'current_stage' => $hasJoined ? CandidateStage::Joined : CandidateStage::JoiningConfirmed,
         ]);
         $offer = Offer::factory()->create([
             'offer_code' => 'OFR-2026-000101', 'candidate_application_id' => $application->id, 'status' => OfferStatus::Accepted,
@@ -224,7 +225,7 @@ final class HumiqWorld
         ]);
         $joining = CandidateJoining::factory()->create([
             'candidate_application_id' => $application->id, 'offer_id' => $offer->id, 'expected_doj' => '2027-01-04',
-            'status' => JoiningStatus::Confirmed, 'confirmed_at' => Carbon::parse('2026-12-13 17:00:00'), 'documents_status' => DocumentStatus::Verified,
+            'status' => $hasJoined ? JoiningStatus::Joined : JoiningStatus::Confirmed, 'actual_doj' => $hasJoined ? '2027-01-04' : null, 'confirmed_at' => Carbon::parse('2026-12-13 17:00:00'), 'documents_status' => DocumentStatus::Verified,
         ]);
 
         Storage::disk('local')->put('humiq-fixture/id-proof.pdf', "%PDF-1.4 fixture ID proof\n");

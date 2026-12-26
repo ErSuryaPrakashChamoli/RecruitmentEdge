@@ -51,7 +51,7 @@ class HumiqConnectionService
     /**
      * Creates or updates the tenant's connection.
      *
-     * @param  array{base_url: string, system_code: string, api_key?: string|null, signing_secret?: string|null, webhook_secret?: string|null, not_joined_reason_id?: int|string|null, enabled?: bool, handover_requires_confirmed_joining?: bool|null, handover_documents?: string|null, handover_details?: list<string>|null}  $settings
+     * @param  array{base_url: string, system_code: string, api_key?: string|null, signing_secret?: string|null, webhook_secret?: string|null, not_joined_reason_id?: int|string|null, enabled?: bool, handover_documents?: string|null, handover_details?: list<string>|null}  $settings
      */
     public function configure(User $actor, array $settings): IntegrationConnection
     {
@@ -98,7 +98,6 @@ class HumiqConnectionService
 
             $config = [
                 'base_url' => $baseUrl, 'system_code' => $systemCode, 'not_joined_reason_id' => $reasonId, 'handler' => HumiqLifecycleHandler::KEY,
-                'handover_requires_confirmed_joining' => (bool) ($settings['handover_requires_confirmed_joining'] ?? $checks['requires_confirmed_joining']),
                 'handover_documents' => (string) $documents,
                 'handover_details' => array_values(array_intersect(array_keys(HumiqHandovers::detailOptions()), (array) ($settings['handover_details'] ?? $checks['details']))),
             ];
@@ -329,7 +328,6 @@ class HumiqConnectionService
             'base_url' => is_string($config['base_url'] ?? null) ? strtok($config['base_url'], '?#') : null,
             'system_code' => $config['system_code'] ?? null,
             'not_joined_reason_id' => $config['not_joined_reason_id'] ?? null,
-            'handover_requires_confirmed_joining' => $config['handover_requires_confirmed_joining'] ?? null,
             'handover_documents' => $config['handover_documents'] ?? null,
             'handover_details' => $config['handover_details'] ?? null,
         ];

@@ -29,6 +29,7 @@ use Filament\Forms\Components\Repeater;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
+    salaryDocumentsOnFile();
     $this->seed(RolePermissionSeeder::class);
 
     $this->chro = staffMember('chro');

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CandidateJoinings\Actions;
 
+use App\Enums\JoiningStatus;
 use App\Enums\StatutoryItem;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\Offers\Schemas\HumiqPlacementFields;
@@ -35,7 +36,10 @@ class HandOverToHumiqAction
             ->label(fn (CandidateJoining $record): string => HumiqHandovers::forJoining($record) !== null ? 'Send hand-over to HumIQ again' : 'Hand over to HumIQ')
             ->icon('heroicon-o-arrow-up-right')
             ->color('primary')
-            ->visible(fn (CandidateJoining $record): bool => HumiqConnectionService::current() !== null && self::mayApprove($record))
+            ->visible(fn (CandidateJoining $record): bool => HumiqConnectionService::current() !== null
+                // Owner, 2026-12-26: the last step, once the person is marked as joined.
+                && ($record->status === JoiningStatus::Joined || HumiqHandovers::forJoining($record) !== null)
+                && self::mayApprove($record))
             ->requiresConfirmation(fn (): bool => ! HumiqPlacementFields::available())
             ->modalHeading('Hand over to HumIQ')
             ->modalDescription(fn (CandidateJoining $record): HtmlString => self::description($record))
@@ -141,7 +145,11 @@ class HandOverToHumiqAction
             $awaited = app(HumiqCorrections::class)->open((int) $joining->candidate_application_id)->reject->isReplaced;
             $reminder = $awaited->isNotEmpty() ? '<br><br>'.e('HumIQ still waits for a new copy, which is not in RMS yet: '.$awaited->map->document()->unique()->join(', ', ' and ').'.') : '';
 
-            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').$reminder.self::pay($joining));
+            $date = HumiqHandovers::datePassed($joining)
+                ? '<br><br>'.e("The candidate joined on {$joining->actual_doj->format('d M Y')}. HumIQ takes only a joining date of today or later, so its HR will be asked for a date before it creates the employee.")
+                : '';
+
+            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').$date.$reminder.self::pay($joining));
         }
 
         return new HtmlString(e('Not ready yet:').'<ul class="mt-2 list-disc ps-5 text-start">'.collect($problems)->map(fn (string $problem): string => '<li>'.e($problem).'</li>')->implode('').'</ul>'

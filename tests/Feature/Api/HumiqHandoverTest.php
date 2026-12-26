@@ -24,9 +24,11 @@ use App\Models\IntegrationOutboxEvent;
 use App\Models\Offer;
 use App\Models\User;
 use App\Services\CandidateJoiningService;
+use App\Services\CandidateOnboardingService;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqDelivery;
 use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\JoiningVerificationService;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
 use Database\Factories\IntegrationConnectionFactory;
@@ -104,6 +106,7 @@ test('a hand-over after the offer events goes out after them, in order, for the 
     app(CandidateJoiningService::class)->confirm($joining);
     HumiqWorld::fillOnboarding($joining->refresh());
     CandidateDocument::factory()->create(['candidate_id' => $joining->candidateApplication->candidate_id, 'document_type' => DocumentType::IdProof, 'status' => DocumentStatus::Verified]);
+    app(CandidateJoiningService::class)->markJoined($joining->fresh(), now());
 
     app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin);
 
@@ -120,30 +123,67 @@ test('RMS\'s checks hold a hand-over back until its own steps are complete', fun
         ->and(IntegrationOutboxEvent::query()->exists())->toBeFalse()
         ->and(Http::recorded())->toHaveCount(0);
 })->with([
-    'joining not confirmed by the candidate' => [fn (CandidateJoining $joining) => $joining->forceFill(['status' => JoiningStatus::Expected, 'confirmed_at' => null])->save(), 'has not confirmed joining'],
+    'not marked as joined' => [fn (CandidateJoining $joining) => $joining->forceFill(['status' => JoiningStatus::Confirmed, 'actual_doj' => null])->save(), 'not marked as joined yet'],
     'a document nobody verified' => [fn () => CandidateDocument::query()->where('document_type', DocumentType::AddressProof)->sole()->update(['status' => DocumentStatus::Submitted]), 'Not verified yet: Address Proof.'],
     'details nobody verified' => [fn () => CandidateOnboardingDetail::query()->sole()->update(['details_verified_at' => null]), 'details are not verified yet'],
-    'joining date in the past' => [fn (CandidateJoining $joining) => $joining->forceFill(['expected_doj' => '2026-12-13'])->save(), 'joining date has passed'],
     'offer withdrawn' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['status' => OfferStatus::Withdrawn])->save(), 'offer is not accepted'],
     'offer without a CTC' => [fn (CandidateJoining $joining) => Offer::query()->findOrFail($joining->offer_id)->forceFill(['offered_ctc' => null])->save(), 'The offer has no CTC'],
     'joining closed' => [fn (CandidateJoining $joining) => $joining->forceFill(['status' => JoiningStatus::Dropout])->save(), 'The joining is Dropout'],
 ]);
 
+test('the hand-over is offered once the person joined, and HumIQ gets the day they did', function (): void {
+    $joining = HumiqWorld::readyForHandover(hasJoined: false);
+    $this->actingAs($this->humiq->admin);
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->id])->assertActionHidden('handOverToHumiq');
+
+    lifecycleFixture(fn () => $joining->forceFill(['status' => JoiningStatus::Joined, 'actual_doj' => '2026-12-12'])->save());
+    Livewire::test(ViewCandidateJoining::class, ['record' => $joining->id])
+        ->mountAction('handOverToHumiq')
+        ->assertMountedActionModalSee('The candidate joined on 12 Dec 2026. HumIQ takes only a joining date of today or later');
+    app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin);
+
+    expect(HumiqWorld::sentEvents()[0]['data']['offer']['expected_joining_date'])->toBe('2026-12-12');
+});
+
+test('someone handed over before they joined, as it was done earlier, can be sent again while they are still to join', function (): void {
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    lifecycleFixture(fn () => $handover->joining->forceFill(['status' => JoiningStatus::Confirmed, 'actual_doj' => null])->save());
+    $problems = fn (): array => app(HumiqHandovers::class)->problems($handover->joining->fresh());
+
+    expect($problems())->toBe([]);
+
+    lifecycleFixture(fn () => $handover->joining->fresh()->forceFill(['expected_doj' => '2026-12-13'])->save());
+    expect($problems())->toBe(['The expected joining date has passed: set a date to come.']);
+});
+
+test('details corrected after the person joined are verified again, and reach HumIQ while the hand-over is open', function (): void {
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    $joining = $handover->joining;
+    $candidate = $joining->candidateApplication->candidate;
+    $details = $candidate->onboardingDetail->details();
+
+    app(CandidateOnboardingService::class)->save($candidate, ['personal' => [...$details['personal'], 'blood_group' => 'A+']]);
+    expect(app(HumiqHandovers::class)->problems($joining->fresh()))->toBe(["The candidate's details are not verified yet."])
+        ->and(collect(HumiqWorld::sentEvents())->pluck('event_type')->all())->toBe(['candidate.handed_over', 'candidate.updated']);
+
+    app(JoiningVerificationService::class)->verifyDetails($joining->fresh(), $this->humiq->admin);
+    expect(app(HumiqHandovers::class)->problems($joining->fresh()))->toBe([]);
+});
+
 test('the connection\'s hand-over settings decide which of RMS\'s preboarding steps are required', function (): void {
     $joining = HumiqWorld::readyForHandover();
-    lifecycleFixture(fn () => $joining->forceFill(['status' => JoiningStatus::Expected, 'confirmed_at' => null])->save());
     CandidateDocument::query()->where('document_type', DocumentType::AddressProof)->sole()->update(['status' => DocumentStatus::Submitted]);
     $handovers = app(HumiqHandovers::class);
 
-    expect(HumiqHandovers::checks($this->humiq->connection))->toBe(['requires_confirmed_joining' => true, 'documents' => 'verified',
+    expect(HumiqHandovers::checks($this->humiq->connection))->toBe(['documents' => 'verified',
         'details' => ['personal', 'address', 'family', 'emergency_contact', 'education', 'previous_employment', 'statutory', 'documents', 'reporting_manager', 'shift', 'grade', 'employee_category']])
-        ->and($handovers->problems($joining->fresh()))->toHaveCount(2);
+        ->and($handovers->problems($joining->fresh()))->toHaveCount(1);
 
-    app(HumiqConnectionService::class)->configure($this->humiq->admin, ['base_url' => 'https://humiq.example.com', 'system_code' => 'rms', 'handover_requires_confirmed_joining' => false, 'handover_documents' => 'none']);
+    app(HumiqConnectionService::class)->configure($this->humiq->admin, ['base_url' => 'https://humiq.example.com', 'system_code' => 'rms', 'handover_documents' => 'none']);
 
     expect($handovers->problems($joining->fresh()))->toBe([])
-        ->and($handovers->handOver($joining->fresh(), $this->humiq->admin)->preboarding_completed_at->toIso8601String())->toBe('2026-12-13T16:00:00+00:00')
-        ->and(AuditLog::query()->where('action', 'humiq_connection_updated')->sole()->changes)->toMatchArray(['handover_requires_confirmed_joining' => false, 'handover_documents' => 'none']);
+        ->and($handovers->handOver($joining->fresh(), $this->humiq->admin)->preboarding_completed_at->toIso8601String())->toBe('2026-12-13T17:00:00+00:00')
+        ->and(AuditLog::query()->where('action', 'humiq_connection_updated')->sole()->changes)->toMatchArray(['handover_documents' => 'none']);
 });
 
 test('only a member who may release offers, with the candidate in their team, approves a hand-over', function (): void {
@@ -410,8 +450,7 @@ test('every open hand-over is read back from HumIQ once a day until it is over t
 
     expect($reads())->toBe(2)
         ->and($handover->fresh())->status->toBe(HumiqHandoverStatus::Joined)->next_reconcile_at->toBeNull()->closed_at->not->toBeNull()
-        // RMS's own joining follows HumIQ's signed employee.joined webhook, never this read.
-        ->and($handover->joining->fresh()->status)->toBe(JoiningStatus::Confirmed)
+        ->and($handover->joining->fresh()->status)->toBe(JoiningStatus::Joined)
         ->and(AuditLog::query()->where('action', 'humiq_handover_reconciled')->pluck('changes')->pluck('status')->all())->toBe(['upcoming', 'joined']);
 });
 

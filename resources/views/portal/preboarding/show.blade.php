@@ -5,7 +5,7 @@
             @if ($submittedAt !== null)
                 Submitted on {{ $submittedAt->format('d M Y') }}. Ask your recruiter if something has to change.
             @elseif ($open)
-                The HR team needs these before you join{{ $joining?->expected_doj ? ' on '.$joining->expected_doj->format('d M Y') : '' }}. Save as you go and come back any time.
+                The HR team needs these{{ $joining?->isToCome() ? ' before you join' : '' }}{{ $joining?->isToCome() && $joining->expected_doj ? ' on '.$joining->expected_doj->format('d M Y') : '' }}. Save as you go and come back any time.
             @else
                 There is nothing to fill in any more.
             @endif

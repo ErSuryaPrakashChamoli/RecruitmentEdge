@@ -50,6 +50,14 @@ class SalaryApprovalPolicy
     }
 
     /**
+     * More supporting documents, by whoever manages the offer, while the approvers still read them.
+     */
+    public function addProofs(User $user, SalaryApproval $approval): bool
+    {
+        return $approval->status === SalaryApprovalStatus::Pending && $user->can('sendForApproval', $approval->offer);
+    }
+
+    /**
      * For whoever manages the offer, until it went out with this salary (SalaryApprovalService::takeBack).
      */
     public function takeBack(User $user, SalaryApproval $approval): bool

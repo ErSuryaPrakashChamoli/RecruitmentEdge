@@ -21,6 +21,7 @@ use App\Models\CandidateOnboardingDetail;
 use App\Models\CandidatePortalAccount;
 use App\Models\HumiqHandover;
 use App\Models\Offer;
+use App\Services\CandidateJoiningService;
 use App\Services\CandidateOnboardingService;
 use App\Services\CandidatePortalService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
@@ -55,7 +56,7 @@ beforeEach(function (): void {
  */
 function submittedJoining(): CandidateJoining
 {
-    $joining = HumiqWorld::readyForHandover();
+    $joining = HumiqWorld::readyForHandover(hasJoined: false);
     $joining->candidateApplication->candidate->onboardingDetail->update(['requested_at' => now()->subDays(2), 'submitted_at' => now()->subDay(), 'details_verified_at' => null]);
     CandidateDocument::query()->get()->each->update(['status' => DocumentStatus::Submitted, 'verified_at' => null]);
 
@@ -188,6 +189,7 @@ describe('the recruiter\'s check', function (): void {
 
         expect($joining->fresh()->documentationStatus())->toBe(DocumentationStatus::Verified)
             ->and(AuditLog::query()->where('action', 'onboarding_details_verified')->sole()->user_id)->toBe($recruiter->id)
+            ->and(app(CandidateJoiningService::class)->markJoined($joining->fresh(), now())->status)->toBe(JoiningStatus::Joined)
             ->and(app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin))->toBeInstanceOf(HumiqHandover::class)
             ->and($joining->fresh()->documentationStatus())->toBe(DocumentationStatus::HandedOver);
     });
@@ -293,7 +295,18 @@ describe('something to correct', function (): void {
             ->assertActionHasLabel(TestAction::make('rejectDocument')->table($document), 'Ask for a new copy')
             ->callAction(TestAction::make('rejectDocument')->table($document), ['reason' => 'Please scan both sides']);
 
-        Mail::queued(CandidatePreboardingLink::class)->sole()->assertSeeInHtml('ID Proof: Please scan both sides');
+        $mail = Mail::queued(CandidatePreboardingLink::class)->sole();
+        $mail->assertSeeInHtml('ID Proof: Please scan both sides')->assertDontSeeInHtml('get ready for you to join');
+        expect($handover->joining->fresh()->status)->toBe(JoiningStatus::Joined);
+
+        // They have joined already, and can still put it right and submit again.
+        auth()->logout();
+        $account = CandidatePortalAccount::query()->sole();
+        actingAs($account, 'candidate');
+        $this->get(route('portal.preboarding.show'))->assertOk()->assertSee('ID Proof: Please scan both sides')->assertDontSee('before you join');
+        app(CandidatePortalService::class)->uploadDocument($account, UploadedFile::fake()->create('id.pdf', 20, 'application/pdf'), DocumentType::IdProof);
+        $this->post(route('portal.preboarding.submit'))->assertSessionHasNoErrors();
+        expect(app(HumiqHandovers::class)->problems($handover->joining->fresh()))->toBe(['Not verified yet: ID Proof.']);
     });
 
     test('a document is rejected all the same when the candidate cannot be emailed, and the recruiter is told so', function (): void {
