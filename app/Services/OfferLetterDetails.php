@@ -185,7 +185,8 @@ final class OfferLetterDetails
     }
 
     /**
-     * Why the letter cannot go out yet, or null: it names something nobody has filled in.
+     * Why the letter cannot go out yet, or null: it names something nobody has filled in, or its Word file has a
+     * placeholder RMS does not fill (owner, 2026-12-26: a kept letter went out with ${referral_fee} in it).
      */
     public function blocker(Offer $offer): ?string
     {
@@ -193,6 +194,15 @@ final class OfferLetterDetails
 
         if ($offer->isConsultant() && blank($offer->offer_letter_body) && $template?->letter_type !== OfferLetterType::Consultant) {
             return 'A consultant is engaged with a consultant engagement letter: choose one, or add one under Offer Letter Templates first.';
+        }
+
+        $unfilled = blank($offer->offer_letter_body) && $template?->isWord()
+            ? array_values(array_unique(array_diff(self::tagsIn($template), array_keys([...OfferLetterRenderer::MERGE_TAGS, ...OfferLetterRenderer::RETIRED_TAGS]))))
+            : [];
+
+        if ($unfilled !== []) {
+            return "The letter \"{$template->name}\" has placeholders RMS does not fill: ".collect($unfilled)->map(fn (string $tag): string => '${'.$tag.'}')->join(', ', ' and ')
+                .'. Upload a new version of it under Offer Letter Templates; its Placeholder guide lists every one RMS fills.';
         }
 
         $missing = $this->missing($offer);

@@ -106,6 +106,18 @@ class OfferLetterRenderer
     ];
 
     /**
+     * Tags no new letter may have, by the tag whose value they are filled with in a letter kept with them. A consultant's
+     * referral fee was the category's until 2026-12-24 (owner): now it is the pay of the salary structure. A file with
+     * them is refused (unknownPlaceholdersIn()), but one already kept never goes out with ${referral_fee} in it.
+     *
+     * @var array<string, string>
+     */
+    public const array RETIRED_TAGS = [
+        'referral_fee' => 'gross_per_month',
+        'referral_fee_basis' => 'pay_basis',
+    ];
+
+    /**
      * Merge tags available to templates, keyed by tag id — `${id}` in Word files.
      *
      * @var array<string, string>
@@ -252,7 +264,7 @@ class OfferLetterRenderer
         $signatory = array_first($this->signatoriesOf($offer));
         $category = $this->categoryOf($offer);
 
-        return [
+        $values = [
             'candidate_name' => $application?->candidate?->full_name ?? '—',
             'candidate_email' => $application?->candidate?->email ?? '—',
             'candidate_mobile' => $application?->candidate?->mobile ?? '—',
@@ -285,6 +297,8 @@ class OfferLetterRenderer
             self::LOGO => '',
             'today' => MetricPeriod::now()->format('d M Y'),
         ];
+
+        return [...$values, ...array_map(fn (string $tag): string => $values[$tag], self::RETIRED_TAGS)];
     }
 
     /**

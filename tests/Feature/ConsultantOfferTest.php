@@ -25,6 +25,7 @@ use App\Models\SalaryStructure;
 use App\Models\Shift;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\ClientCurrency;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
@@ -33,6 +34,7 @@ use App\Services\OfferLetterRenderer;
 use App\Services\OfferPosition;
 use App\Services\OfferService;
 use App\Services\Salary\OfferSalary;
+use App\Services\Salary\WordSalaryLetter;
 use App\Services\SalaryApprovals\SalaryApprovalService;
 use App\Services\WordToPdfConverter;
 use Database\Factories\HumiqCatalogueFactory;
@@ -119,6 +121,49 @@ function consultantOnTheForm(): array
 function consultantLetterWords(string $html): string
 {
     return (string) preg_replace('/\s+([.,:])/u', '$1', html_entity_decode((string) preg_replace('/\s+/u', ' ', strip_tags(str_replace('<', ' <', $html))), ENT_QUOTES));
+}
+
+/**
+ * A converter that keeps the words of the Word letter it is given, instead of making a PDF of it.
+ */
+function wordLetterSeen(): WordToPdfConverter
+{
+    $converter = new class extends WordToPdfConverter
+    {
+        public string $documentXml = '';
+
+        public function convert(string $docxPath): string
+        {
+            $zip = new ZipArchive;
+            $zip->open($docxPath);
+            $this->documentXml = (string) $zip->getFromName('word/document.xml');
+            $zip->close();
+
+            return '%PDF-converted';
+        }
+    };
+    app()->instance(WordToPdfConverter::class, $converter);
+
+    return $converter;
+}
+
+/**
+ * A consultant's Word letter with these lines, kept as RMS keeps one.
+ *
+ * @param  array<int, string>  $lines
+ * @param  array<string, mixed>  $with
+ */
+function consultantWordLetter(array $lines, array $with = []): OfferLetterTemplate
+{
+    $word = new PhpWord;
+    $section = $word->addSection();
+    foreach ($lines as $line) {
+        $section->addText($line);
+    }
+    $template = OfferLetterTemplate::factory()->word()->create(['letter_type' => OfferLetterType::Consultant, ...$with]);
+    IOFactory::createWriter($word, 'Word2007')->save($template->absoluteFilePath());
+
+    return $template;
 }
 
 /**
@@ -510,6 +555,36 @@ describe('the engagement letter', function (): void {
 
         expect(app(OfferLetterRenderer::class)->unknownPlaceholdersIn($path))->toBe(['referral_fee', 'referral_fee_basis'])
             ->and(OfferLetterTemplate::query()->where('name', 'Old Consultant Letter')->exists())->toBeFalse();
+    });
+
+    // Owner, 2026-12-26: a consultant signed a letter kept from 2026-12-23 that had neither the pay offered nor its parts.
+    test('in Word kept from before has the salary breakup offered, and its referral fee is the pay', function (): void {
+        $seen = wordLetterSeen();
+        // As RMS kept a consultant's letter before 2026-12-24: the salary breakup switched off, whatever was chosen.
+        $kept = consultantWordLetter(['Referral Fee: ${referral_fee} (${referral_fee_basis})'], ['attach_breakup' => false]);
+        $employment = OfferLetterTemplate::factory()->word()->create(['attach_breakup' => false]);
+
+        (require database_path('migrations/2026_12_26_110849_switch_on_salary_breakup_in_consultant_letters.php'))->up();
+        app(OfferLetterRenderer::class)->pdf(consultantOffer(['offer_letter_template_id' => $kept->id, 'offered_ctc' => 192000]));
+
+        expect($kept->fresh()->attach_breakup)->toBeTrue()
+            ->and($employment->fresh()->attach_breakup)->toBeFalse()
+            ->and(consultantLetterWords($seen->documentXml))
+            ->toContain('Referral Fee: '.ClientCurrency::format(16000).' (Fixed pay)', WordSalaryLetter::TITLE, 'Referral fees', 'TDS')
+            ->not->toContain('${');
+    });
+
+    test('in Word is not released while it has a placeholder RMS does not fill', function (): void {
+        wordLetterSeen();
+        $letter = consultantWordLetter(['Fee: ${referral_fee} ${referral_slab}'], ['name' => 'Old Consultant Letter']);
+        $offer = consultantOffer(['offer_letter_template_id' => $letter->id]);
+
+        expect(fn () => $this->offers->moveTo($offer, OfferStatus::Released, $this->user->employee))
+            ->toThrow(DomainException::class, 'The letter "Old Consultant Letter" has placeholders RMS does not fill: ${referral_slab}. Upload a new version of it under Offer Letter Templates; its Placeholder guide lists every one RMS fills.');
+
+        IOFactory::createWriter(tap(new PhpWord, fn (PhpWord $word) => $word->addSection()->addText('Fee: ${referral_fee} ${referral_fee_basis}')), 'Word2007')->save($letter->absoluteFilePath());
+
+        expect($this->offers->moveTo($offer->fresh(), OfferStatus::Released, $this->user->employee)->status)->toBe(OfferStatus::Released);
     });
 
     test('is never the default letter of employment offers', function (): void {
