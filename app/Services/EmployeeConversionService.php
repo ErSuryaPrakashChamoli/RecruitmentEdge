@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\Identity\EmployeeLifecycleService;
 use App\Services\Identity\HierarchyIntegrityService;
 use App\Services\Identity\IdentityProvisioningService;
+use App\Services\Integrations\Humiq\HumiqConnectionService;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -66,6 +67,18 @@ class EmployeeConversionService
             throw new DomainException('This candidate has already been converted to an employee.');
         }
 
+        // HumIQ makes the employee codes where it is connected (owner, 2026-12-28): RMS never makes one of its own there.
+        $isCodedByHumiq = HumiqConnectionService::current() !== null;
+        $humiqCode = $candidate->humiqEmployeeLink?->givenCode();
+
+        if ($previous === null && $isCodedByHumiq && $humiqCode === null) {
+            throw new DomainException('HumIQ has not given the employee code yet: it does when its HR marks the person as joined.');
+        }
+
+        if ($previous === null && $humiqCode !== null && Employee::withTrashed()->where('employee_code', $humiqCode)->exists()) {
+            throw new DomainException("Another employee in RMS already has the code {$humiqCode}. Correct that employee first.");
+        }
+
         $managerId ??= $requisition?->reporting_manager_id ?? $requisition?->hiring_manager_id ?? $requisition?->manager_id;
 
         if ($managerId === null) {
@@ -74,7 +87,7 @@ class EmployeeConversionService
 
         $this->hierarchy->assertAssignableManager((int) $managerId, $actor);
 
-        return DB::transaction(function () use ($joining, $candidate, $requisition, $offer, $actor, $managerId): Employee {
+        return DB::transaction(function () use ($joining, $candidate, $requisition, $offer, $actor, $managerId, $humiqCode): Employee {
             // Idempotency: a concurrent second conversion waits here and then finds the employee
             // (employees.candidate_id is also unique).
             Candidate::query()->whereKey($candidate->id)->lockForUpdate()->first();
@@ -101,7 +114,7 @@ class EmployeeConversionService
 
                 $employee = Employee::query()->create([
                     'candidate_id' => $candidate->id,
-                    'employee_code' => $this->codeGenerator->next('EMP'),
+                    'employee_code' => $humiqCode ?? $this->codeGenerator->next('EMP'),
                     'first_name' => $firstName,
                     'last_name' => $lastName,
                     'email' => $candidate->email,

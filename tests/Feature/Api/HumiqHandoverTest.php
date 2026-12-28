@@ -4,6 +4,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\HumiqEventType;
 use App\Enums\HumiqHandoverStatus;
+use App\Enums\HumiqJoiningStatus;
 use App\Enums\InboundWebhookStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Enums\JoiningStatus;
@@ -13,10 +14,12 @@ use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Filament\Resources\Candidates\Pages\ViewCandidate;
 use App\Models\AuditLog;
+use App\Models\Candidate;
 use App\Models\CandidateDocument;
 use App\Models\CandidateJoining;
 use App\Models\CandidateOnboardingDetail;
 use App\Models\Employee;
+use App\Models\HumiqEmployeeLink;
 use App\Models\HumiqHandover;
 use App\Models\InboundWebhookEvent;
 use App\Models\IntegrationDocumentTransfer;
@@ -25,6 +28,7 @@ use App\Models\Offer;
 use App\Models\User;
 use App\Services\CandidateJoiningService;
 use App\Services\CandidateOnboardingService;
+use App\Services\EmployeeConversionService;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqDelivery;
 use App\Services\Integrations\Humiq\HumiqHandovers;
@@ -32,6 +36,7 @@ use App\Services\JoiningVerificationService;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\OfferService;
 use Database\Factories\IntegrationConnectionFactory;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -389,7 +394,7 @@ test('HumIQ\'s employee events bring the hand-over up to date at once: upcoming 
     HumiqWorld::webhook($this->humiq->connection, 'employee.joined', ['employee_id' => 'hq_emp_421', 'employee_code' => 'ACM00421', 'effective_date' => $joinedOn,
         'source' => 'rms', 'external_references' => $created['external_references']], 'dlv_joined')->assertStatus(202);
 
-    expect($handover->fresh())->status->toBe(HumiqHandoverStatus::Joined)->closed_at->not->toBeNull()->next_reconcile_at->toBeNull()
+    expect($handover->fresh())->status->toBe(HumiqHandoverStatus::Joined)->closed_at->not->toBeNull()->next_reconcile_at->not->toBeNull()
         ->and($handover->joining->fresh()->status)->toBe(JoiningStatus::Joined)
         ->and(Http::recorded()->filter(fn (array $pair): bool => $pair[0]->method() === 'GET')->count())->toBe(2);
 });
@@ -421,7 +426,7 @@ test('a first hand-over waits for HumIQ\'s employee.created instead of an early 
         ->and(Http::recorded()->filter(fn (array $pair): bool => $pair[0]->method() === 'GET')->count())->toBe(0);
 });
 
-test('every open hand-over is read back from HumIQ once a day until it is over there', function (): void {
+test('every open hand-over is read back from HumIQ once a day until the person joined', function (): void {
     $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
     $documentId = IntegrationDocumentTransfer::query()->sole()->document_id;
     $status = HumiqWorld::handoverStatus(['documents' => [['id' => $documentId, 'type' => 'id_proof', 'file_name' => 'id-proof.pdf', 'transfer' => 'stored', 'humiq_status' => 'rejected', 'correction' => 'Blurred: upload a clear scan.']]]);
@@ -446,13 +451,94 @@ test('every open hand-over is read back from HumIQ once a day until it is over t
     $status = HumiqWorld::handoverStatus(['status' => 'joined', 'employee.lifecycle_state' => 'active', 'employee.joining_date' => '2027-01-04']);
     $this->travel(25)->hours();
     $this->artisan('integrations:sweep')->assertSuccessful();
-    $this->travel(25)->hours();
-    $this->artisan('integrations:sweep')->assertSuccessful();
 
     expect($reads())->toBe(2)
-        ->and($handover->fresh())->status->toBe(HumiqHandoverStatus::Joined)->next_reconcile_at->toBeNull()->closed_at->not->toBeNull()
+        ->and($handover->fresh())->status->toBe(HumiqHandoverStatus::Joined)->closed_at->not->toBeNull()
         ->and($handover->joining->fresh()->status)->toBe(JoiningStatus::Joined)
         ->and(AuditLog::query()->where('action', 'humiq_handover_reconciled')->pluck('changes')->pluck('status')->all())->toBe(['upcoming', 'joined']);
+});
+
+/**
+ * A hand-over whose person joined as ACM00421; HumIQ's status answer then carries whatever $code holds.
+ */
+function humiqJoinedHandover(object $test, string &$code): HumiqHandover
+{
+    $handover = HumiqWorld::handOverAsFixture($test->humiq->admin);
+    $joinedOn = MetricPeriod::now()->toDateString();
+    HumiqWorld::fakeHandoverStatus(function () use (&$code, $joinedOn): mixed {
+        return Http::response(['data' => HumiqWorld::handoverStatus(['status' => 'joined', 'employee.employee_code' => $code, 'employee.joining_date' => $joinedOn])]);
+    });
+    $created = HumiqWorld::employeeCreated(Offer::query()->where('offer_code', 'OFR-2026-000101')->sole(), 'ACM00421', 'hq_emp_421');
+    HumiqWorld::webhook($test->humiq->connection, 'employee.created', $created, 'dlv_created')->assertStatus(202);
+    HumiqWorld::webhook($test->humiq->connection, 'employee.joined', ['employee_id' => 'hq_emp_421', 'employee_code' => 'ACM00421', 'effective_date' => $joinedOn,
+        'source' => 'rms', 'external_references' => $created['external_references']], 'dlv_joined')->assertStatus(202);
+
+    return $handover->fresh();
+}
+
+test('an employee code HR changes in HumIQ after the joining reaches RMS with the daily read', function (): void {
+    $code = 'ACM00421';
+    $handover = humiqJoinedHandover($this, $code);
+    // As for someone who joined before RMS followed the code: no next read was planned.
+    $handover->forceFill(['next_reconcile_at' => null])->save();
+    $code = 'FA0634';
+
+    $this->artisan('integrations:sweep')->assertSuccessful();
+
+    expect(HumiqEmployeeLink::query()->sole())->humiq_employee_code->toBe('FA0634')->humiq_employee_id->toBe('hq_emp_421')
+        ->and($handover->joining->fresh()->employeeCode())->toBe('FA0634')
+        ->and($handover->fresh())->status->toBe(HumiqHandoverStatus::Joined)->humiq_employee_code->toBe('FA0634')
+        ->and($handover->fresh()->next_reconcile_at->getTimestamp())->toBe(now()->addHours(24)->getTimestamp())
+        ->and(AuditLog::query()->where('action', 'humiq_employee_code_changed')->sole()->changes['employee_code'])->toBe('FA0634');
+});
+
+test('the employee code shows in RMS only once HumIQ\'s HR marked the person as joined, and is the one HumIQ made then', function (): void {
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    $created = HumiqWorld::employeeCreated(Offer::query()->where('offer_code', 'OFR-2026-000101')->sole(), 'TF0001', 'hq_emp_421');
+    HumiqWorld::webhook($this->humiq->connection, 'employee.created', $created, 'dlv_created')->assertStatus(202);
+    $this->actingAs($this->humiq->admin);
+
+    expect($handover->joining->fresh()->employeeCode())->toBeNull()
+        ->and(fn () => app(EmployeeConversionService::class)->convert($handover->joining->fresh(), $this->humiq->admin))->toThrow(DomainException::class, 'HumIQ has not given the employee code yet');
+    Livewire::test(ViewCandidate::class, ['record' => $handover->candidate_id])->assertDontSee('TF0001')->assertSee('Given by HumIQ when its HR marks the person as joined');
+
+    HumiqWorld::webhook($this->humiq->connection, 'employee.joined', ['employee_id' => 'hq_emp_421', 'employee_code' => 'FA0635', 'effective_date' => MetricPeriod::now()->toDateString(),
+        'source' => 'rms', 'external_references' => $created['external_references']], 'dlv_joined')->assertStatus(202);
+
+    expect($handover->joining->fresh()->employeeCode())->toBe('FA0635');
+    Livewire::test(ViewCandidate::class, ['record' => $handover->candidate_id])->assertSee('FA0635');
+
+    $manager = Employee::factory()->create();
+    expect(app(EmployeeConversionService::class)->convert($handover->joining->fresh(), $this->humiq->admin, $manager->id)->employee_code)->toBe('FA0635');
+});
+
+test('"Update from HumIQ" on the candidate page brings a changed employee code at once', function (): void {
+    $code = 'ACM00421';
+    $handover = humiqJoinedHandover($this, $code);
+    $code = 'FA0634';
+    $this->actingAs($this->humiq->admin);
+
+    Livewire::test(ViewCandidate::class, ['record' => $handover->candidate_id])
+        ->callAction(TestAction::make('refreshEmployeeCode')->schemaComponent('humiq', schema: 'infolist'))
+        ->assertNotified('Employee code changed from ACM00421 to FA0634')
+        ->assertSee('FA0634');
+
+    expect(HumiqEmployeeLink::query()->sole()->humiq_employee_code)->toBe('FA0634');
+});
+
+test('a code another candidate still holds in RMS is not taken: the read says so and is tried again', function (): void {
+    $code = 'ACM00421';
+    $handover = humiqJoinedHandover($this, $code);
+    HumiqEmployeeLink::query()->create(['integration_connection_id' => $this->humiq->connection->id, 'candidate_id' => Candidate::factory()->create()->id,
+        'humiq_employee_id' => 'hq_emp_9', 'humiq_employee_code' => 'FA0634', 'joining_status' => HumiqJoiningStatus::Joined]);
+    $code = 'FA0634';
+    $this->travel(25)->hours();
+
+    $this->artisan('integrations:sweep')->assertSuccessful();
+
+    expect(HumiqEmployeeLink::query()->where('candidate_id', $handover->candidate_id)->sole()->humiq_employee_code)->toBe('ACM00421')
+        ->and($handover->fresh()->reconcile_error)->toContain('FA0634 still belongs to another candidate')
+        ->and($handover->fresh()->next_reconcile_at->getTimestamp())->toBe(now()->addMinutes(60)->getTimestamp());
 });
 
 test('a status answer RMS cannot trust or use changes nothing and is tried again later', function (Closure $answer, string $error): void {

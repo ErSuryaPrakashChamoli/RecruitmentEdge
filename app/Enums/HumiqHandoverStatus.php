@@ -10,7 +10,7 @@ namespace App\Enums;
  * - OnHold: HumIQ parked it (handover.on_hold); its reasons say who acts — RMS (`sender`) or HumIQ HR;
  * - Rejected: HumIQ refused it or gave up (handover.rejected): fix it and send it again;
  * - Upcoming: HumIQ recorded it and has an upcoming joiner;
- * - Joined / NotJoined / Closed: over in HumIQ (nothing more is reconciled).
+ * - Joined / NotJoined / Closed: over in HumIQ (of a Joined one only the employee code is still read).
  */
 enum HumiqHandoverStatus: string
 {

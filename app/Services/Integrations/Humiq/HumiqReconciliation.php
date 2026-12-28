@@ -14,6 +14,7 @@ use App\Models\IntegrationConnection;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Services\Integrations\Connections\HumiqConnection;
+use DomainException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -26,22 +27,27 @@ use Throwable;
  * as document.correction_requested would.
  *
  * When: every open hand-over once a day (next_reconcile_at, queued by integrations:sweep), and at once
- * after an acknowledgement RMS could not apply (flagDue()).
+ * after an acknowledgement RMS could not apply (flagDue()). A hand-over whose person has joined is still read once a day,
+ * for the employee code only: HumIQ's HR may change it there, and HumIQ sends no webhook about that.
  *
  * Trust: the answer is used only from a 200 of the tenant's own HumIQ (HTTPS through the URL guard,
  * pinned, with the connection's API key) that names the application RMS asked about, and only values
- * the contract defines. It updates the hand-over's view only: RMS's joining record follows HumIQ's
- * signed employee webhooks, never this read.
+ * the contract defines. It updates the hand-over's view and the employee code of the hire's linked
+ * HumIQ employee only: RMS's joining record follows HumIQ's signed employee webhooks, never this read.
  */
 class HumiqReconciliation
 {
     private const array STATUSES = ['pending', 'upcoming', 'joined', 'not_joined', 'closed'];
+
+    /** Joined hand-overs queued by one sweep, so HumIQ's limit of requests a minute is not reached. */
+    private const int JOINED_PER_SWEEP = 50;
 
     private const array DOCUMENT_STATUSES = ['pending', 'verified', 'rejected'];
 
     public function __construct(
         private readonly HumiqClient $client,
         private readonly HumiqAcknowledgements $acknowledgements,
+        private readonly HumiqEmployeeCodes $codes,
     ) {}
 
     public static function nextRun(): Carbon
@@ -50,15 +56,23 @@ class HumiqReconciliation
     }
 
     /**
-     * Queues every open hand-over due for a read on the current tenant's switched-on connection.
+     * Queues every open hand-over due for a read on the current tenant's switched-on connection, and the joined ones due
+     * for their employee code (one that joined before RMS read those has no next read yet: it is due now).
      */
     public static function dispatchDue(int $limit = 200): int
     {
+        $connections = IntegrationConnection::query()->where('type', HumiqConnection::KEY)->where('status', ConnectionStatus::Active->value)->select('id');
+
         $due = HumiqHandover::query()
             ->whereIn('status', HumiqHandoverStatus::openValues())
             ->whereNotNull('next_reconcile_at')->where('next_reconcile_at', '<=', now())
-            ->whereIn('integration_connection_id', IntegrationConnection::query()->where('type', HumiqConnection::KEY)->where('status', ConnectionStatus::Active->value)->select('id'))
-            ->orderBy('next_reconcile_at')->limit($limit)->pluck('id');
+            ->whereIn('integration_connection_id', $connections)
+            ->orderBy('next_reconcile_at')->limit($limit)->pluck('id')
+            ->concat(HumiqHandover::query()
+                ->where('status', HumiqHandoverStatus::Joined->value)
+                ->where(fn ($query) => $query->whereNull('next_reconcile_at')->orWhere('next_reconcile_at', '<=', now()))
+                ->whereIn('integration_connection_id', $connections)
+                ->orderBy('next_reconcile_at')->limit(self::JOINED_PER_SWEEP)->pluck('id'));
 
         foreach ($due as $id) {
             ReconcileHumiqHandover::dispatch((int) $id);
@@ -113,7 +127,9 @@ class HumiqReconciliation
             return 'missing';
         }
 
-        if (! $handover->status->isOpen()) {
+        $hasJoined = $handover->status === HumiqHandoverStatus::Joined;
+
+        if (! $handover->status->isOpen() && ! $hasJoined) {
             $handover->forceFill(['next_reconcile_at' => null])->save();
 
             return 'closed';
@@ -143,23 +159,30 @@ class HumiqReconciliation
             return 'failed';
         }
 
-        return DB::transaction(function () use ($handover, $data): string {
+        $employeeCode = self::employeeCode($data);
+
+        if ($hasJoined) {
+            $handover->forceFill(['humiq_employee_code' => $employeeCode ?? $handover->humiq_employee_code, 'reconciled_at' => now(), 'reconcile_error' => null, 'next_reconcile_at' => self::nextRun()])->save();
+
+            return $this->followEmployeeCode($handover, $employeeCode) ? 'employee code read' : 'failed';
+        }
+
+        $outcome = DB::transaction(function () use ($handover, $data, $employeeCode): string {
             /** @var HumiqHandover $locked */
             $locked = HumiqHandover::query()->whereKey($handover->getKey())->lockForUpdate()->firstOrFail();
             $humiqStatus = (string) $data['status'];
             $status = $this->statusFrom($locked, $humiqStatus, ($data['handover_reference'] ?? null) === $locked->reference);
             $open = $status->isOpen();
             $before = $locked->status;
-            $employee = is_array($data['employee'] ?? null) ? $data['employee'] : [];
 
             $locked->forceFill([
                 'status' => $status,
                 'humiq_status' => $humiqStatus,
-                'humiq_employee_code' => is_scalar($employee['employee_code'] ?? null) ? mb_substr((string) $employee['employee_code'], 0, 64) : $locked->humiq_employee_code,
+                'humiq_employee_code' => $employeeCode ?? $locked->humiq_employee_code,
                 'humiq_readiness' => self::readiness($data['readiness'] ?? null),
                 'reconciled_at' => now(),
                 'reconcile_error' => null,
-                'next_reconcile_at' => $open ? self::nextRun() : null,
+                'next_reconcile_at' => $open || $status === HumiqHandoverStatus::Joined ? self::nextRun() : null,
                 'closed_at' => $open ? null : ($locked->closed_at ?? now()),
                 ...($status === HumiqHandoverStatus::Upcoming && $before !== HumiqHandoverStatus::Upcoming ? ['action_by' => null, 'reasons' => null] : []),
             ])->save();
@@ -176,6 +199,53 @@ class HumiqReconciliation
 
             return $corrections > 0 ? 'reconciled, '.$corrections.' correction(s)' : 'reconciled';
         });
+
+        return $this->followEmployeeCode($handover, $employeeCode) ? $outcome : 'failed';
+    }
+
+    /**
+     * The employee's code in HumIQ's answer; null when HumIQ has no employee for the hand-over.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function employeeCode(array $data): ?string
+    {
+        $code = is_array($data['employee'] ?? null) ? ($data['employee']['employee_code'] ?? null) : null;
+        $code = is_scalar($code) ? mb_substr(trim((string) $code), 0, 64) : '';
+
+        return $code !== '' ? $code : null;
+    }
+
+    /**
+     * Gives the hire's linked HumIQ employee the code HumIQ has now, audited. Only an existing link of this very
+     * application: which employee a candidate is stays with HumIQ's signed employee.created. False when another candidate
+     * still holds the code in RMS (HumIQ moved it from one person to another): tried again once that one was read too.
+     */
+    private function followEmployeeCode(HumiqHandover $handover, ?string $code): bool
+    {
+        if ($code === null) {
+            return true;
+        }
+
+        $link = HumiqEmployeeLink::query()->where('integration_connection_id', $handover->integration_connection_id)
+            ->where('candidate_id', $handover->candidate_id)->where('candidate_application_id', $handover->candidate_application_id)->first();
+
+        if ($link === null) {
+            return true;
+        }
+
+        try {
+            $this->codes->follow($link, $code);
+        } catch (DomainException $e) {
+            HumiqHandover::query()->whereKey($handover->getKey())->update([
+                'reconcile_error' => mb_substr($e->getMessage(), 0, 255),
+                'next_reconcile_at' => now()->addMinutes(max(1, (int) config('humiq.reconcile.retry_minutes', 60))), 'updated_at' => now(),
+            ]);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

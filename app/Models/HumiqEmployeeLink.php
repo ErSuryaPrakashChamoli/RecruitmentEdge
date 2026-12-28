@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * The HumIQ employee a candidate became: HumIQ's employee id and the employee code HumIQ generated
  * (RMS never generates one), with the joining status HumIQ last reported. Written only by
- * HumiqLifecycleHandler from signed HumIQ webhooks. Unique per connection on the candidate, the
+ * HumiqLifecycleHandler from signed HumIQ webhooks; a code HumIQ's HR changed later is followed by
+ * HumiqReconciliation. Unique per connection on the candidate, the
  * employee id and the employee code, so a code is never associated twice.
  */
 #[Fillable([
@@ -30,6 +31,15 @@ class HumiqEmployeeLink extends Model
             'expected_joining_date' => 'date',
             'last_event_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The employee code to show in RMS: HumIQ gives it when its HR marks the person as joined (owner, 2026-12-28), and
+     * what it sends before that only stands in for one.
+     */
+    public function givenCode(): ?string
+    {
+        return $this->joining_status === HumiqJoiningStatus::Joined ? $this->humiq_employee_code : null;
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Enums\InformationSheetStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Enums\SalaryBasis;
 use App\Filament\Actions\OpenFileAction;
+use App\Filament\Resources\Candidates\Actions\RefreshEmployeeCodeAction;
 use App\Filament\Resources\InformationSheets\Actions\InformationSheetActions;
 use App\Filament\Resources\InformationSheets\Schemas\InformationSheetInfolist;
 use App\Models\Candidate;
@@ -102,12 +103,15 @@ class CandidateInfolist
                 ])
                 ->visible(fn (Candidate $record) => filled($record->remarks)),
             Section::make('HumIQ')
+                ->key('humiq')
                 ->description('The employee record in HumIQ HRMS and what was sent to it.')
+                ->headerActions([RefreshEmployeeCodeAction::make()])
                 ->columns(['default' => 2, 'lg' => 4])
                 ->schema([
                     TextEntry::make('humiq_employee_code')->label('Employee code')->weight('bold')->copyable()
-                        ->state(fn (Candidate $record): ?string => $record->humiqEmployeeLink?->humiq_employee_code)
-                        ->placeholder('Not created in HumIQ yet'),
+                        ->state(fn (Candidate $record): ?string => $record->humiqEmployeeLink?->givenCode())
+                        ->helperText(fn (Candidate $record): ?string => $record->humiqEmployeeLink?->givenCode() !== null ? 'Changed in HumIQ only; RMS follows once a day.' : null)
+                        ->placeholder('Given by HumIQ when its HR marks the person as joined'),
                     TextEntry::make('humiq_employee_id')->label('HumIQ employee reference')
                         ->state(fn (Candidate $record): ?string => $record->humiqEmployeeLink?->humiq_employee_id)
                         ->placeholder('—'),
