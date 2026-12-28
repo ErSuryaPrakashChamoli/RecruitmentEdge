@@ -8,6 +8,7 @@ use App\Enums\JoiningStep;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use DomainException;
 
@@ -15,7 +16,8 @@ use DomainException;
  * The order of the steps after an accepted offer (owner, 2026-12-26), which nobody can jump: the preboarding link is sent,
  * the joining confirmed, the asset team asked for the assets (owner, 2026-12-28), the details and documents collected, both
  * verified by the recruiter, the assets ready, the person marked as joined with the real date, and then handed over to
- * HumIQ. CandidateJoiningService enforces it; StageTransitionService, the stage dialog and the joining's own pages say from
+ * HumIQ, which is the last step (owner, 2026-12-28): documents and onboarding are only completed here without HumIQ.
+ * CandidateJoiningService enforces it; StageTransitionService, the stage dialog and the joining's own pages say from
  * here what comes next. A joining HumIQ reports is a fact and is recorded as it is.
  *
  * No text names a person: the Copilot passes refusals on to the AI provider.
@@ -133,6 +135,8 @@ class JoiningSteps
         $isIn = $hasJoined || $this->missing($joining) === [];
         $reached = $hasJoined ? $joining->candidateApplication->current_stage->order() : 0;
         $handover = HumiqHandovers::forJoining($joining);
+        $isHandedOver = $hasJoined && $joining->isWithHumiq();
+        $handsOver = HumiqConnectionService::current() !== null && ($handover !== null || ! $hasJoined || $joining->awaitsHumiq());
 
         $steps = [
             [JoiningStep::SendLink, $hasJoined || $this->isLinkSent($joining)],
@@ -143,9 +147,11 @@ class JoiningSteps
             [JoiningStep::Verify, $hasJoined || ($isIn && $this->unverified($joining) === [])],
             ...($hasJoined && $assets === null ? [] : [[JoiningStep::WaitForAssets, $assets !== null && ! $assets->holdsJoining()]]),
             [JoiningStep::Join, $hasJoined],
-            ...(HumiqConnectionService::current() !== null && ($handover !== null || ! $hasJoined || $joining->awaitsHumiq()) ? [[JoiningStep::HandOver, $handover !== null && $handover->action_by !== 'sender']] : []),
-            [JoiningStep::CompleteDocuments, $reached >= CandidateStage::DocumentsCompleted->order()],
-            [JoiningStep::CompleteOnboarding, $reached >= CandidateStage::OnboardingCompleted->order()],
+            ...($handsOver ? [[JoiningStep::HandOver, $handover !== null && ! app(HumiqCorrections::class)->needsSendingAgain($joining)]] : []),
+            ...($handsOver || $isHandedOver ? [] : [
+                [JoiningStep::CompleteDocuments, $reached >= CandidateStage::DocumentsCompleted->order()],
+                [JoiningStep::CompleteOnboarding, $reached >= CandidateStage::OnboardingCompleted->order()],
+            ]),
         ];
 
         return array_map(fn (array $step): array => ['step' => $step[0], 'state' => match (true) {
@@ -177,7 +183,9 @@ class JoiningSteps
             JoiningStep::Verify => 'Everything is in. Check it against the documents. '.implode(' ', $this->unverified($joining)),
             JoiningStep::WaitForAssets => 'The documents and details are verified. '.JoiningAssetService::holdReason($joining->assetRequest()->first()),
             JoiningStep::Join => 'The documents and details are verified and the assets are ready. On the day the candidate joins, mark them as joined with the date.',
-            JoiningStep::HandOver => 'The candidate has joined. Hand them over to HumIQ, then mark the documents as completed.',
+            JoiningStep::HandOver => $joining !== null && HumiqHandovers::forJoining($joining) !== null
+                ? 'HumIQ needs this hand-over once more. Correct what it asks for, then send it again.'
+                : 'The candidate has joined. Hand them over to HumIQ: HR goes on from there.',
             JoiningStep::CompleteDocuments => 'The candidate has joined. Mark the documents as completed on the joining.',
             JoiningStep::CompleteOnboarding => 'The documents are completed. Mark the onboarding as completed on the joining.',
             JoiningStep::Closed => "The joining is {$joining?->status->label()}, so this application goes no further.",
@@ -187,9 +195,10 @@ class JoiningSteps
     private function nextOnceJoined(CandidateApplication $application, CandidateJoining $joining): ?JoiningStep
     {
         return match (true) {
+            $joining->isWithHumiq() => app(HumiqCorrections::class)->needsSendingAgain($joining) ? JoiningStep::HandOver : null,
             $application->current_stage->order() >= CandidateStage::OnboardingCompleted->order() => null,
+            $joining->awaitsHumiq() => JoiningStep::HandOver,
             $application->current_stage === CandidateStage::DocumentsCompleted => JoiningStep::CompleteOnboarding,
-            HumiqConnectionService::current() !== null && $joining->awaitsHumiq() && HumiqHandovers::forJoining($joining) === null => JoiningStep::HandOver,
             default => JoiningStep::CompleteDocuments,
         };
     }

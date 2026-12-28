@@ -37,8 +37,9 @@ class HandOverToHumiqAction
             ->icon('heroicon-o-arrow-up-right')
             ->color('primary')
             ->visible(fn (CandidateJoining $record): bool => HumiqConnectionService::current() !== null
-                // Owner, 2026-12-26: the last step, once the person is marked as joined.
-                && ($record->status === JoiningStatus::Joined || HumiqHandovers::forJoining($record) !== null)
+                // Owner, 2026-12-26: the last step, once the person is marked as joined. Handed over, it comes back only
+                // when HumIQ needs it once more (owner, 2026-12-28).
+                && (HumiqHandovers::forJoining($record) === null ? $record->status === JoiningStatus::Joined : app(HumiqCorrections::class)->needsSendingAgain($record))
                 && self::mayApprove($record))
             ->requiresConfirmation(fn (): bool => ! HumiqPlacementFields::available())
             ->modalHeading('Hand over to HumIQ')

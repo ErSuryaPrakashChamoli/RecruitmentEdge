@@ -194,7 +194,8 @@ class CandidateApplicationsTable
             ->modalSubmitAction(fn (Action $action, CandidateApplication $record): Action|false => self::canSubmitStageMove($record) ? $action : false)
             ->modalWidth('2xl')
             ->visible(fn (CandidateApplication $record): bool => $record->status === ApplicationStatus::Active
-                && (bool) auth()->user()?->can('transitionStage', $record))
+                && (bool) auth()->user()?->can('transitionStage', $record)
+                && ! app(StageTransitionService::class)->isFinishedWithJoining($record))
             ->schema(fn (CandidateApplication $record): array => self::stageMoveFields($record))
             ->action(fn (CandidateApplication $record, array $data) => self::performStageMove($record, $data));
     }

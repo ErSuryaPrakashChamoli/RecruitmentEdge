@@ -352,8 +352,12 @@ test('somebody marked as joined is handed over to HumIQ from the list, which nam
         ->assertActionHidden(TestAction::make('confirmJoining')->table($joining))
         ->assertActionHasLabel($handOver, 'Hand over to HumIQ')
         ->callAction($handOver)
-        ->assertActionHasLabel($handOver, 'Send hand-over to HumIQ again')
-        ->assertTableColumnStateSet('next_step', JoiningStep::CompleteDocuments->heading(), $joining);
+        // Owner, 2026-12-28: HumIQ has the person now, so nothing is left to press here.
+        ->assertActionHidden($handOver)
+        ->assertActionHidden(TestAction::make('markDocumentsCompleted')->table($joining))
+        ->assertActionHidden(TestAction::make('markOnboardingCompleted')->table($joining))
+        ->assertActionHidden(TestAction::make('convertToEmployee')->table($joining))
+        ->assertTableColumnStateSet('next_step', 'All done', $joining);
 
     expect(HumiqHandover::query()->where('candidate_joining_id', $joining->id)->exists())->toBeTrue();
 });

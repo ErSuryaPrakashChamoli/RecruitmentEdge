@@ -490,11 +490,26 @@ class StageTransitionService
      */
     public function joiningStep(CandidateApplication $application): ?JoiningStep
     {
-        $next = $this->nextMilestones($application);
-        $isWaiting = $application->current_stage->order() >= CandidateStage::OfferAccepted->order()
-            && $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $this->waitsForJoining($application, $stage));
+        return $this->onlyFollowsJoining($application) ? app(JoiningSteps::class)->next($application) : null;
+    }
 
-        return $isWaiting ? app(JoiningSteps::class)->next($application) : null;
+    /**
+     * Whether only the joining could move this application on, and it has no step left: HumIQ has the person.
+     */
+    public function isFinishedWithJoining(CandidateApplication $application): bool
+    {
+        return $this->onlyFollowsJoining($application) && app(JoiningSteps::class)->next($application) === null;
+    }
+
+    private function onlyFollowsJoining(CandidateApplication $application): bool
+    {
+        if ($application->current_stage->order() < CandidateStage::OfferAccepted->order()) {
+            return false;
+        }
+
+        $next = $this->nextMilestones($application);
+
+        return $next->isNotEmpty() && $next->every(fn (CandidateStage $stage): bool => $this->waitsForJoining($application, $stage));
     }
 
     /**

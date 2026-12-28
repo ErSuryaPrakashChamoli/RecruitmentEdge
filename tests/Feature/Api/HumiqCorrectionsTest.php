@@ -1,18 +1,25 @@
 <?php
 
+use App\Enums\CandidateStage;
 use App\Enums\HumiqHandoverStatus;
+use App\Enums\IntegrationOutboxStatus;
 use App\Enums\JoiningStatus;
+use App\Enums\JoiningStep;
 use App\Events\HandoverDocumentUploaded;
+use App\Filament\Resources\CandidateApplications\Pages\ViewCandidateApplication;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
 use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
 use App\Filament\Resources\Candidates\Pages\ViewCandidate;
 use App\Models\AuditLog;
 use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
+use App\Models\CandidateOnboardingDetail;
 use App\Models\HumiqHandover;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\JoiningSteps;
+use App\Services\NextBestAction\NextBestActionService;
 use App\Services\RecruitmentActionCenterService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
@@ -191,4 +198,42 @@ test('hand-overs HumIQ sent back wait in the pending work and can be listed', fu
     app(HumiqHandovers::class)->handOver($handover->joining->fresh(), $this->humiq->admin);
 
     expect($waiting($recruiter))->toBeNull();
+});
+
+test('after the hand-over RMS has nothing left to do, until HumIQ needs it once more', function (Closure $change): void {
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    lifecycleFixture(fn () => $handover->candidateApplication->forceFill(['current_stage' => CandidateStage::Joined])->save());
+    actingAs($this->humiq->admin);
+    $steps = app(JoiningSteps::class);
+    $page = fn () => Livewire::test(ViewCandidateJoining::class, ['record' => $handover->candidate_joining_id]);
+    $stage = fn () => Livewire::test(ViewCandidateApplication::class, ['record' => $handover->candidate_application_id]);
+
+    $page()->assertActionHidden('handOverToHumiq')->assertActionHidden('markDocumentsCompleted')->assertActionHidden('convertToEmployee');
+    $stage()->assertActionHidden('advanceStage');
+    expect($steps->nextFor($handover->joining->fresh()))->toBeNull()
+        ->and(collect($steps->journey($handover->joining->fresh()))->last())->toBe(['step' => JoiningStep::HandOver, 'state' => 'done']);
+
+    $advice = fn () => app(NextBestActionService::class)->forApplication($handover->candidateApplication->fresh())->pluck('source');
+    expect($advice())->toContain('with_humiq');
+
+    $this->travel(5)->minutes();
+    $change($handover, $this->humiq);
+
+    $page()->assertActionVisible('handOverToHumiq')->assertActionHasLabel('handOverToHumiq', 'Send hand-over to HumIQ again')
+        ->assertActionHidden('markDocumentsCompleted')->assertActionHidden('convertToEmployee');
+    expect($steps->nextFor($handover->joining->fresh()))->toBe(JoiningStep::HandOver)->and($advice())->toContain('humiq_send_again');
+})->with([
+    'HumIQ put it on hold for RMS' => [fn (HumiqHandover $handover, HumiqWorld $humiq) => HumiqWorld::postFixture($humiq->connection, 'handover.on_hold')->assertStatus(202)],
+    'HumIQ asks for a file' => [fn (HumiqHandover $handover, HumiqWorld $humiq) => HumiqWorld::postFixture($humiq->connection, 'document.correction_requested')->assertStatus(202)],
+    'the send failed' => [fn (HumiqHandover $handover) => $handover->outboxEvent->forceFill(['status' => IntegrationOutboxStatus::Failed])->save()],
+    'the details were verified again' => [fn () => CandidateOnboardingDetail::query()->sole()->update(['details_verified_at' => now()])],
+    'a new document was verified' => [fn (HumiqHandover $handover) => HumiqWorld::uploadIdProof($handover, 'newer copy')->update(['verified_at' => now()])],
+]);
+
+test('once HumIQ says the person joined, nothing brings the hand-over back', function (): void {
+    $handover = HumiqWorld::handOverAsFixture($this->humiq->admin);
+    $handover->forceFill(['status' => HumiqHandoverStatus::Joined, 'action_by' => 'sender'])->save();
+
+    expect(app(HumiqCorrections::class)->needsSendingAgain($handover->joining->fresh()))->toBeFalse()
+        ->and(app(JoiningSteps::class)->nextFor($handover->joining->fresh()))->toBeNull();
 });

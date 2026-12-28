@@ -4,6 +4,7 @@ namespace App\Services\Integrations\Humiq;
 
 use App\Enums\DocumentStatus;
 use App\Enums\HumiqHandoverStatus;
+use App\Enums\IntegrationOutboxStatus;
 use App\Enums\JoiningStatus;
 use App\Events\HandoverDocumentUploaded;
 use App\Models\AuditLog;
@@ -11,6 +12,7 @@ use App\Models\Candidate;
 use App\Models\CandidateDocument;
 use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
+use App\Models\CandidateOnboardingDetail;
 use App\Models\HumiqHandover;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
@@ -160,9 +162,32 @@ class HumiqCorrections
             return false;
         }
 
+        return HumiqHandovers::forJoining($joining) === null ? $joining->status === JoiningStatus::Joined : $this->needsSendingAgain($joining);
+    }
+
+    /**
+     * Whether a hand-over already made has to go to HumIQ once more: HumIQ sent it back or asks for a file, the last send
+     * did not arrive, or the details or documents were verified again since. Otherwise RMS has nothing more to send.
+     */
+    public function needsSendingAgain(CandidateJoining $joining): bool
+    {
         $handover = HumiqHandovers::forJoining($joining);
 
-        return ($handover === null && $joining->status === JoiningStatus::Joined) || ($handover !== null && $handover->status->isOpen() && ($handover->action_by === 'sender' || $this->open((int) $joining->candidate_application_id)->isNotEmpty()));
+        if ($handover === null || ! $handover->status->isOpen() || ($joining->status === JoiningStatus::Joined && ! $joining->awaitsHumiq())) {
+            return false;
+        }
+
+        return $handover->action_by === 'sender'
+            || in_array($handover->outboxEvent?->status, [IntegrationOutboxStatus::Failed, IntegrationOutboxStatus::Dismissed], true)
+            || $this->isVerifiedSince($handover)
+            || $this->open((int) $joining->candidate_application_id)->isNotEmpty();
+    }
+
+    private function isVerifiedSince(HumiqHandover $handover): bool
+    {
+        return CandidateOnboardingDetail::query()->where('candidate_id', $handover->candidate_id)->where('details_verified_at', '>', $handover->handed_over_at)->exists()
+            || CandidateDocument::query()->where('candidate_id', $handover->candidate_id)->whereNull('sorted_at')
+                ->whereIn('document_type', HumiqDocuments::types())->where('verified_at', '>', $handover->handed_over_at)->exists();
     }
 
     /**

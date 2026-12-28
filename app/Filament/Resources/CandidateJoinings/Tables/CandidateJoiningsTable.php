@@ -3,11 +3,11 @@
 namespace App\Filament\Resources\CandidateJoinings\Tables;
 
 use App\Enums\AssetRequestStatus;
-use App\Enums\CandidateStage;
 use App\Enums\DocumentationStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\EmployeeStatus;
 use App\Enums\JoiningStatus;
+use App\Enums\JoiningStep;
 use App\Filament\Exports\CandidateJoiningExporter;
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
@@ -413,8 +413,8 @@ class CandidateJoiningsTable
             ->label('Mark Documents Completed')
             ->color('success')
             ->icon('heroicon-o-document-check')
-            ->visible(fn (CandidateJoining $record) => $record->status === JoiningStatus::Joined
-                && $record->candidateApplication->current_stage->order() < CandidateStage::DocumentsCompleted->order())
+            ->visible(fn (CandidateJoining $record): bool => $record->status === JoiningStatus::Joined
+                && app(JoiningSteps::class)->nextFor($record) === JoiningStep::CompleteDocuments)
             ->requiresConfirmation()
             ->action(fn (CandidateJoining $record) => self::perform(
                 fn (CandidateJoiningService $service) => $service->markDocumentsCompleted($record, auth()->user()?->employee),
@@ -428,8 +428,8 @@ class CandidateJoiningsTable
             ->label('Mark Onboarding Completed')
             ->color('success')
             ->icon('heroicon-o-academic-cap')
-            ->visible(fn (CandidateJoining $record) => $record->status === JoiningStatus::Joined
-                && $record->candidateApplication->current_stage === CandidateStage::DocumentsCompleted)
+            ->visible(fn (CandidateJoining $record): bool => $record->status === JoiningStatus::Joined
+                && app(JoiningSteps::class)->nextFor($record) === JoiningStep::CompleteOnboarding)
             ->requiresConfirmation()
             ->action(fn (CandidateJoining $record) => self::perform(
                 fn (CandidateJoiningService $service) => $service->markOnboardingCompleted($record, auth()->user()?->employee),
@@ -448,6 +448,8 @@ class CandidateJoiningsTable
                 && in_array($record->candidateApplication->candidate->employee?->status, [null, EmployeeStatus::Separated], true)
                 // The employee code comes from HumIQ, once its HR marked the person as joined.
                 && ($record->candidateApplication->candidate->employee !== null || $record->employeeCode() !== null || HumiqConnectionService::current() === null)
+                // HumIQ keeps the employee record of everybody handed over (owner, 2026-12-28).
+                && ! $record->isWithHumiq()
                 && (bool) auth()->user()?->can('convert', $record))
             ->requiresConfirmation()
             ->modalDescription('Creates the employee record and their login (base role, set-password email), places them under the chosen manager and closes their candidate portal login.')

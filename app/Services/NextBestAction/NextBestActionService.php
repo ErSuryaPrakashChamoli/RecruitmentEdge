@@ -21,6 +21,7 @@ use App\Models\RecruitmentFollowup;
 use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\HierarchyService;
+use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
 use App\Services\SalaryApprovals\SalaryApprovals;
@@ -149,7 +150,9 @@ class NextBestActionService
             }
         }
 
-        if ($application->status === ApplicationStatus::Active && $application->last_activity_at !== null && $application->last_activity_at->lte(now()->subDays(self::STALE_AFTER_DAYS))) {
+        $isWithHumiq = $joining !== null && $joining->isWithHumiq();
+
+        if (! $isWithHumiq && $application->status === ApplicationStatus::Active && $application->last_activity_at !== null && $application->last_activity_at->lte(now()->subDays(self::STALE_AFTER_DAYS))) {
             $actions[] = new NextBestAction('stale', ActionPriority::Medium, RecruiterActionType::FollowUp, 'Re-engage the candidate — there has been no activity for over a week.', 'Last activity '.$application->last_activity_at->diffForHumans().'.', $application, $recruiter, now(), 'create_followup');
         }
 
@@ -157,7 +160,11 @@ class NextBestActionService
             $actions[] = $this->fromRisk($risk, $application, $recruiter);
         }
 
-        $actions[] = $this->stageDefault($application, $upcoming !== null || $openOffer !== null || $isAboutSalary);
+        $actions[] = match (true) {
+            ! $isWithHumiq => $this->stageDefault($application, $upcoming !== null || $openOffer !== null || $isAboutSalary),
+            app(HumiqCorrections::class)->needsSendingAgain($joining) => new NextBestAction('humiq_send_again', ActionPriority::High, RecruiterActionType::Custom, 'Correct what HumIQ asks for and send the hand-over again.', 'HumIQ needs the hand-over once more.', $application, $recruiter),
+            default => new NextBestAction('with_humiq', ActionPriority::Low, RecruiterActionType::Custom, 'No further recruitment action: HumIQ has the new employee.', 'The candidate joined and was handed over to HumIQ.', $application, $recruiter),
+        };
 
         return collect($actions)
             ->sortBy(fn (NextBestAction $action, int $index) => [$action->priority->rank(), $index])

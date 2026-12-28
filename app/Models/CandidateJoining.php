@@ -114,6 +114,19 @@ class CandidateJoining extends Model
     }
 
     /**
+     * The person has joined and HumIQ has them: handed over, or HumIQ itself reports that they joined. What comes after the
+     * joining (documents, onboarding, the employee record) is HumIQ's from then on.
+     */
+    public function isWithHumiq(): bool
+    {
+        $connection = HumiqConnectionService::current();
+
+        return $connection !== null && $this->status === JoiningStatus::Joined
+            && (HumiqHandovers::forJoining($this) !== null || HumiqEmployeeLink::query()->where('integration_connection_id', $connection->id)
+                ->where('candidate_application_id', $this->candidate_application_id)->where('joining_status', HumiqJoiningStatus::Joined)->exists());
+    }
+
+    /**
      * Whether the candidate can still be asked for their details or a new copy of a document: until they join, and after
      * that while HumIQ has their hand-over open and may send something back.
      */

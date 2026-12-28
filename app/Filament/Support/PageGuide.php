@@ -305,7 +305,7 @@ class PageGuide
                     'The candidate fills in their details and uploads their documents by an emailed link, with reminders until they submit. The Documentation column shows how far they are.',
                     'Open "Onboarding details" and compare. A file sent under the wrong name, or one PDF with several papers: use "Sort documents". Verify each document, or reject it with a reason so the candidate can send a new one, then use "Verify details".',
                     'On the first day use "Mark Joined" with the date. It appears once everything is verified, and "Hand over to HumIQ" after it. If the person does not come, use "No Show" or "Dropout" under the three dots, with a reason.',
-                    'Then hand the person over to HumIQ, or ask the manager who may do it..',
+                    'Then hand the person over to HumIQ, or ask the manager who may do it. That is the last step: a button comes back only when HumIQ needs something once more.',
                     'Without HumIQ: mark the documents completed and use "Convert to Employee".',
                     'When every opening is filled, close the requisition.',
                 ],
