@@ -446,6 +446,8 @@ class CandidateJoiningsTable
             ->visible(fn (CandidateJoining $record) => $record->status === JoiningStatus::Joined
                 // Phase 8.4: a separated former employee is rehired through the same action.
                 && in_array($record->candidateApplication->candidate->employee?->status, [null, EmployeeStatus::Separated], true)
+                // The employee code comes from HumIQ, once its HR marked the person as joined.
+                && ($record->candidateApplication->candidate->employee !== null || $record->employeeCode() !== null || HumiqConnectionService::current() === null)
                 && (bool) auth()->user()?->can('convert', $record))
             ->requiresConfirmation()
             ->modalDescription('Creates the employee record and their login (base role, set-password email), places them under the chosen manager and closes their candidate portal login.')

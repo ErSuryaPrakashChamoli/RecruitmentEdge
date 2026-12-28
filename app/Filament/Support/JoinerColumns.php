@@ -3,6 +3,7 @@
 namespace App\Filament\Support;
 
 use App\Enums\AssetRequestStatus;
+use App\Enums\HumiqJoiningStatus;
 use App\Filament\Actions\OpenFileAction;
 use App\Filament\Resources\JoiningAssetRequests\JoiningAssetRequestResource;
 use App\Models\CandidateJoining;
@@ -86,7 +87,7 @@ final class JoinerColumns
             ->placeholder('—')
             ->copyable()
             ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(fn (Builder $query): Builder => $query
-                ->whereHas(self::path($query, 'candidateApplication.candidate.humiqEmployeeLink'), fn (Builder $link): Builder => $link->where('humiq_employee_code', 'like', "%{$search}%"))
+                ->whereHas(self::path($query, 'candidateApplication.candidate.humiqEmployeeLink'), fn (Builder $link): Builder => $link->where('joining_status', HumiqJoiningStatus::Joined->value)->where('humiq_employee_code', 'like', "%{$search}%"))
                 ->orWhereHas(self::path($query, 'candidateApplication.candidate.employee'), fn (Builder $employee): Builder => $employee->where('employee_code', 'like', "%{$search}%"))));
     }
 

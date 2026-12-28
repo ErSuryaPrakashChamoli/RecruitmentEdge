@@ -45,7 +45,7 @@ function humiqAcceptedOffer(HumiqWorld $humiq): Offer
     return app(OfferService::class)->moveTo($offer->fresh(), OfferStatus::Accepted, $humiq->releaser);
 }
 
-test('employee.created links the employee code HumIQ generated to the candidate, and the profile shows it', function (): void {
+test('employee.created links the employee code HumIQ generated to the candidate, and the profile shows it only after the joining', function (): void {
     $offer = humiqAcceptedOffer($this->humiq);
     $candidate = $offer->candidateApplication->candidate;
 
@@ -60,7 +60,7 @@ test('employee.created links the employee code HumIQ generated to the candidate,
         ->and(AuditLog::query()->where('action', 'humiq_employee_linked')->sole())->actor_kind->toBe('integration');
 
     $this->actingAs($this->humiq->admin);
-    Livewire::test(ViewCandidate::class, ['record' => $candidate->getRouteKey()])->assertSee('EMP-0042')->assertSee('Upcoming');
+    Livewire::test(ViewCandidate::class, ['record' => $candidate->getRouteKey()])->assertDontSee('EMP-0042')->assertSee('Given by HumIQ when its HR marks the person as joined')->assertSee('Upcoming');
 });
 
 test('a webhook without a valid, fresh HumIQ signature is refused and stored nowhere', function (?string $secret, int $age): void {

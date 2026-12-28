@@ -338,13 +338,13 @@ class CandidateJoining extends Model
     }
 
     /**
-     * The code HumIQ gave the employee, or RMS's own employee code where there is no HumIQ.
+     * The code HumIQ gave the employee when its HR marked them as joined, or RMS's own employee code where there is no HumIQ.
      */
     public function employeeCode(): ?string
     {
         $candidate = $this->candidateApplication?->candidate;
 
-        return $candidate?->humiqEmployeeLink?->humiq_employee_code ?? $candidate?->employee?->employee_code;
+        return $candidate?->humiqEmployeeLink !== null ? $candidate->humiqEmployeeLink->givenCode() : $candidate?->employee?->employee_code;
     }
 
     /**

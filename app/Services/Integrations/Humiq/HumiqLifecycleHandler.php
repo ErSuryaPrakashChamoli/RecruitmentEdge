@@ -42,7 +42,7 @@ use Throwable;
  *   once the linked hire is over) is re-linked to the new hire, audited; a second employee while the
  *   linked hire is still open is refused.
  * - employee.joined → the joining is marked Joined (CandidateJoiningService::markJoined) on the
- *   date HumIQ gives;
+ *   date HumIQ gives, and the link takes the employee code HumIQ made at that moment;
  * - employee.not_joined → a pending joining is closed as a dropout with the connection's chosen
  *   Joining reason (CandidateJoiningService::markDropout);
  * - employee.joining_date_changed (or joining.date_changed) → the pending joining's expected date;
@@ -70,6 +70,7 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
         private readonly HumiqAcknowledgements $acknowledgements,
         private readonly HandoverNotices $notices,
         private readonly HumiqSeparations $separations,
+        private readonly HumiqEmployeeCodes $codes,
     ) {}
 
     public function key(): string
@@ -104,7 +105,7 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
         try {
             $result = HumiqOutbox::withoutRecording(fn (): array => match ($type) {
                 'employee.created' => $this->created($connection, $data, $type, $occurredAt),
-                'employee.joined' => $this->joined($connection, $data, $type, $occurredAt),
+                'employee.joined' => $this->joinedWithCode($connection, $data, $type, $occurredAt),
                 'employee.not_joined' => $this->notJoined($connection, $data, $type, $occurredAt),
                 'employee.joining_date_changed', 'joining.date_changed' => $this->dateChanged($connection, $data, $type, $occurredAt),
                 'handover.on_hold' => $this->acknowledgements->onHold($connection, $data, $type, $occurredAt),
@@ -249,6 +250,25 @@ class HumiqLifecycleHandler implements InboundWebhookHandler
         } catch (UniqueConstraintViolationException) {
             throw new DomainException("HumIQ employee {$code} could not be linked: the candidate, employee id or code is already linked.");
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function joinedWithCode(IntegrationConnection $connection, array $data, string $type, Carbon $occurredAt): array
+    {
+        $result = $this->joined($connection, $data, $type, $occurredAt);
+        $code = self::text($data['employee_code'] ?? null);
+
+        // HumIQ gives the employee code as its HR marks the person as joined, so this event is the one that brings it.
+        if ($code === null || $result['outcome'] === 'stale') {
+            return $result;
+        }
+
+        $this->codes->follow($this->requireLink($connection, $data), $code);
+
+        return ['employee_code' => $code] + $result;
     }
 
     /**
