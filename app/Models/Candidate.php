@@ -149,13 +149,13 @@ class Candidate extends Model
 
     /**
      * Opens a WhatsApp chat with the candidate; null without a complete mobile number. Always with the country code: WhatsApp
-     * reads a bare 9710000123 as a number in the United Arab Emirates (+971).
+     * reads a bare 9710000123 as a number in the United Arab Emirates (+971). A message is written ready to send.
      */
-    public function whatsAppUrl(): ?string
+    public function whatsAppUrl(?string $message = null): ?string
     {
         $number = PhoneNumber::international($this->mobile);
 
-        return $number === null ? null : 'https://wa.me/'.ltrim($number, '+');
+        return $number === null ? null : 'https://wa.me/'.ltrim($number, '+').($message !== null ? '?text='.rawurlencode($message) : '');
     }
 
     /**

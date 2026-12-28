@@ -15,6 +15,7 @@ use App\Models\CandidateStageHistory;
 use App\Models\CandidateTimelineEvent;
 use App\Models\Interview;
 use App\Models\Offer;
+use App\Models\RecruitmentDailyActivity;
 use App\Services\InterviewRatings\InterviewRatingSummary;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -124,7 +125,28 @@ class CandidateTimelineService
         $candidate->timelineEvents()->with('actor', 'candidateApplication:id,application_code')->limit($limit)->get()
             ->each(fn (CandidateTimelineEvent $event) => $events->push($this->eventEntry($event)));
 
+        // Contacts made before the candidate applied to anything.
+        RecruitmentDailyActivity::query()->where('candidate_id', $candidate->id)->whereNull('candidate_application_id')
+            ->with('createdBy')->latest('activity_datetime')->limit($limit)->get()
+            ->each(fn (RecruitmentDailyActivity $activity) => $events->push($this->activityEntry($activity)));
+
         return $events->sortByDesc('at')->take($limit)->values();
+    }
+
+    /**
+     * @return TimelineEntry
+     */
+    private function activityEntry(RecruitmentDailyActivity $activity): array
+    {
+        return $this->entry(
+            icon: 'heroicon-o-phone',
+            color: $activity->outcome?->color() ?? 'gray',
+            title: $activity->activity_type->label().($activity->outcome ? ' — '.$activity->outcome->label() : ''),
+            subtitle: 'by '.($activity->createdBy?->fullName() ?? '—'),
+            meta: $activity->remarks,
+            at: $activity->activity_datetime,
+            type: 'activity',
+        );
     }
 
     /**
@@ -244,15 +266,7 @@ class CandidateTimelineService
         }
 
         foreach ($application->activities as $activity) {
-            $events->push($this->entry(
-                icon: 'heroicon-o-phone',
-                color: $activity->outcome?->color() ?? 'gray',
-                title: $activity->activity_type->label().($activity->outcome ? ' — '.$activity->outcome->label() : ''),
-                subtitle: 'by '.($activity->createdBy?->fullName() ?? '—'),
-                meta: $activity->remarks,
-                at: $activity->activity_datetime,
-                type: 'activity',
-            ));
+            $events->push($this->activityEntry($activity));
         }
 
         foreach ($application->followups as $followup) {

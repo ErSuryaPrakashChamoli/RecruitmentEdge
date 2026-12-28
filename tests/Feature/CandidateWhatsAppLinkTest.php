@@ -39,7 +39,7 @@ test('every screen with a WhatsApp button opens the chat with the country code',
     CandidateJoining::factory()->create(['candidate_application_id' => $application->id, 'status' => JoiningStatus::Expected, 'expected_doj' => now()->addDay()]);
     actingAs(User::factory()->create(['employee_id' => $recruiter->id])->assignRole('chro'));
 
-    $this->get(CandidateResource::getUrl('view', ['record' => $candidate]))->assertOk()->assertSee('"https://wa.me/919710000123"', false);
-    $this->get(CandidateApplicationResource::getUrl('view', ['record' => $application]))->assertOk()->assertSee('"https://wa.me/919710000123"', false);
-    Livewire::test(JoiningControlCenterWidget::class)->assertSeeHtml('"https://wa.me/919710000123"');
+    $this->get(CandidateResource::getUrl('view', ['record' => $candidate]))->assertOk()->assertSee('"https://wa.me/919710000123?text=', false);
+    $this->get(CandidateApplicationResource::getUrl('view', ['record' => $application]))->assertOk()->assertSee('"https://wa.me/919710000123?text=', false);
+    Livewire::test(JoiningControlCenterWidget::class)->assertSeeHtml('"https://wa.me/919710000123?text=');
 });

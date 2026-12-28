@@ -25,22 +25,7 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5">
-                @if ($candidate->mobile)
-                    <x-filament::icon-button icon="heroicon-o-phone" label="Call" tooltip="Call" tag="a" :href="'tel:'.$candidate->mobile" />
-                @endif
-                @if ($whatsAppUrl = $candidate->whatsAppUrl())
-                    <x-filament::icon-button
-                        icon="heroicon-o-chat-bubble-left-right"
-                        label="WhatsApp"
-                        tooltip="WhatsApp"
-                        tag="a"
-                        :href="$whatsAppUrl"
-                        target="_blank"
-                    />
-                @endif
-                @if ($candidate->email)
-                    <x-filament::icon-button icon="heroicon-o-envelope" label="Email" tooltip="Email" tag="a" :href="'mailto:'.$candidate->email" />
-                @endif
+                <livewire:candidate-contact :candidate-id="$candidate->id" :application-id="$record->id" :key="'contact-'.$record->id" />
 
                 @if ($this->scheduleInterviewAction()->isVisible())
                     <x-filament::button size="sm" color="gray" icon="heroicon-o-calendar-days" wire:click="mountAction('scheduleInterview')">

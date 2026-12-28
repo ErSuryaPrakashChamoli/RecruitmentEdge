@@ -125,19 +125,7 @@
                             </div>
 
                             <div class="flex items-center gap-1">
-                                @if ($candidate->mobile)
-                                    <x-filament::icon-button icon="heroicon-o-phone" label="Call" tooltip="Call" tag="a" :href="'tel:'.$candidate->mobile" />
-                                @endif
-                                @if ($whatsAppUrl = $candidate->whatsAppUrl())
-                                    <x-filament::icon-button
-                                        icon="heroicon-o-chat-bubble-left-right"
-                                        label="WhatsApp"
-                                        tooltip="WhatsApp"
-                                        tag="a"
-                                        :href="$whatsAppUrl"
-                                        target="_blank"
-                                    />
-                                @endif
+                                <livewire:candidate-contact :candidate-id="$candidate->id" :application-id="$joining->candidate_application_id" :key="'contact-'.$joining->id" />
                                 <x-filament::icon-button icon="heroicon-o-eye" label="View Candidate" tooltip="View Candidate" tag="a" :href="$this->candidateUrl($joining)" />
                             </div>
                         </div>

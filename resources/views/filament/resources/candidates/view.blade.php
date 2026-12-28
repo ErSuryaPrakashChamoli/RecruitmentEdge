@@ -13,17 +13,7 @@
                 <x-recruitment.avatar-initials :name="$record->full_name" size="md" />
             @endif
             <p class="re-person-meta">{{ $record->candidate_code }} &middot; Source: {{ $record->source?->name ?? '—' }}</p>
-            <div class="re-person-contact">
-                @if ($record->mobile)
-                    <a href="tel:{{ $record->mobile }}" class="re-chip-link"><x-filament::icon icon="heroicon-m-phone" class="size-4" />{{ $record->mobile }}</a>
-                @endif
-                @if ($whatsAppUrl = $record->whatsAppUrl())
-                    <a href="{{ $whatsAppUrl }}" target="_blank" rel="noopener" class="re-chip-link"><x-filament::icon icon="heroicon-m-chat-bubble-left-right" class="size-4" />WhatsApp</a>
-                @endif
-                @if ($record->email)
-                    <a href="mailto:{{ $record->email }}" class="re-chip-link"><x-filament::icon icon="heroicon-m-envelope" class="size-4" />{{ $record->email }}</a>
-                @endif
-            </div>
+            <livewire:candidate-contact :candidate-id="$record->id" :chips="true" :key="'contact-'.$record->id" />
         </div>
 
         @if (($facts = $this->facts()) !== [])

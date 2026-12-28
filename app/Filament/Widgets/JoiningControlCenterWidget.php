@@ -20,6 +20,7 @@ use Filament\Widgets\Widget;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\On;
 
 /**
  * The Joining Tracker executive control center (Stage 4, Module 4) — summary cards, a Selected ->
@@ -57,6 +58,12 @@ class JoiningControlCenterWidget extends Widget
      * @var Collection<int, CandidateJoining>|null
      */
     private ?Collection $activeJoiningsCache = null;
+
+    /**
+     * A contact saved from a row (App\Livewire\CandidateContact) changes "Last contact".
+     */
+    #[On('refresh-page')]
+    public function refreshAfterContact(): void {}
 
     /**
      * @return array{today: int, tomorrow: int, this_week: int, confirmed: int, needs_followup: int, high_risk: int, no_show: int, joined: int}

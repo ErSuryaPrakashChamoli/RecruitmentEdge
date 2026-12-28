@@ -124,7 +124,7 @@ describe('a client in the Emirates', function (): void {
         actingAs(User::factory()->create(['employee_id' => Employee::factory()->create()->id])->assignRole('chro'));
         $page = fn (string $mobile) => $this->get(CandidateResource::getUrl('view', ['record' => Candidate::factory()->create(['mobile' => $mobile])]))->assertOk();
 
-        $page('050 123 4567')->assertSee('"https://wa.me/971501234567"', false);
+        $page('050 123 4567')->assertSee('"https://wa.me/971501234567?text=', false);
         $page('9876543210')->assertSee('9876543210')->assertDontSee('wa.me');
     });
 });

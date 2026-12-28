@@ -94,6 +94,15 @@ class RecruitmentActivityService
     }
 
     /**
+     * Whether the actor may log their own work on this application: the rule validated() enforces, for a page that only
+     * asks when the answer can be saved.
+     */
+    public function mayLogFor(User $actor, CandidateApplication $application): bool
+    {
+        return $actor->can('activities.log') && $application->recruiter !== null && $this->hierarchy->canView($actor, $application->recruiter);
+    }
+
+    /**
      * The recruiters the actor may log activity for: themselves and their hierarchy.
      *
      * @return Builder<Employee>

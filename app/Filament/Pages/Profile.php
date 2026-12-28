@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Enums\AppTheme;
+use App\Filament\Support\MobileInput;
 use App\Http\Middleware\SetWorkingTenantContext;
 use App\Models\Employee;
 use App\Models\User;
@@ -30,12 +31,17 @@ use Illuminate\Support\Arr;
  *   Theme Gallery's "Apply Theme" action uses (App\Filament\Pages\ThemeGallery).
  * - a "Profile Photo" upload, persisted on the linked Employee record (not User) since that's
  *   where employment data lives; also used panel-wide as the avatar via User::getFilamentAvatarUrl().
+ * - "My contact details for candidates": the person's own work mobile, WhatsApp number and email, also kept on
+ *   the Employee record, and used by the contact icons beside a candidate (App\Services\RecruiterContact).
  * - a read-only "Employee Details" section surfacing HR-managed fields (ID, designation,
  *   department, location, reporting line, category, level, status, role) sourced from the
  *   Employee record. These are display-only here; HR edits them via the Employee resource.
  */
 class Profile extends EditProfile
 {
+    /** Kept on the employee record, not on the login. */
+    private const array CONTACT_FIELDS = ['contact_mobile', 'contact_whatsapp', 'contact_email'];
+
     /**
      * SaaS-1/2: the profile is Filament's tenant-less page: the identity's own name, email, password
      * and MFA are global. The employee details and photo belong to a tenant — the one the person
@@ -134,6 +140,7 @@ class Profile extends EditProfile
                         $this->getPasswordConfirmationFormComponent(),
                         $this->getCurrentPasswordFormComponent(),
                     ]),
+                $this->getContactDetailsSectionComponent(),
                 $this->getProfilePhotoSectionComponent(),
                 $this->getEmployeeDetailsSectionComponent(),
             ]);
@@ -150,6 +157,7 @@ class Profile extends EditProfile
         $data['photo'] = $employee?->photo_path;
 
         if ($employee !== null) {
+            $data = [...$data, ...$employee->only(self::CONTACT_FIELDS)];
             $data['employee_code_display'] = $employee->employee_code;
             $data['full_name_display'] = $employee->fullName();
             $data['department_display'] = $employee->department?->name;
@@ -174,7 +182,10 @@ class Profile extends EditProfile
     {
         $photo = Arr::pull($data, 'photo');
 
-        $this->getUser()->employee?->update(['photo_path' => $photo]);
+        $contact = Arr::only($data, self::CONTACT_FIELDS);
+        $data = Arr::except($data, self::CONTACT_FIELDS);
+
+        $this->getUser()->employee?->update(['photo_path' => $photo, ...$contact]);
 
         return $data;
     }
@@ -197,6 +208,26 @@ class Profile extends EditProfile
             ->schema([
                 View::make('filament.components.theme-picker-section'),
             ]);
+    }
+
+    protected function getContactDetailsSectionComponent(): Component
+    {
+        return Section::make('My contact details for candidates')
+            ->description('Used when you click the phone, WhatsApp or email icon beside a candidate. The ready message is signed with these, so candidates see them.')
+            ->schema([
+                MobileInput::make('contact_mobile')
+                    ->label('Work mobile')
+                    ->helperText('The phone you call candidates from.'),
+                MobileInput::make('contact_whatsapp')
+                    ->label('WhatsApp number')
+                    ->helperText('Leave empty if it is the same as your work mobile. Sign in to WhatsApp with this number on the computer you use.'),
+                TextInput::make('contact_email')
+                    ->label('Work email')
+                    ->email()
+                    ->maxLength(255)
+                    ->helperText('Sign in to your mail program or Gmail with this address.'),
+            ])
+            ->visible(fn (): bool => $this->getUser()->employee !== null);
     }
 
     protected function getProfilePhotoSectionComponent(): Component

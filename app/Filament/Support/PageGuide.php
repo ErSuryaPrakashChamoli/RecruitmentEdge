@@ -216,6 +216,7 @@ class PageGuide
                     'Click "New candidate". Fields with a red star are needed to shortlist someone.',
                     'If the person is already here, you are warned and can use the existing record.',
                     'Open the person and click "Apply to a position". Their page then holds every next step: stage, interview, offer and joining.',
+                    'The phone, WhatsApp and email buttons beside a candidate open your own apps, with a message ready to send. Then say how it went, and it is saved in the timeline. Save your number and email in My Profile first.',
                 ],
                 'next' => CandidateApplicationResource::class,
             ],
