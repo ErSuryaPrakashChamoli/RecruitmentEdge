@@ -35,6 +35,7 @@ use Illuminate\Validation\ValidationException;
  * - remind() emails them again while they have not submitted;
  * - somebody who has joined can still be asked while HumIQ has their hand-over open and sends something back;
  * - save() keeps any section, half finished or not: what is written must be well formed, nothing has to be there;
+ * - noteWhetherAllIn() marks the moment nothing is missing any more: from then on the recruiter can check;
  * - submit() is the candidate's "this is all": only once nothing is missing. The form is then closed to them;
  * - markVerified() is the recruiter's "this is right" (JoiningVerificationService). Whatever changes later undoes it.
  *
@@ -115,7 +116,7 @@ class CandidateOnboardingService
             $detail = $this->locked($candidate);
             $again = $detail->requested_at !== null;
             $detail->fill([
-                'requested_at' => now(), 'requested_by' => $actor?->id, 'reminded_at' => null, 'submitted_at' => null,
+                'requested_at' => now(), 'requested_by' => $actor?->id, 'reminded_at' => null, 'submitted_at' => null, 'all_in_at' => null,
                 // An earlier note stands until the candidate submits again.
                 ...(filled($note) ? ['correction_note' => trim($note), 'details_verified_at' => null, 'details_verified_by' => null] : []),
             ])->save();
@@ -226,7 +227,7 @@ class CandidateOnboardingService
     public function startAgain(int $candidateId): void
     {
         CandidateOnboardingDetail::query()->where('candidate_id', $candidateId)->update([
-            'requested_at' => null, 'requested_by' => null, 'reminded_at' => null, 'submitted_at' => null,
+            'requested_at' => null, 'requested_by' => null, 'reminded_at' => null, 'submitted_at' => null, 'all_in_at' => null,
             'correction_note' => null, 'details_verified_at' => null, 'details_verified_by' => null,
         ]);
     }
@@ -300,6 +301,7 @@ class CandidateOnboardingService
             $record = fn () => AuditLog::record($candidate, 'onboarding_details_updated', null, ['sections' => $changed]);
             $by !== null ? AuditLog::asCandidate($by, $record) : $record();
             $this->outbox->onboardingDetailsSaved($candidate);
+            $this->noteWhetherAllIn($candidate);
 
             return $changed;
         });
@@ -354,6 +356,26 @@ class CandidateOnboardingService
     }
 
     /**
+     * Notes when nothing is missing any more, so that the recruiter sees it is their turn although the candidate has not
+     * pressed Submit, and takes it back once something is missing again. Called for every change of the details and the
+     * documents. What the recruiter asked to have put right counts only once the candidate submits.
+     */
+    public function noteWhetherAllIn(Candidate $candidate): void
+    {
+        $detail = $this->of($candidate);
+
+        if (! $detail->exists) {
+            return;
+        }
+
+        $isAllIn = blank($detail->correction_note) && $this->missing($candidate, $this->requiredSections()) === [];
+
+        if ($isAllIn !== ($detail->all_in_at !== null)) {
+            CandidateOnboardingDetail::query()->whereKey($detail->id)->update(['all_in_at' => $isAllIn ? now() : null]);
+        }
+    }
+
+    /**
      * What is still needed in $required, by section.
      *
      * @param  list<string>  $required
@@ -372,6 +394,33 @@ class CandidateOnboardingService
     public function requiredSections(): array
     {
         return array_values(array_intersect(array_keys(OnboardingSections::LABELS), app(HumiqHandovers::class)->required()));
+    }
+
+    /**
+     * The candidate's upload places, with what is there already (OnboardingSections::documentPlaces()).
+     *
+     * @return list<array{type: DocumentType, types: list<DocumentType>, label: string, help: string, needed: bool, given: bool}>
+     */
+    public function documentPlaces(Candidate $candidate): array
+    {
+        return OnboardingSections::documentPlaces(
+            $this->documentTypes($candidate),
+            (bool) ($this->of($candidate)->details()['is_fresher'] ?? false),
+            in_array(OnboardingSections::DOCUMENTS, $this->requiredSections(), true),
+        );
+    }
+
+    /**
+     * How many files the candidate sent for this joining as "Resume" or "Other", which may hold the documents that seem to
+     * be missing (DocumentSorting).
+     */
+    public function filesToSort(CandidateJoining $joining): int
+    {
+        return CandidateDocument::query()->where('candidate_joining_id', $joining->id)
+            ->whereIn('document_type', array_filter(DocumentType::cases(), fn (DocumentType $type): bool => $type->isCatchAll()))
+            ->whereNull('sorted_at')->whereNotNull('file_path')
+            ->where(fn ($query) => $query->whereNull('status')->orWhere('status', '!=', DocumentStatus::Rejected))
+            ->count();
     }
 
     /**

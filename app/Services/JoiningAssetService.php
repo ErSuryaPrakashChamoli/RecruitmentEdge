@@ -30,8 +30,8 @@ use Throwable;
  *   official email they set up, or not yet, with why and by when; updateHandover() puts what was given right later.
  *   They change nothing else.
  * - ensureReadyForJoining(): Mark Joined waits for "ready" (owner, 2026-12-23), unless letJoinWithout() recorded a
- *   reason given by someone holding pipeline.override. A joining without a request is not held, nor one HumIQ reports
- *   as joined (CandidateJoiningService::markJoined holdForAssets).
+ *   reason given by someone holding pipeline.override. Without a request nobody is marked as joined at all (owner,
+ *   2026-12-28; JoiningSteps::beforeJoining()), except one HumIQ reports as joined.
  * - revokeFor(): a no-show, dropout or cancelled joining revokes the request, inside CandidateJoiningService's own
  *   transaction, and the asset team is told to stop or take the assets back.
  *

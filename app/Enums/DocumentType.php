@@ -38,6 +38,30 @@ enum DocumentType: string
     }
 
     /**
+     * The group a document is listed under, so that whoever reviews the papers finds them by what they prove.
+     */
+    public function category(): DocumentCategory
+    {
+        return match ($this) {
+            self::IdProof, self::PhotoId => DocumentCategory::Identity,
+            self::AddressProof => DocumentCategory::Address,
+            self::EducationCertificate => DocumentCategory::Education,
+            self::ExperienceLetter, self::RelievingLetter => DocumentCategory::Experience,
+            self::SalarySlip, self::BankStatement, self::PreviousOfferLetter, self::OtherPayProof, self::BankDetails => DocumentCategory::Salary,
+            self::Resume => DocumentCategory::Resume,
+            self::Other => DocumentCategory::Other,
+        };
+    }
+
+    /**
+     * Whether a file filed under this type may well hold other documents: a resume or an unnamed one.
+     */
+    public function isCatchAll(): bool
+    {
+        return in_array($this, [self::Resume, self::Other], true);
+    }
+
+    /**
      * The papers that show what a candidate earns now: sent with the salary of a candidate who has worked before, and opened
      * by its approvers (SalaryProofs).
      *

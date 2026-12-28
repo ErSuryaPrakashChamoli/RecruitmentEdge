@@ -131,7 +131,8 @@ class CandidateJoining extends Model
     }
 
     /**
-     * How far the candidate's details and documents have come, or null once there is nothing left to collect. The same
+     * How far the candidate's details and documents have come, or null once there is nothing left to collect. Once nothing
+     * is missing it is the recruiter's turn, whether or not the candidate pressed Submit (all_in_at). The same
      * rules as whereDocumentation(), which finds them in the database.
      */
     public function documentationStatus(): ?DocumentationStatus
@@ -151,7 +152,7 @@ class CandidateJoining extends Model
 
         return match (true) {
             $detail?->details_verified_at !== null && $this->documents_status === DocumentStatus::Verified => DocumentationStatus::Verified,
-            $detail?->submitted_at !== null => DocumentationStatus::ToVerify,
+            $detail?->submitted_at !== null, $detail?->all_in_at !== null => DocumentationStatus::ToVerify,
             $detail?->requested_at !== null => DocumentationStatus::Waiting,
             default => DocumentationStatus::NotAsked,
         };
@@ -173,6 +174,7 @@ class CandidateJoining extends Model
         }
 
         $detail = 'candidateApplication.candidate.onboardingDetail';
+        $isIn = fn (Builder $details): Builder => $details->where(fn (Builder $either) => $either->whereNotNull('submitted_at')->orWhereNotNull('all_in_at'));
         $verified = fn (Builder $joining): Builder => $joining->where('documents_status', DocumentStatus::Verified)
             ->whereHas($detail, fn (Builder $details) => $details->whereNotNull('details_verified_at'));
 
@@ -180,9 +182,9 @@ class CandidateJoining extends Model
 
         match ($status) {
             DocumentationStatus::Verified => $query->where($verified),
-            DocumentationStatus::ToVerify => $query->whereNot($verified)->whereHas($detail, fn (Builder $details) => $details->whereNotNull('submitted_at')),
-            DocumentationStatus::Waiting => $query->whereNot($verified)->whereHas($detail, fn (Builder $details) => $details->whereNull('submitted_at')->whereNotNull('requested_at')),
-            DocumentationStatus::NotAsked => $query->whereNot($verified)->whereDoesntHave($detail, fn (Builder $details) => $details->whereNotNull('submitted_at')->orWhereNotNull('requested_at')),
+            DocumentationStatus::ToVerify => $query->whereNot($verified)->whereHas($detail, $isIn),
+            DocumentationStatus::Waiting => $query->whereNot($verified)->whereHas($detail, fn (Builder $details) => $details->whereNull('submitted_at')->whereNull('all_in_at')->whereNotNull('requested_at')),
+            DocumentationStatus::NotAsked => $query->whereNot($verified)->whereDoesntHave($detail, fn (Builder $details) => $details->where(fn (Builder $any) => $any->whereNotNull('submitted_at')->orWhereNotNull('all_in_at')->orWhereNotNull('requested_at'))),
         };
     }
 

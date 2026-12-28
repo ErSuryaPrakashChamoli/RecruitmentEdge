@@ -16,9 +16,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * A document belongs to a candidate and, once they reach joining, optionally to that joining
  * record too. Documents added from a joining get candidate_id filled from joining → application →
  * candidate so the candidate's document list is always complete. `remarks` are for staff, `rejection_reason` is
- * read by the candidate; JoiningVerificationService verifies and refuses.
+ * read by the candidate; JoiningVerificationService verifies and refuses. A file that held several documents is sorted into
+ * them (DocumentSorting) and stays as the original, with `sorted_at`.
  */
-#[Fillable(['candidate_id', 'candidate_joining_id', 'document_type', 'file_path', 'status', 'verified_by', 'verified_at', 'remarks', 'rejection_reason'])]
+#[Fillable(['candidate_id', 'candidate_joining_id', 'document_type', 'file_path', 'original_name', 'status', 'verified_by', 'verified_at', 'remarks', 'rejection_reason', 'sorted_at'])]
 class CandidateDocument extends Model
 {
     /** @use HasFactory<CandidateDocumentFactory> */
@@ -65,6 +66,7 @@ class CandidateDocument extends Model
             'document_type' => DocumentType::class,
             'status' => DocumentStatus::class,
             'verified_at' => 'datetime',
+            'sorted_at' => 'datetime',
         ];
     }
 

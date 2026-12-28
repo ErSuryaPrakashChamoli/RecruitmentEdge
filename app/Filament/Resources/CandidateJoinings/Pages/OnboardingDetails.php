@@ -9,7 +9,9 @@ use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\RelationManagers\DocumentsRelationManager;
 use App\Filament\Resources\CandidateJoinings\Schemas\OnboardingDetailsForm;
+use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\Candidates\RelationManagers\DocumentsRelationManager as CandidateDocumentsRelationManager;
+use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
 use App\Models\CandidateJoining;
 use App\Models\Offer;
 use App\Models\User;
@@ -94,7 +96,10 @@ class OnboardingDetails extends EditRecord
     {
         return [
             RequestPreboardingAction::make(),
+            CandidateJoiningsTable::confirmAction(),
+            JoinerAssetActions::askAction(),
             VerifyJoiningDetailsAction::make(),
+            CandidateJoiningsTable::markJoinedAction(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
         ];

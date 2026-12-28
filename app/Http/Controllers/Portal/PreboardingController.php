@@ -53,7 +53,7 @@ class PreboardingController extends Controller
             'corrections' => $this->onboarding->corrections($account->candidate),
             'missingDocuments' => $missing[OnboardingSections::DOCUMENTS] ?? [],
             'documents' => $portal->documentsFor($account),
-            'types' => CandidatePortalService::UPLOADABLE_DOCUMENT_TYPES,
+            'places' => $this->onboarding->documentPlaces($account->candidate),
             'maxKilobytes' => UploadDocumentRequest::MAX_KILOBYTES,
             'complete' => $missing === [],
         ]);

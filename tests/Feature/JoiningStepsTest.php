@@ -1,17 +1,22 @@
 <?php
 
+use App\Enums\AssetRequestStatus;
 use App\Enums\CandidateStage;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\JoiningStatus;
 use App\Enums\JoiningStep;
 use App\Enums\OfferStatus;
+use App\Enums\StageHistoryEvent;
+use App\Events\CandidateStageChanged;
 use App\Filament\Pages\Pipeline;
 use App\Filament\Resources\CandidateApplications\Pages\ListCandidateApplications;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
+use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
 use App\Models\CandidateApplication;
 use App\Models\CandidateDocument;
 use App\Models\CandidateJoining;
+use App\Models\JoiningAssetRequest;
 use App\Models\Offer;
 use App\Models\RecruitmentRequisition;
 use App\Models\RecruitmentStage;
@@ -26,6 +31,7 @@ use App\Services\StageTransitionService;
 use Database\Factories\CandidateOnboardingDetailFactory;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 
@@ -69,6 +75,10 @@ test('each step opens the next one, up to joined with the real date', function (
         ->and($join)->toThrow(DomainException::class, 'Confirm the joining.');
 
     $this->joinings->confirm($this->joining->fresh(), $this->user->employee);
+    expect(($this->next)())->toBe(JoiningStep::AskAssets)
+        ->and($join)->toThrow(DomainException::class, 'Ask the asset team for the assets');
+
+    $request = JoiningAssetRequest::factory()->create(['candidate_joining_id' => $this->joining->id]);
     expect(($this->next)())->toBe(JoiningStep::Collect)
         ->and($join)->toThrow(DomainException::class, 'KYC and statutory numbers');
 
@@ -82,6 +92,10 @@ test('each step opens the next one, up to joined with the real date', function (
         ->and($join)->toThrow(DomainException::class, 'The details are not verified yet.');
 
     $verification->verifyDetails($this->joining->fresh(), $this->user);
+    expect(($this->next)())->toBe(JoiningStep::WaitForAssets)
+        ->and($join)->toThrow(DomainException::class);
+
+    $request->update(['status' => AssetRequestStatus::Ready, 'answered_at' => now()]);
     expect(($this->next)())->toBe(JoiningStep::Join);
 
     $join();
@@ -127,14 +141,87 @@ test('the move dialog names the next step and leads to it, with nothing to save'
     $dialog()->assertMountedActionModalSee(['Confirm the joining', 'Confirm joining'])->assertMountedActionModalDontSee('Save and move');
 
     $this->joinings->confirm($this->joining->fresh(), $this->user->employee);
+    $dialog()->assertMountedActionModalSee(['Ask for assets'])->assertMountedActionModalDontSee('Save and move');
+
+    assetsReadyFor($this->joining);
     $dialog()->assertMountedActionModalSee(['Collect the details and documents', 'Open onboarding details'])->assertMountedActionModalDontSee('Save and move');
 });
 
-test('Mark Joined lists what is still open instead of asking for the date', function (): void {
-    Livewire::test(ListCandidateJoinings::class)
-        ->mountAction(TestAction::make('markJoined')->table($this->joining))
-        ->assertMountedActionModalSee(['Not yet. First:', 'Send the candidate the preboarding link first.'])
-        ->assertMountedActionModalDontSee('Joined on');
+test('the list offers only the button whose turn it is, and says what comes next', function (): void {
+    $list = fn () => Livewire::test(ListCandidateJoinings::class);
+    $button = fn (string $name): TestAction => TestAction::make($name)->table($this->joining);
+
+    $list()->assertTableColumnStateSet('next_step', JoiningStep::SendLink->heading(), $this->joining)
+        ->assertActionVisible($button('requestPreboarding'))
+        ->assertActionHidden($button('confirmJoining'))
+        ->assertActionHidden($button('markJoined'));
+
+    app(CandidateOnboardingService::class)->request($this->joining, $this->user->employee);
+    $list()->assertActionVisible($button('confirmJoining'))->assertActionHidden($button('markJoined'));
+
+    $this->joinings->confirm($this->joining->fresh(), $this->user->employee);
+    assetsReadyFor($this->joining);
+    collectJoiningPapers($this->joining->fresh());
+    $verification = app(JoiningVerificationService::class);
+    CandidateDocument::query()->get()->each(fn (CandidateDocument $document) => $verification->verifyDocument($document, $this->user));
+    $verification->verifyDetails($this->joining->fresh(), $this->user);
+
+    $list()->assertTableColumnStateSet('next_step', JoiningStep::Join->heading(), $this->joining)
+        ->assertActionHidden($button('confirmJoining'))
+        ->callAction($button('markJoined'), ['joined_on' => now()->toDateString()])
+        ->assertHasNoFormErrors()
+        ->assertActionHidden($button('markJoined'));
+
+    expect($this->joining->fresh()->status)->toBe(JoiningStatus::Joined);
+});
+
+test('an application set ahead of its joining goes back to where the joining is, and the steps work again', function (Closure $putRight): void {
+    Event::fake([CandidateStageChanged::class]);
+    app(CandidateOnboardingService::class)->request($this->joining, $this->user->employee);
+    lifecycleFixture(fn () => $this->application->forceFill(['current_stage' => CandidateStage::DocumentsCompleted])->save());
+
+    $expected = $putRight->call($this);
+
+    expect($this->application->fresh()->current_stage)->toBe($expected);
+    $correction = $this->application->stageHistory()->where('event', StageHistoryEvent::StageCorrected)->sole();
+    expect($correction->previous_stage)->toBe(CandidateStage::DocumentsCompleted)->and($correction->new_stage)->toBe(CandidateStage::OfferAccepted);
+    // The correction is no move: only confirming is announced.
+    Event::assertDispatchedTimes(CandidateStageChanged::class, $expected === CandidateStage::OfferAccepted ? 0 : 1);
+})->with([
+    'when the recruiter confirms the joining' => function (): CandidateStage {
+        $this->joinings->confirm($this->joining->fresh(), $this->user->employee);
+
+        return CandidateStage::JoiningConfirmed;
+    },
+    'by the command, run twice' => function (): CandidateStage {
+        $this->artisan('joinings:align')->assertSuccessful();
+        $this->artisan('joinings:align')->assertSuccessful();
+
+        return CandidateStage::OfferAccepted;
+    },
+]);
+
+test('the command leaves a person who joined where they are', function (): void {
+    lifecycleFixture(function (): void {
+        $this->application->forceFill(['current_stage' => CandidateStage::DocumentsCompleted])->save();
+        $this->joining->forceFill(['status' => JoiningStatus::Joined])->save();
+    });
+
+    $this->artisan('joinings:align')->assertSuccessful();
+
+    expect($this->application->fresh()->current_stage)->toBe(CandidateStage::DocumentsCompleted);
+});
+
+test('the joining page shows every step and what comes next', function (): void {
+    app(CandidateOnboardingService::class)->request($this->joining, $this->user->employee);
+
+    Livewire::test(ViewCandidateJoining::class, ['record' => $this->joining->getRouteKey()])
+        ->assertSeeInOrder(['Joining steps', ...array_map(fn (array $item): string => $item['step']->done(), app(JoiningSteps::class)->journey($this->joining->fresh()))])
+        ->assertSee(app(JoiningSteps::class)->explain($this->joining->fresh(), JoiningStep::Confirm))
+        ->callAction('confirmJoining')
+        ->assertNotified('Joining confirmed')
+        ->assertActionHidden('confirmJoining')
+        ->assertActionVisible('askForAssets');
 });
 
 test('a card is not dropped on the Joining column', function (): void {

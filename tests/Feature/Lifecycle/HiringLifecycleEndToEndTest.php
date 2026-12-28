@@ -137,6 +137,7 @@ test('a requisition becomes an observed, retained hire end to end', function ():
     $joinings->confirm($joining, $recruiterEmployee);
     expect(fn () => $joinings->markJoined($joining->fresh(), now(), $recruiterEmployee))->toThrow(DomainException::class, 'Not ready to be marked as joined');
     HumiqWorld::fillOnboarding($joining);
+    assetsReadyFor($joining);
     CandidateDocument::factory()->create(['candidate_id' => $application->candidate_id, 'document_type' => DocumentType::IdProof, 'status' => DocumentStatus::Verified]);
     $joinings->markJoined($joining->fresh(), now(), $recruiterEmployee);
 

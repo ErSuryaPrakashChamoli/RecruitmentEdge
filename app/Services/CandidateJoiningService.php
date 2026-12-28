@@ -41,7 +41,7 @@ use Illuminate\Support\Facades\DB;
  * or count a hire.
  *
  * The steps are taken in order (owner, 2026-12-26; JoiningSteps): Confirm needs the preboarding link sent, Mark Joined the
- * joining confirmed and the details and documents collected and verified.
+ * joining confirmed, the asset team asked, and the details and documents collected and verified.
  */
 class CandidateJoiningService
 {
@@ -345,6 +345,8 @@ class CandidateJoiningService
     {
         return $this->locked($joining, function () use ($joining, $change): CandidateJoining {
             $this->guardActive($joining);
+            // A stage once set by hand ahead of the joining would refuse every step from here on.
+            $this->stageTransitions->putBackToJoining($joining);
 
             return $change();
         });

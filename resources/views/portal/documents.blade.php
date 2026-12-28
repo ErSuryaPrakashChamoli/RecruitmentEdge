@@ -5,6 +5,7 @@
             <label class="flex flex-1 flex-col gap-1 text-sm font-medium">
                 Document type
                 <select name="document_type" required class="@include('portal.partials.input-class')">
+                    <option value="">Choose what it is</option>
                     @foreach ($types as $type)
                         <option value="{{ $type->value }}" @selected(old('document_type') === $type->value)>{{ $type->label() }}</option>
                     @endforeach

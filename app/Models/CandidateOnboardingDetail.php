@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * link or by the recruiter, handed over to HumIQ. Encrypted and hidden. Written only by CandidateOnboardingService, which
  * audits which sections changed, never the values — hence no Auditable trait.
  */
-#[Fillable(['candidate_id', 'details_encrypted', 'requested_at', 'requested_by', 'reminded_at', 'submitted_at', 'correction_note', 'details_verified_at', 'details_verified_by'])]
+#[Fillable(['candidate_id', 'details_encrypted', 'requested_at', 'requested_by', 'reminded_at', 'submitted_at', 'all_in_at', 'correction_note', 'details_verified_at', 'details_verified_by'])]
 #[Hidden(['details_encrypted'])]
 class CandidateOnboardingDetail extends Model
 {
@@ -29,6 +29,7 @@ class CandidateOnboardingDetail extends Model
             'requested_at' => 'datetime',
             'reminded_at' => 'datetime',
             'submitted_at' => 'datetime',
+            'all_in_at' => 'datetime',
             'details_verified_at' => 'datetime',
         ];
     }

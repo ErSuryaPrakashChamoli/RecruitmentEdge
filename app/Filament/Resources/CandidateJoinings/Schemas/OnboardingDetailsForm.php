@@ -35,6 +35,7 @@ class OnboardingDetailsForm
     public static function configure(Schema $schema, Closure $missing): Schema
     {
         return $schema->columns(1)->components([
+            CandidateJoiningForm::journey(),
             Section::make('Needed before the hand-over')
                 ->schema([
                     TextEntry::make('missing')->hiddenLabel()->listWithLineBreaks()->bulleted()

@@ -2,12 +2,14 @@
 
 namespace App\Filament\Resources\CandidateJoinings\RelationManagers;
 
+use App\Enums\DocumentCategory;
 use App\Enums\DocumentStatus;
-use App\Enums\DocumentType;
 use App\Filament\Actions\OpenFileAction;
 use App\Filament\Resources\Candidates\RelationManagers\DocumentsRelationManager as CandidateDocumentsRelationManager;
 use App\Models\CandidateDocument;
 use App\Models\CandidateJoining;
+use App\Services\CandidateOnboardingService;
+use App\Services\OnboardingSections;
 use App\Services\Tenancy\TenantStorage;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
@@ -33,7 +35,7 @@ class DocumentsRelationManager extends RelationManager
         return $schema
             ->components([
                 Select::make('document_type')
-                    ->options(collect(DocumentType::cases())->mapWithKeys(fn (DocumentType $t) => [$t->value => $t->label()]))
+                    ->options(fn (): array => DocumentCategory::typeOptions())
                     ->required(),
                 Select::make('status')
                     ->options(fn (?CandidateDocument $record): array => CandidateDocumentsRelationManager::statusOptions($record))
@@ -56,13 +58,13 @@ class DocumentsRelationManager extends RelationManager
         /** @var CandidateJoining $joining */
         $joining = $this->getOwnerRecord();
 
-        return $table
-            ->query(fn (): Builder => CandidateDocument::query()->where('candidate_id', $joining->candidateApplication?->candidate_id)->latest('id'))
+        return CandidateDocumentsRelationManager::grouped($table)
+            ->description(fn (): ?string => self::stillMissing($joining))
+            // No order of its own: it would come before the groups. Newest first within each is the default of every list.
+            ->query(fn (): Builder => CandidateDocument::query()->where('candidate_id', $joining->candidateApplication?->candidate_id))
             ->recordTitleAttribute('document_type')
             ->columns([
-                TextColumn::make('document_type')
-                    ->badge()
-                    ->formatStateUsing(fn (DocumentType $state) => $state->label()),
+                CandidateDocumentsRelationManager::typeColumn(),
                 CandidateDocumentsRelationManager::statusColumn(),
                 TextColumn::make('remarks')
                     ->wrap()
@@ -77,11 +79,31 @@ class DocumentsRelationManager extends RelationManager
             ])
             ->recordActions([
                 OpenFileAction::make('file_path'),
+                CandidateDocumentsRelationManager::sortAction(),
                 CandidateDocumentsRelationManager::verifyAction(),
                 CandidateDocumentsRelationManager::rejectAction(),
                 EditAction::make()
                     ->mutateFormDataUsing(fn (array $data): array => CandidateDocumentsRelationManager::stampVerification($data)),
             ])
             ->toolbarActions([]);
+    }
+
+    /**
+     * What the candidate has not given yet, and that it may be inside a file nobody has sorted.
+     */
+    private static function stillMissing(CandidateJoining $joining): ?string
+    {
+        $candidate = $joining->candidateApplication?->candidate;
+        $onboarding = app(CandidateOnboardingService::class);
+        $missing = $candidate !== null && in_array(OnboardingSections::DOCUMENTS, $onboarding->requiredSections(), true)
+            ? $onboarding->missing($candidate, [OnboardingSections::DOCUMENTS])[OnboardingSections::DOCUMENTS] ?? []
+            : [];
+
+        if ($missing === []) {
+            return null;
+        }
+
+        return 'Still missing: '.implode(', ', $missing).'.'.($onboarding->filesToSort($joining) > 0
+            ? ' They may be inside a file sent as "Resume" or "Other": open it, then use "Sort documents".' : '');
     }
 }

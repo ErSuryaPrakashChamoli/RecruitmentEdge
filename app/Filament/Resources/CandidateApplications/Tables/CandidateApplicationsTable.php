@@ -17,6 +17,7 @@ use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
 use App\Filament\Resources\Employees\EmployeeResource;
 use App\Filament\Resources\InformationSheets\Actions\FormBeforeInterview;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
+use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
 use App\Filament\Resources\Offers\OfferResource;
 use App\Filament\Resources\Offers\Tables\OffersTable;
 use App\Filament\Resources\RecruitmentRequisitions\RecruitmentRequisitionResource;
@@ -454,6 +455,7 @@ class CandidateApplicationsTable
         $target = match ($step) {
             JoiningStep::SendLink => ['joiningRequestPreboarding', RequestPreboardingAction::make(), 'Send preboarding link'],
             JoiningStep::Confirm => ['joiningConfirmJoining', CandidateJoiningsTable::confirmAction(), 'Confirm joining'],
+            JoiningStep::AskAssets => ['joiningAskForAssets', JoinerAssetActions::askAction(), 'Ask for assets'],
             JoiningStep::Collect, JoiningStep::Verify => $onboarding,
             JoiningStep::Join => ['joiningMarkJoined', CandidateJoiningsTable::markJoinedAction(), 'Mark Joined'],
             JoiningStep::CompleteDocuments => ['joiningMarkDocumentsCompleted', CandidateJoiningsTable::markDocumentsCompletedAction(), 'Mark documents completed'],
@@ -467,7 +469,7 @@ class CandidateApplicationsTable
                 ->url(fn (): string => CandidateJoiningResource::getUrl('create'))
                 ->visible(fn (): bool => (bool) auth()->user()?->can('create', CandidateJoining::class)),
             // Its page has the hand-over, or the request to somebody who may do it.
-            $step === JoiningStep::HandOver => Action::make('openTheJoining')
+            in_array($step, [JoiningStep::HandOver, JoiningStep::WaitForAssets], true) => Action::make('openTheJoining')
                 ->label('Open the joining')
                 ->url(fn (): string => CandidateJoiningResource::getUrl('view', ['record' => $joining]))
                 ->visible(fn (): bool => (bool) auth()->user()?->can('view', $joining)),

@@ -8,7 +8,6 @@ use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
-use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
 use App\Filament\Resources\JoiningAssetRequests\Actions\JoinerAssetActions;
 use App\Filament\Resources\JoiningAssetRequests\Tables\JoiningAssetRequestsTable;
 use App\Models\CandidateJoining;
@@ -17,7 +16,6 @@ use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqCorrection;
 use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
-use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\HtmlString;
@@ -37,13 +35,15 @@ class ViewCandidateJoining extends ViewRecord
         return [
             CandidateJoiningsTable::onboardingDetailsAction(),
             RequestPreboardingAction::make(),
+            CandidateJoiningsTable::confirmAction(),
             JoinerAssetActions::askAction(),
-            JoinerAssetActions::changeAction(),
             VerifyJoiningDetailsAction::make(),
+            CandidateJoiningsTable::markJoinedAction(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
-            RaiseSeparationAction::make(),
-            EditAction::make(),
+            CandidateJoiningsTable::markDocumentsCompletedAction(),
+            CandidateJoiningsTable::markOnboardingCompletedAction(),
+            CandidateJoiningsTable::otherActions()->button()->color('gray'),
         ];
     }
 

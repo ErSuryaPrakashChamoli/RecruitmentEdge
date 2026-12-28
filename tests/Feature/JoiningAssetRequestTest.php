@@ -194,16 +194,16 @@ test('the asset team marks the assets ready with what it gave, the recruiter is 
     expect($joining->refresh()->status)->toBe(JoiningStatus::Joined);
 });
 
-test('Mark Joined waits while the asset team has not said the assets are ready', function (AssetRequestStatus $status): void {
+test('Mark Joined is not there for the recruiter while the asset team has not said the assets are ready', function (AssetRequestStatus $status): void {
     ['joining' => $joining, 'recruiter' => $recruiter] = assetJoining();
     assetRequestFor($joining, ['status' => $status, 'not_ready_reason' => 'The laptop is on its way.', 'ready_expected_on' => '2026-12-21']);
     actingAs($recruiter);
 
     Livewire::test(ListCandidateJoinings::class)
-        ->callAction(TestAction::make('markJoined')->table($joining))
-        ->assertNotified('Joining could not be updated');
+        ->assertActionHidden(TestAction::make('markJoined')->table($joining));
 
-    expect($joining->refresh()->status)->toBe(JoiningStatus::Confirmed);
+    expect(fn () => app(CandidateJoiningService::class)->markJoined($joining, now(), $recruiter->employee))->toThrow(DomainException::class)
+        ->and($joining->refresh()->status)->toBe(JoiningStatus::Confirmed);
 })->with([AssetRequestStatus::Requested, AssetRequestStatus::NotReady]);
 
 test('someone who may let a candidate go ahead marks the person joined before the assets are ready, with the reason', function (): void {

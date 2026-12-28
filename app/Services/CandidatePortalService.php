@@ -434,7 +434,7 @@ class CandidatePortalService
 
         $path = $file->store(TenantStorage::path("candidate-documents/{$account->candidate_id}"), 'local');
 
-        $document = DB::transaction(function () use ($account, $type, $path): CandidateDocument {
+        $document = DB::transaction(function () use ($file, $account, $type, $path): CandidateDocument {
             $document = CandidateDocument::query()->create([
                 'candidate_id' => $account->candidate_id,
                 // While they are about to join, it is also one of the joining's documents.
@@ -442,6 +442,7 @@ class CandidatePortalService
                     ->whereRelation('candidateApplication', 'candidate_id', $account->candidate_id)->latest('id')->value('id'),
                 'document_type' => $type,
                 'file_path' => $path,
+                'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
                 'status' => DocumentStatus::Submitted,
                 'remarks' => 'Uploaded by the candidate via the portal',
             ]);
@@ -474,7 +475,8 @@ class CandidatePortalService
         return CandidateDocument::query()
             ->where('candidate_id', $account->candidate_id)
             ->latest()
-            ->get(['id', 'document_type', 'status', 'rejection_reason', 'created_at']);
+            ->whereNull('sorted_at')
+            ->get(['id', 'document_type', 'original_name', 'status', 'rejection_reason', 'created_at']);
     }
 
     /**

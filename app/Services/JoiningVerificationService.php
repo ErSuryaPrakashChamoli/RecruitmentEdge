@@ -130,8 +130,15 @@ class JoiningVerificationService
      */
     public function documentChanged(CandidateDocument $document): void
     {
-        if ($document->candidate_id === null || ! in_array($document->document_type?->value, HumiqDocuments::types(), true)) {
+        // A document filed anew under another type counts no longer for the one it had.
+        $before = $document->wasChanged('document_type') ? $document->getPrevious()['document_type'] ?? null : null;
+
+        if ($document->candidate_id === null || array_intersect([$document->document_type?->value, $before], HumiqDocuments::types()) === []) {
             return;
+        }
+
+        if ($document->candidate !== null) {
+            $this->onboarding->noteWhetherAllIn($document->candidate);
         }
 
         if (($joining = $this->onboarding->openJoining((int) $document->candidate_id)) !== null) {

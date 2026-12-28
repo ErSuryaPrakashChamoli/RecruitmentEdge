@@ -6,6 +6,7 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CandidateStage;
 use App\Enums\InterviewRoundNumber;
 use App\Enums\InterviewStatus;
+use App\Enums\JoiningStatus;
 use App\Enums\JoiningStep;
 use App\Enums\OfferStatus;
 use App\Enums\OpeningStep;
@@ -15,6 +16,7 @@ use App\Enums\StageRequirement;
 use App\Events\CandidateStageChanged;
 use App\Models\AuditLog;
 use App\Models\CandidateApplication;
+use App\Models\CandidateJoining;
 use App\Models\Employee;
 use App\Models\Interview;
 use App\Models\RecruitmentRejectionReason;
@@ -422,6 +424,55 @@ class StageTransitionService
         if ($this->waitsForOffer($application, $target)) {
             throw new DomainException($this->offerReason($application));
         }
+    }
+
+    /**
+     * Puts an application back to the stage its joining record has really reached. Until 2026-12-26 the stages after an
+     * accepted offer could be set by hand, so an application could say "Documents Completed" while nobody was marked as
+     * joined; every step of the joining was then refused as a move backward. The joining record is what counts. It is a
+     * correction, not a move: recorded as StageCorrected, which no metric counts, and announced to nobody. Called by
+     * CandidateJoiningService before each change of a joining, and by joinings:align for all of them.
+     *
+     * @return bool whether the stage was ahead of the joining
+     */
+    public function putBackToJoining(CandidateJoining $joining, ?Employee $actor = null): bool
+    {
+        $application = $joining->candidateApplication;
+        $reached = match ($joining->status) {
+            JoiningStatus::Expected => CandidateStage::OfferAccepted,
+            JoiningStatus::Confirmed => CandidateStage::JoiningConfirmed,
+            default => null,
+        };
+
+        if ($application === null || $reached === null) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($application, $reached, $actor): bool {
+            RowLock::fresh($application);
+
+            if ($application->status !== ApplicationStatus::Active || $application->current_stage->order() <= $reached->order()) {
+                return false;
+            }
+
+            $previousStage = $application->current_stage;
+            $previousPipelineStageId = $application->pipeline_stage_id;
+            $pipelineStageId = $this->pipelines->stageForMilestone($this->currentPipeline($application), $reached)->id ?? $previousPipelineStageId;
+
+            LifecycleGuard::allow(fn () => $application->forceFill(['current_stage' => $reached, 'pipeline_stage_id' => $pipelineStageId])->save());
+            $application->unsetRelation('pipelineStage');
+            $application->stageHistory()->create([
+                'previous_stage' => $previousStage,
+                'new_stage' => $reached,
+                'event' => StageHistoryEvent::StageCorrected,
+                'previous_pipeline_stage_id' => $previousPipelineStageId,
+                'new_pipeline_stage_id' => $pipelineStageId,
+                'changed_by' => $actor?->id,
+                'remarks' => "The stage had been set ahead of the joining, which is only at {$reached->label()}.",
+            ]);
+
+            return true;
+        });
     }
 
     /**

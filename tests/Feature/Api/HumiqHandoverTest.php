@@ -106,6 +106,7 @@ test('a hand-over after the offer events goes out after them, in order, for the 
     app(CandidateJoiningService::class)->confirm($joining);
     HumiqWorld::fillOnboarding($joining->refresh());
     CandidateDocument::factory()->create(['candidate_id' => $joining->candidateApplication->candidate_id, 'document_type' => DocumentType::IdProof, 'status' => DocumentStatus::Verified]);
+    assetsReadyFor($joining);
     app(CandidateJoiningService::class)->markJoined($joining->fresh(), now());
 
     app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin);

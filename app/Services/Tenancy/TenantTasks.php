@@ -83,6 +83,8 @@ final class TenantTasks
         'governance:audit',
         'identity:audit',
         'identity:reconcile-access',
+        // 2026-12-28: once per tenant after deploying it.
+        'joinings:align',
         'lifecycle:audit',
         'outcomes:backfill',
         'recruitment:assign-default-pipelines',

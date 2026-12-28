@@ -488,6 +488,39 @@ final class OnboardingSections
     }
 
     /**
+     * The places a candidate uploads their documents to, one for each kind, so that none is filed under another: what is
+     * needed first, then what they may add.
+     *
+     * @param  list<DocumentType>  $documents  the types of the candidate's documents that were not rejected
+     * @param  bool  $isRequired  whether documents are asked for at all
+     * @return list<array{type: DocumentType, types: list<DocumentType>, label: string, help: string, needed: bool, given: bool}>
+     */
+    public static function documentPlaces(array $documents, bool $fresher, bool $isRequired = true): array
+    {
+        $india = ClientRegion::isIndia();
+        $places = [
+            [[DocumentType::IdProof, DocumentType::PhotoId], 'ID proof', $india ? 'PAN card and Aadhaar card, both sides.' : 'Passport or national ID card, both sides.', true],
+            [[DocumentType::AddressProof], 'Address proof', $india ? 'Aadhaar card, passport, voter ID, driving licence, rent agreement or a recent bill.' : 'A recent bill, a rent agreement or another paper with your address.', true],
+            [[DocumentType::EducationCertificate], 'Education certificates', $india ? '10th, 12th, degree and other mark sheets or certificates.' : 'Your degree and other certificates.', true],
+            ...($fresher ? [] : [
+                [[DocumentType::ExperienceLetter, DocumentType::RelievingLetter], 'Experience or relieving letter', 'From your last employer; earlier ones too, if you have them.', true],
+                [[DocumentType::SalarySlip], 'Salary slips', 'The last three months, if you have them.', false],
+            ]),
+            [[DocumentType::Resume], 'Updated resume', 'Only your resume. Every other paper has its own place above.', false],
+            [[DocumentType::Other], 'Anything else', 'Only what fits nowhere above.', false],
+        ];
+
+        return array_map(fn (array $place): array => [
+            'type' => $place[0][0],
+            'types' => $place[0],
+            'label' => $place[1],
+            'help' => $place[2],
+            'needed' => $isRequired && $place[3],
+            'given' => array_any($place[0], fn (DocumentType $type): bool => in_array($type, $documents, true)),
+        ], $places);
+    }
+
+    /**
      * KYC: who they are, where they live, what they studied; and proof of the last job unless it is their first.
      *
      * @param  list<DocumentType>  $documents

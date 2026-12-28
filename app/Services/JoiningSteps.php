@@ -13,9 +13,10 @@ use DomainException;
 
 /**
  * The order of the steps after an accepted offer (owner, 2026-12-26), which nobody can jump: the preboarding link is sent,
- * the joining confirmed, the details and documents collected, both verified by the recruiter, the person marked as joined
- * with the real date, and then handed over to HumIQ. CandidateJoiningService enforces it; StageTransitionService and the
- * stage dialog say from here what comes next. A joining HumIQ reports is a fact and is recorded as it is.
+ * the joining confirmed, the asset team asked for the assets (owner, 2026-12-28), the details and documents collected, both
+ * verified by the recruiter, the assets ready, the person marked as joined with the real date, and then handed over to
+ * HumIQ. CandidateJoiningService enforces it; StageTransitionService, the stage dialog and the joining's own pages say from
+ * here what comes next. A joining HumIQ reports is a fact and is recorded as it is.
  *
  * No text names a person: the Copilot passes refusals on to the AI provider.
  */
@@ -23,10 +24,20 @@ class JoiningSteps
 {
     private const string LINK_FIRST = 'Send the candidate the preboarding link first.';
 
+    private const string ASK_FOR_ASSETS = 'Ask the asset team for the assets: nobody joins before they are ready.';
+
     public function __construct(
         private readonly CandidateOnboardingService $onboarding,
         private readonly JoiningVerificationService $verification,
     ) {}
+
+    /**
+     * Whether it is time to confirm the joining: not yet confirmed, and the preboarding link was sent.
+     */
+    public function isReadyToConfirm(CandidateJoining $joining): bool
+    {
+        return $joining->status === JoiningStatus::Expected && $this->isLinkSent($joining);
+    }
 
     /**
      * @throws DomainException while the preboarding link was not sent
@@ -51,7 +62,9 @@ class JoiningSteps
     }
 
     /**
-     * What still has to be done before the person can be marked as joined, one line each, the next step first.
+     * What still has to be done before the person can be marked as joined, one line each, the next step first. Assets that
+     * were asked for and are not ready yet are not named: JoiningAssetService holds the joining for those, and lets
+     * somebody with the permission go ahead.
      *
      * @return list<string>
      */
@@ -65,6 +78,7 @@ class JoiningSteps
 
         return [
             ...($joining->status === JoiningStatus::Confirmed ? [] : ['Confirm the joining.']),
+            ...($joining->assetRequest()->exists() ? [] : [self::ASK_FOR_ASSETS]),
             ...($missing !== [] ? $missing : $this->unverified($joining)),
         ];
     }
@@ -76,16 +90,69 @@ class JoiningSteps
     {
         $joining = $application->joining()->first();
 
+        return $joining === null ? JoiningStep::AddRecord : $this->nextFor($joining);
+    }
+
+    /**
+     * The next step of a joining, or null when none is left.
+     */
+    public function nextFor(CandidateJoining $joining): ?JoiningStep
+    {
+        if ($joining->status === JoiningStatus::Joined) {
+            return $this->nextOnceJoined($joining->candidateApplication, $joining);
+        }
+
+        if (! $joining->isToCome()) {
+            return JoiningStep::Closed;
+        }
+
+        $assets = $joining->assetRequest()->first();
+
         return match (true) {
-            $joining === null => JoiningStep::AddRecord,
-            $joining->status === JoiningStatus::Joined => $this->nextOnceJoined($application, $joining),
-            ! $joining->isToCome() => JoiningStep::Closed,
             ! $this->isLinkSent($joining) => JoiningStep::SendLink,
             $joining->status === JoiningStatus::Expected => JoiningStep::Confirm,
+            $assets === null => JoiningStep::AskAssets,
             $this->missing($joining) !== [] => JoiningStep::Collect,
             $this->unverified($joining) !== [] => JoiningStep::Verify,
+            $assets->holdsJoining() => JoiningStep::WaitForAssets,
             default => JoiningStep::Join,
         };
+    }
+
+    /**
+     * Every step of this joining in order, for the joining's own pages: whether it is done, comes now or comes later. Steps
+     * that may be done ahead of their turn (the assets, the documents) show as done as soon as they are.
+     *
+     * @return list<array{step: JoiningStep, state: 'done'|'now'|'later'}>
+     */
+    public function journey(CandidateJoining $joining): array
+    {
+        $hasJoined = $joining->status === JoiningStatus::Joined;
+        $next = $this->nextFor($joining);
+        $assets = $joining->assetRequest()->first();
+        $isIn = $hasJoined || $this->missing($joining) === [];
+        $reached = $hasJoined ? $joining->candidateApplication->current_stage->order() : 0;
+        $handover = HumiqHandovers::forJoining($joining);
+
+        $steps = [
+            [JoiningStep::SendLink, $hasJoined || $this->isLinkSent($joining)],
+            [JoiningStep::Confirm, $hasJoined || $joining->status === JoiningStatus::Confirmed],
+            // Somebody who joined before the assets were compulsory was never asked for any.
+            ...($hasJoined && $assets === null ? [] : [[JoiningStep::AskAssets, $assets !== null]]),
+            [JoiningStep::Collect, $isIn],
+            [JoiningStep::Verify, $hasJoined || ($isIn && $this->unverified($joining) === [])],
+            ...($hasJoined && $assets === null ? [] : [[JoiningStep::WaitForAssets, $assets !== null && ! $assets->holdsJoining()]]),
+            [JoiningStep::Join, $hasJoined],
+            ...(HumiqConnectionService::current() !== null && ($handover !== null || ! $hasJoined || $joining->awaitsHumiq()) ? [[JoiningStep::HandOver, $handover !== null && $handover->action_by !== 'sender']] : []),
+            [JoiningStep::CompleteDocuments, $reached >= CandidateStage::DocumentsCompleted->order()],
+            [JoiningStep::CompleteOnboarding, $reached >= CandidateStage::OnboardingCompleted->order()],
+        ];
+
+        return array_map(fn (array $step): array => ['step' => $step[0], 'state' => match (true) {
+            $step[1] => 'done',
+            $step[0] === $next => 'now',
+            default => 'later',
+        }], $steps);
     }
 
     /**
@@ -93,15 +160,23 @@ class JoiningSteps
      */
     public function describe(CandidateApplication $application, JoiningStep $step): string
     {
-        $joining = $application->joining()->first();
+        return $this->explain($application->joining()->first(), $step);
+    }
 
+    /**
+     * The next step of a joining in words.
+     */
+    public function explain(?CandidateJoining $joining, JoiningStep $step): string
+    {
         return match ($step) {
             JoiningStep::AddRecord => 'The offer is accepted, but there is no joining record yet. Add it under Joinings.',
             JoiningStep::SendLink => self::LINK_FIRST.' It asks for their details and documents.',
             JoiningStep::Confirm => 'The preboarding link was sent. Agree the joining date with the candidate, then confirm the joining.',
+            JoiningStep::AskAssets => 'The joining is confirmed. Ask the asset team for the laptop, accounts and ID card now: nobody joins before the assets are ready.',
             JoiningStep::Collect => 'The details and documents are not complete yet. '.implode(' ', $this->missing($joining)),
             JoiningStep::Verify => 'Everything is in. Check it against the documents. '.implode(' ', $this->unverified($joining)),
-            JoiningStep::Join => 'The documents and details are verified. On the day the candidate joins, mark them as joined with the date.',
+            JoiningStep::WaitForAssets => 'The documents and details are verified. '.JoiningAssetService::holdReason($joining->assetRequest()->first()),
+            JoiningStep::Join => 'The documents and details are verified and the assets are ready. On the day the candidate joins, mark them as joined with the date.',
             JoiningStep::HandOver => 'The candidate has joined. Hand them over to HumIQ, then mark the documents as completed.',
             JoiningStep::CompleteDocuments => 'The candidate has joined. Mark the documents as completed on the joining.',
             JoiningStep::CompleteOnboarding => 'The documents are completed. Mark the onboarding as completed on the joining.',

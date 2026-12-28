@@ -9,6 +9,7 @@ use App\Enums\DocumentType;
 use App\Enums\EmploymentType;
 use App\Enums\InterviewMode;
 use App\Enums\InterviewResult;
+use App\Enums\JoinerAsset;
 use App\Enums\OfferStatus;
 use App\Enums\Priority;
 use App\Enums\RequisitionStatus;
@@ -32,6 +33,7 @@ use App\Services\InformationSheets\InformationSheetLinks;
 use App\Services\InformationSheets\InformationSheetService;
 use App\Services\InterviewFeedbackService;
 use App\Services\InterviewService;
+use App\Services\JoiningAssetService;
 use App\Services\JoiningVerificationService;
 use App\Services\OfferService;
 use App\Services\RequisitionService;
@@ -214,7 +216,21 @@ class DemoHiringJourneySeeder extends Seeder
         $joining = $application->refresh()->joining()->firstOrFail();
         $joinings->confirm($joining, $this->recruiter);
         $this->completeJoiningDetails($application->candidate, $joining);
+        $this->prepareAssets($joining->refresh());
         $joinings->markJoined($joining->refresh(), actor: $this->recruiter);
+    }
+
+    /**
+     * The asset team is asked for the laptop and accounts, and says they are ready.
+     */
+    private function prepareAssets(CandidateJoining $joining): void
+    {
+        $assets = app(JoiningAssetService::class);
+        $request = $assets->raise($joining, $this->recruiter->user()->firstOrFail(), [
+            ['asset' => JoinerAsset::Laptop->value, 'details' => null],
+            ['asset' => JoinerAsset::EmailAccount->value, 'details' => null],
+        ]);
+        $assets->markReady($request, User::query()->whereEmailIs('owner@'.config('platform.demo.email_domain'))->firstOrFail());
     }
 
     /**

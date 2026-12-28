@@ -5,6 +5,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\HumiqHandoverStatus;
 use App\Enums\JoiningStatus;
+use App\Enums\JoiningStep;
 use App\Enums\OfferStatus;
 use App\Events\OfferAccepted;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
@@ -188,8 +189,11 @@ describe('the recruiter\'s check', function (): void {
             ->assertActionHidden('verifyJoiningDetails');
 
         expect($joining->fresh()->documentationStatus())->toBe(DocumentationStatus::Verified)
-            ->and(AuditLog::query()->where('action', 'onboarding_details_verified')->sole()->user_id)->toBe($recruiter->id)
-            ->and(app(CandidateJoiningService::class)->markJoined($joining->fresh(), now())->status)->toBe(JoiningStatus::Joined)
+            ->and(AuditLog::query()->where('action', 'onboarding_details_verified')->sole()->user_id)->toBe($recruiter->id);
+
+        assetsReadyFor($joining);
+
+        expect(app(CandidateJoiningService::class)->markJoined($joining->fresh(), now())->status)->toBe(JoiningStatus::Joined)
             ->and(app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin))->toBeInstanceOf(HumiqHandover::class)
             ->and($joining->fresh()->documentationStatus())->toBe(DocumentationStatus::HandedOver);
     });
@@ -337,6 +341,23 @@ describe('something to correct', function (): void {
     });
 });
 
+test('somebody marked as joined is handed over to HumIQ from the list, which names it as the next step', function (): void {
+    $joining = HumiqWorld::readyForHandover();
+    actingAs($this->humiq->admin);
+    $handOver = TestAction::make('handOverToHumiq')->table($joining);
+
+    Livewire::test(ListCandidateJoinings::class)
+        ->assertTableColumnStateSet('next_step', JoiningStep::HandOver->heading(), $joining)
+        ->assertActionHidden(TestAction::make('markJoined')->table($joining))
+        ->assertActionHidden(TestAction::make('confirmJoining')->table($joining))
+        ->assertActionHasLabel($handOver, 'Hand over to HumIQ')
+        ->callAction($handOver)
+        ->assertActionHasLabel($handOver, 'Send hand-over to HumIQ again')
+        ->assertTableColumnStateSet('next_step', JoiningStep::CompleteDocuments->heading(), $joining);
+
+    expect(HumiqHandover::query()->where('candidate_joining_id', $joining->id)->exists())->toBeTrue();
+});
+
 describe('the documentation status', function (): void {
     test('is the same on the joining and in the list', function (?DocumentationStatus $status, Closure $change): void {
         $joining = submittedJoining();
@@ -346,9 +367,10 @@ describe('the documentation status', function (): void {
         expect($joining->fresh()->documentationStatus())->toBe($status)
             ->and($found->values()->all())->toBe($status !== null ? [$status] : []);
     })->with([
-        'nobody asked' => [DocumentationStatus::NotAsked, fn () => CandidateOnboardingDetail::query()->sole()->update(['requested_at' => null, 'submitted_at' => null])],
+        'nobody asked' => [DocumentationStatus::NotAsked, fn () => CandidateOnboardingDetail::query()->sole()->update(['requested_at' => null, 'submitted_at' => null, 'all_in_at' => null])],
         'no details at all' => [DocumentationStatus::NotAsked, fn () => CandidateOnboardingDetail::query()->delete()],
-        'asked' => [DocumentationStatus::Waiting, fn () => CandidateOnboardingDetail::query()->sole()->update(['submitted_at' => null])],
+        'asked' => [DocumentationStatus::Waiting, fn () => CandidateOnboardingDetail::query()->sole()->update(['submitted_at' => null, 'all_in_at' => null])],
+        'everything in, but Submit not pressed' => [DocumentationStatus::ToVerify, fn () => CandidateOnboardingDetail::query()->sole()->update(['submitted_at' => null])],
         'submitted' => [DocumentationStatus::ToVerify, fn () => null],
         'only the details verified' => [DocumentationStatus::ToVerify, fn () => CandidateOnboardingDetail::query()->sole()->update(['details_verified_at' => now()])],
         'all verified' => [DocumentationStatus::Verified, function (CandidateJoining $joining): void {

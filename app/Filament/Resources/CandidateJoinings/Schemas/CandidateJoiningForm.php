@@ -5,9 +5,12 @@ namespace App\Filament\Resources\CandidateJoinings\Schemas;
 use App\Enums\DocumentStatus;
 use App\Enums\OfferStatus;
 use App\Filament\Resources\CandidateApplications\Schemas\ApplicationPicker;
+use App\Models\CandidateJoining;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -17,6 +20,7 @@ class CandidateJoiningForm
     {
         return $schema
             ->components([
+                self::journey()->hiddenOn('create')->columnSpanFull(),
                 // Phase 8.10 (P810-DI-04): a joining follows an accepted offer — only applications
                 // with one and no joining yet are offered; the offer itself is derived, never chosen
                 // (CandidateJoiningService::createForApplication re-checks all of it).
@@ -42,5 +46,14 @@ class CandidateJoiningForm
                 Textarea::make('remarks')
                     ->columnSpanFull(),
             ]);
+    }
+
+    /**
+     * Where the person is between the accepted offer and the finished onboarding, and what comes next.
+     */
+    public static function journey(): Section
+    {
+        return Section::make('Joining steps')
+            ->schema([View::make('filament.joinings.journey')->viewData(fn (CandidateJoining $record): array => ['joining' => $record])]);
     }
 }

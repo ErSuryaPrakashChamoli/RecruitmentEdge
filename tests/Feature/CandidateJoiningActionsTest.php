@@ -8,6 +8,7 @@ use App\Filament\Resources\CandidateJoinings\Pages\EditCandidateJoining;
 use App\Filament\Resources\CandidateJoinings\Pages\ListCandidateJoinings;
 use App\Models\CandidateApplication;
 use App\Models\CandidateJoining;
+use App\Models\CandidateOnboardingDetail;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
@@ -53,6 +54,7 @@ test('post-join milestone actions are hidden until the candidate has joined', fu
 test('a joining service rule violation shows a notification instead of an error page', function (): void {
     $application = CandidateApplication::factory()->create(['status' => ApplicationStatus::OnHold]);
     $joining = CandidateJoining::factory()->create(['candidate_application_id' => $application->id, 'status' => JoiningStatus::Expected]);
+    CandidateOnboardingDetail::factory()->blank()->requested()->create(['candidate_id' => $application->candidate_id]);
 
     Livewire::test(ListCandidateJoinings::class)
         ->callAction(TestAction::make('confirmJoining')->table($joining))

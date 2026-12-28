@@ -1,17 +1,22 @@
 <?php
 
+use App\Enums\JoiningStatus;
 use App\Http\Controllers\PrivateFileController;
 use App\Models\AuditLog;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\CandidateDocument;
 use App\Models\CandidateInformationSheet;
+use App\Models\CandidateJoining;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
+use App\Models\JoiningAssetRequest;
 use App\Models\Location;
 use App\Models\User;
+use App\Services\CandidateOnboardingService;
 use App\Services\JoiningSteps;
+use App\Services\JoiningVerificationService;
 use App\Services\Lifecycle\LifecycleGuard;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -151,10 +156,19 @@ function informationFormsReceived(): void
  */
 function joiningStepsDone(): void
 {
-    $steps = Mockery::mock(JoiningSteps::class)->makePartial();
+    $steps = Mockery::mock(JoiningSteps::class, [app(CandidateOnboardingService::class), app(JoiningVerificationService::class)])->makePartial();
+    $steps->shouldReceive('isReadyToConfirm')->andReturnUsing(fn (CandidateJoining $joining): bool => $joining->status === JoiningStatus::Expected);
     $steps->shouldReceive('ensureReadyToConfirm', 'ensureReadyToJoin');
     $steps->shouldReceive('beforeJoining')->andReturn([]);
     app()->instance(JoiningSteps::class, $steps);
+}
+
+/**
+ * The asset team was asked for this joiner's assets and says they are ready, for tests about something else.
+ */
+function assetsReadyFor(CandidateJoining $joining): JoiningAssetRequest
+{
+    return JoiningAssetRequest::factory()->ready()->create(['candidate_joining_id' => $joining->id]);
 }
 
 /**

@@ -299,12 +299,12 @@ class PageGuide
             CandidateJoiningResource::class => [
                 'purpose' => 'From accepted offer to first day, documents and hand-over to HR.',
                 'steps' => [
-                    'The steps go in order. First the preboarding link: it is emailed when the offer is accepted; if it was not, use "Send preboarding link". Then "Confirm" the joining date.',
-                    'Use "Ask for assets" so the asset team gets the laptop, accounts and ID card ready. "Mark Joined" waits until they say the assets are ready; someone with "Let a candidate go ahead" can let the person join first, with a reason.',
+                    '"Next step" says what each person needs now; point at a row for its buttons. The steps go in order. First the preboarding link: it is emailed when the offer is accepted; if it was not, use "Send preboarding link". Then "Confirm" the joining date.',
+                    'Always use "Ask for assets" so the asset team gets the laptop, accounts and ID card ready. "Mark Joined" appears only when they say the assets are ready; someone with "Let a candidate go ahead" can let the person join first, with a reason.',
                     'The candidate fills in their details and uploads their documents by an emailed link, with reminders until they submit. The Documentation column shows how far they are.',
-                    'Open "Onboarding details" and compare: verify each document, or reject it with a reason so the candidate can send a new one, then use "Verify details".',
-                    'On the first day use "Mark Joined" with the date. It opens once everything is verified. If the person does not come, use "No Show" or "Dropout" with a reason.',
-                    'Then hand the person over to HumIQ, or ask the manager who may do it. Do it the same day: HumIQ takes only a joining date of today or later.',
+                    'Open "Onboarding details" and compare. A file sent under the wrong name, or one PDF with several papers: use "Sort documents". Verify each document, or reject it with a reason so the candidate can send a new one, then use "Verify details".',
+                    'On the first day use "Mark Joined" with the date. It appears once everything is verified, and "Hand over to HumIQ" after it. If the person does not come, use "No Show" or "Dropout" under the three dots, with a reason.',
+                    'Then hand the person over to HumIQ, or ask the manager who may do it..',
                     'Without HumIQ: mark the documents completed and use "Convert to Employee".',
                     'When every opening is filled, close the requisition.',
                 ],

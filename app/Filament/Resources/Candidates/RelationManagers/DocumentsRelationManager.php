@@ -2,12 +2,14 @@
 
 namespace App\Filament\Resources\Candidates\RelationManagers;
 
+use App\Enums\DocumentCategory;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Filament\Actions\OpenFileAction;
 use App\Filament\Concerns\GuardsDomainExceptions;
 use App\Models\CandidateDocument;
 use App\Models\User;
+use App\Services\DocumentSorting;
 use App\Services\JoiningVerificationService;
 use App\Services\Tenancy\TenantStorage;
 use Filament\Actions\Action;
@@ -16,13 +18,19 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Livewire\Component;
 
 /**
@@ -47,7 +55,7 @@ class DocumentsRelationManager extends RelationManager
         return $schema
             ->components([
                 Select::make('document_type')
-                    ->options(collect(DocumentType::cases())->mapWithKeys(fn (DocumentType $t) => [$t->value => $t->label()]))
+                    ->options(fn (): array => DocumentCategory::typeOptions())
                     ->required(),
                 Select::make('status')
                     ->options(fn (?CandidateDocument $record): array => self::statusOptions($record))
@@ -68,12 +76,10 @@ class DocumentsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table
+        return self::grouped($table)
             ->recordTitleAttribute('document_type')
             ->columns([
-                TextColumn::make('document_type')
-                    ->badge()
-                    ->formatStateUsing(fn (DocumentType $state) => $state->label()),
+                self::typeColumn(),
                 self::statusColumn(),
                 TextColumn::make('candidate_joining_id')
                     ->label('Added From')
@@ -92,6 +98,7 @@ class DocumentsRelationManager extends RelationManager
             ])
             ->recordActions([
                 OpenFileAction::make('file_path'),
+                self::sortAction(),
                 self::verifyAction(),
                 self::rejectAction(),
                 EditAction::make()
@@ -101,12 +108,44 @@ class DocumentsRelationManager extends RelationManager
             ->toolbarActions([]);
     }
 
+    /**
+     * The documents under what they prove, in the order they are reviewed, so that a missing kind is seen at once.
+     */
+    public static function grouped(Table $table): Table
+    {
+        $order = fn (): string => collect(DocumentType::cases())
+            ->map(fn (DocumentType $type): string => "when '{$type->value}' then ".array_search($type->category(), DocumentCategory::cases(), true))
+            ->implode(' ');
+
+        return $table
+            ->groups([
+                Group::make('document_type')
+                    ->label('Kind')
+                    ->titlePrefixedWithLabel(false)
+                    ->getKeyFromRecordUsing(fn (CandidateDocument $record): string => $record->document_type->category()->value)
+                    ->getTitleFromRecordUsing(fn (CandidateDocument $record): string => $record->document_type->category()->label())
+                    ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $query->orderByRaw("case document_type {$order()} end ".($direction === 'desc' ? 'desc' : 'asc')))
+                    ->collapsible(),
+            ])
+            ->defaultGroup('document_type')
+            ->groupingSettingsHidden();
+    }
+
+    public static function typeColumn(): TextColumn
+    {
+        return TextColumn::make('document_type')
+            ->label('Document')
+            ->badge()
+            ->formatStateUsing(fn (DocumentType $state) => $state->label())
+            ->description(fn (CandidateDocument $record): string => implode(' · ', array_filter([$record->original_name, $record->created_at?->format('d M Y')])));
+    }
+
     public static function statusColumn(): TextColumn
     {
         return TextColumn::make('status')
             ->badge()
-            ->formatStateUsing(fn (DocumentStatus $state) => $state->label())
-            ->color(fn (DocumentStatus $state) => $state->color())
+            ->formatStateUsing(fn (DocumentStatus $state, CandidateDocument $record): string => $record->sorted_at !== null ? 'Sorted' : $state->label())
+            ->color(fn (DocumentStatus $state, CandidateDocument $record): string => $record->sorted_at !== null ? 'gray' : $state->color())
             ->description(fn (CandidateDocument $record): ?string => $record->rejection_reason);
     }
 
@@ -123,13 +162,60 @@ class DocumentsRelationManager extends RelationManager
             ->all();
     }
 
+    /**
+     * Files an upload under what it really is, or takes the documents out of one PDF that holds them all.
+     */
+    public static function sortAction(): Action
+    {
+        return Action::make('sortDocument')
+            ->label(fn (CandidateDocument $record): string => $record->document_type->isCatchAll() ? 'Sort documents' : 'Change type')
+            ->color(fn (CandidateDocument $record): string => $record->document_type->isCatchAll() ? 'warning' : 'gray')
+            ->icon('heroicon-o-rectangle-stack')
+            ->visible(fn (CandidateDocument $record): bool => ($user = auth()->user()) instanceof User && DocumentSorting::maySort($user, $record))
+            ->modalHeading('What does this file hold?')
+            ->modalDescription(fn (CandidateDocument $record): string => strtolower(pathinfo((string) $record->file_path, PATHINFO_EXTENSION)) === 'pdf'
+                ? 'Open the file first. One document: choose what it is. Several in one PDF: add a row for each with its pages, and each becomes a document of its own that you can open and verify. The original stays.'
+                : 'Choose what it is. If it shows several documents, add a row for each. The original stays.')
+            ->modalSubmitActionLabel('Save')
+            ->fillForm(fn (CandidateDocument $record): array => ['parts' => [['document_type' => $record->document_type->isCatchAll() ? null : $record->document_type->value, 'from' => null, 'to' => null]]])
+            ->schema(fn (CandidateDocument $record): array => [
+                Repeater::make('parts')
+                    ->hiddenLabel()
+                    ->addActionLabel('Add another document')
+                    ->reorderable(false)
+                    ->minItems(1)
+                    ->maxItems(15)
+                    ->compact()
+                    ->table([
+                        TableColumn::make('Document')->markAsRequired(),
+                        ...($isPdf = strtolower(pathinfo((string) $record->file_path, PATHINFO_EXTENSION)) === 'pdf') ? [TableColumn::make('From page'), TableColumn::make('To page')] : [],
+                    ])
+                    ->schema([
+                        Select::make('document_type')->label('Document')->options(fn (): array => DocumentCategory::typeOptions())->required(),
+                        ...($isPdf ? [
+                            TextInput::make('from')->label('From page')->integer()->minValue(1)->placeholder('Whole file'),
+                            TextInput::make('to')->label('To page')->integer()->minValue(1)->placeholder('Same page'),
+                        ] : []),
+                    ]),
+            ])
+            ->action(function (CandidateDocument $record, array $data): void {
+                $sorted = self::guarded('Not sorted', fn (): Collection => app(DocumentSorting::class)->sort($record, self::actor(), array_values($data['parts'] ?? [])));
+
+                Notification::make()
+                    ->title($sorted->count() === 1 ? 'Filed as '.$sorted->first()->document_type->label() : "Sorted into {$sorted->count()} documents")
+                    ->body('Now check and verify '.($sorted->count() === 1 ? 'it' : 'each of them').'.')
+                    ->success()->send();
+            })
+            ->after(fn (Component $livewire) => $livewire->dispatch(self::DOCUMENTS_CHECKED));
+    }
+
     public static function verifyAction(): Action
     {
         return Action::make('verify')
             ->label('Verify')
             ->color('success')
             ->icon('heroicon-o-check-badge')
-            ->visible(fn (CandidateDocument $record): bool => $record->status !== DocumentStatus::Verified && (bool) auth()->user()?->can('update', $record))
+            ->visible(fn (CandidateDocument $record): bool => $record->status !== DocumentStatus::Verified && $record->sorted_at === null && (bool) auth()->user()?->can('update', $record))
             ->action(function (CandidateDocument $record): void {
                 self::guarded('Not verified', fn () => app(JoiningVerificationService::class)->verifyDocument($record, self::actor()));
 
@@ -149,7 +235,7 @@ class DocumentsRelationManager extends RelationManager
             ->label(fn (CandidateDocument $record): string => $isRefused($record) ? 'Ask for a new copy' : 'Reject')
             ->color('danger')
             ->icon('heroicon-o-x-circle')
-            ->visible(fn (CandidateDocument $record): bool => (! $isRefused($record) || blank($record->rejection_reason)) && (bool) auth()->user()?->can('update', $record))
+            ->visible(fn (CandidateDocument $record): bool => $record->sorted_at === null && (! $isRefused($record) || blank($record->rejection_reason)) && (bool) auth()->user()?->can('update', $record))
             ->modalHeading(fn (CandidateDocument $record): string => $isRefused($record) ? 'Ask for a new copy' : 'Reject this document')
             ->modalDescription('Someone who is about to join is emailed the reason and can upload a new copy.')
             ->modalSubmitActionLabel(fn (CandidateDocument $record): string => $isRefused($record) ? 'Ask' : 'Reject')

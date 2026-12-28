@@ -34,8 +34,15 @@ class DocumentController extends Controller
         /** @var CandidatePortalAccount $account */
         $account = $request->user('candidate');
 
-        $portal->uploadDocument($account, $request->file('file'), DocumentType::from($request->string('document_type')->toString()));
+        $type = DocumentType::from($request->string('document_type')->toString());
+        $files = $request->uploads();
 
-        return back()->with('status', 'Thanks — your document was uploaded and will be reviewed by your recruiter.');
+        foreach ($files as $file) {
+            $portal->uploadDocument($account, $file, $type);
+        }
+
+        return back()->with('status', count($files) === 1
+            ? 'Thanks — your document was uploaded and will be reviewed by your recruiter.'
+            : 'Thanks — your '.count($files).' documents were uploaded and will be reviewed by your recruiter.');
     }
 }

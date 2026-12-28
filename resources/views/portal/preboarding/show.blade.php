@@ -43,40 +43,39 @@
             </ul>
         </x-portal.card>
 
-        <x-portal.card title="Documents" description="PDF, Word, JPG or PNG, up to {{ intdiv($maxKilobytes, 1024) }} MB each.">
+        <x-portal.card title="Documents" description="Upload each document in its own place, not all of them in one file. PDF, Word, JPG or PNG, up to {{ intdiv($maxKilobytes, 1024) }} MB each.">
             @if ($missingDocuments !== [])
                 <p class="mb-4 text-sm">Still needed: {{ implode(', ', $missingDocuments) }}</p>
             @endif
 
-            <form method="POST" action="{{ route('portal.documents.store') }}" enctype="multipart/form-data" class="flex flex-col gap-4 sm:flex-row sm:items-end">
-                @csrf
-                <label class="flex flex-1 flex-col gap-1 text-sm font-medium">
-                    Document type
-                    <select name="document_type" required class="@include('portal.partials.input-class')">
-                        @foreach ($types as $type)
-                            <option value="{{ $type->value }}" @selected(old('document_type') === $type->value)>{{ $type->label() }}</option>
-                        @endforeach
-                    </select>
-                </label>
-                <label class="flex flex-1 flex-col gap-1 text-sm font-medium">
-                    File
-                    <input type="file" name="file" required accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="@include('portal.partials.input-class')">
-                </label>
-                <button type="submit" class="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted">Upload</button>
-            </form>
-
-            @foreach ($documents as $document)
-                <div class="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-sm">
-                    <span>{{ $document->document_type->label() }}</span>
-                    <span class="text-ink-muted">{{ $document->status->label() }} · {{ $document->created_at->format('d M Y') }}</span>
-                </div>
-            @endforeach
+            <ul>
+                @foreach ($places as $place)
+                    <li class="flex flex-col gap-3 border-b border-line py-3 last:border-b-0">
+                        <div>
+                            <p class="font-medium">{{ $place['label'] }}</p>
+                            <p class="text-xs text-ink-muted">{{ $place['given'] ? 'Received' : ($place['needed'] ? 'Needed' : 'Optional') }} · {{ $place['help'] }}</p>
+                            @foreach ($documents->whereIn('document_type', $place['types']) as $document)
+                                <p class="mt-1 text-sm">{{ $document->original_name ?? $document->document_type->label() }} <span class="text-ink-muted">· {{ $document->status->label() }} · {{ $document->created_at->format('d M Y') }}</span></p>
+                            @endforeach
+                        </div>
+                        <form method="POST" action="{{ route('portal.documents.store') }}" enctype="multipart/form-data" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+                            @csrf
+                            <input type="hidden" name="document_type" value="{{ $place['type']->value }}">
+                            <label class="flex flex-1 flex-col gap-1 text-sm font-medium">
+                                <span class="sr-only">{{ $place['label'] }}: choose up to {{ \App\Http\Requests\Portal\UploadDocumentRequest::MAX_FILES }} files</span>
+                                <input type="file" name="files[]" multiple required accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="@include('portal.partials.input-class')">
+                            </label>
+                            <button type="submit" class="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted">Upload<span class="sr-only"> {{ $place['label'] }}</span></button>
+                        </form>
+                    </li>
+                @endforeach
+            </ul>
         </x-portal.card>
 
         <form method="POST" action="{{ route('portal.preboarding.submit') }}" class="flex flex-wrap items-center gap-3">
             @csrf
             <button type="submit" @disabled(! $complete) class="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-brand-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">Submit to HR</button>
-            <p class="text-xs text-ink-muted">{{ $complete ? 'After this you cannot change them yourself.' : 'You can submit once nothing above is still needed.' }}</p>
+            <p class="text-xs text-ink-muted">{{ $complete ? 'Everything is in. Press Submit to HR to finish; after this you cannot change it yourself.' : 'You can submit once nothing above is still needed.' }}</p>
         </form>
     @endif
 </x-portal.layout>

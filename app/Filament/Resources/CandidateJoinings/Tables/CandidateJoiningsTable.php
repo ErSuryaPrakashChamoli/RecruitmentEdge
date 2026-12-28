@@ -9,6 +9,8 @@ use App\Enums\DocumentStatus;
 use App\Enums\EmployeeStatus;
 use App\Enums\JoiningStatus;
 use App\Filament\Exports\CandidateJoiningExporter;
+use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
+use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
@@ -19,6 +21,7 @@ use App\Models\Employee;
 use App\Models\RecruitmentRejectionReason;
 use App\Models\User;
 use App\Services\CandidateJoiningService;
+use App\Services\CandidateOnboardingService;
 use App\Services\EmployeeConversionService;
 use App\Services\HierarchyService;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
@@ -26,8 +29,10 @@ use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\JoiningAssetService;
 use App\Services\JoiningSteps;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\OnboardingSections;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -36,14 +41,15 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
+use Filament\Support\Enums\FontWeight;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\HtmlString;
 
 class CandidateJoiningsTable
 {
@@ -59,6 +65,10 @@ class CandidateJoiningsTable
                         'subtitle' => $record->candidateApplication->requisition?->designation?->name,
                     ]))
                     ->searchable(),
+                TextColumn::make('next_step')
+                    ->label('Next step')
+                    ->state(fn (CandidateJoining $record): string => self::nextStep($record))
+                    ->weight(FontWeight::Medium),
                 TextColumn::make('candidateApplication.requisition.code')
                     ->label('Position')
                     ->searchable(),
@@ -103,6 +113,8 @@ class CandidateJoiningsTable
                     ->state(fn (CandidateJoining $record): ?DocumentationStatus => $record->documentationStatus())
                     ->formatStateUsing(fn (DocumentationStatus $state): string => $state->label())
                     ->color(fn (DocumentationStatus $state): string => $state->color())
+                    ->description(fn (CandidateJoining $record): ?string => self::waitingFor($record)['short'] ?? null)
+                    ->tooltip(fn (CandidateJoining $record): ?string => self::waitingFor($record)['full'] ?? null)
                     ->placeholder('—'),
                 TextColumn::make('assets')
                     ->label('Assets')
@@ -154,17 +166,14 @@ class CandidateJoiningsTable
             ->recordActions([
                 self::onboardingDetailsAction(),
                 RequestPreboardingAction::make(),
-                JoinerAssetActions::askAction(),
-                JoinerAssetActions::changeAction(),
                 self::confirmAction(),
+                JoinerAssetActions::askAction(),
                 self::markJoinedAction(),
-                self::markNoShowAction(),
-                self::markDropoutAction(),
+                HandOverToHumiqAction::make(),
+                AskForHandOverAction::make(),
                 self::markDocumentsCompletedAction(),
                 self::markOnboardingCompletedAction(),
-                self::convertToEmployeeAction(),
-                RaiseSeparationAction::make(),
-                EditAction::make(),
+                self::otherActions(),
             ])
             ->toolbarActions([
                 ExportAction::make()
@@ -192,13 +201,70 @@ class CandidateJoiningsTable
             ->url(fn (CandidateJoining $record): string => CandidateJoiningResource::getUrl('onboarding', ['record' => $record]));
     }
 
+    /**
+     * What is done seldom, or ends the joining: behind one button, so that the next step stands out.
+     */
+    public static function otherActions(): ActionGroup
+    {
+        return ActionGroup::make([
+            JoinerAssetActions::changeAction(),
+            self::convertToEmployeeAction(),
+            RaiseSeparationAction::make(),
+            EditAction::make(),
+            self::markNoShowAction(),
+            self::markDropoutAction(),
+        ])->label('More')->icon('heroicon-m-ellipsis-horizontal');
+    }
+
+    /**
+     * The one thing that comes next for this person, in a few words.
+     */
+    private static function nextStep(CandidateJoining $record): string
+    {
+        $step = app(JoiningSteps::class)->nextFor($record);
+
+        return $step === null ? 'All done' : $step->heading();
+    }
+
+    /**
+     * What is still to come from the candidate, and whether they sent files that nobody has sorted yet: counted for the
+     * list, and by name for whoever points at it.
+     *
+     * @return array{short: string, full: string}|null
+     */
+    private static function waitingFor(CandidateJoining $record): ?array
+    {
+        $candidate = $record->candidateApplication?->candidate;
+
+        if ($candidate === null || $record->documentationStatus() !== DocumentationStatus::Waiting) {
+            return null;
+        }
+
+        $onboarding = app(CandidateOnboardingService::class);
+        $toSort = $onboarding->filesToSort($record);
+        $missing = $onboarding->missing($candidate, $onboarding->requiredSections());
+        $parts = array_map(fn (string $section): string => OnboardingSections::labels()[$section], array_keys(Arr::except($missing, [OnboardingSections::DOCUMENTS])));
+        $parts = [...$parts, ...($missing[OnboardingSections::DOCUMENTS] ?? [])];
+
+        if ($toSort === 0 && $parts === []) {
+            return null;
+        }
+
+        $files = $toSort > 0 ? $toSort.' '.($toSort === 1 ? 'file' : 'files').' to sort' : null;
+
+        return [
+            'short' => implode(', ', array_filter([$files, $parts !== [] ? count($parts).' missing' : null])),
+            'full' => implode('. ', array_filter([$files, $parts !== [] ? 'Missing: '.implode(', ', $parts) : null])),
+        ];
+    }
+
     public static function confirmAction(): Action
     {
         return Action::make('confirmJoining')
             ->label('Confirm')
             ->color('info')
             ->icon('heroicon-o-check')
-            ->visible(fn (CandidateJoining $record) => $record->status === JoiningStatus::Expected)
+            ->visible(fn (CandidateJoining $record): bool => app(JoiningSteps::class)->isReadyToConfirm($record))
             ->action(fn (CandidateJoining $record) => self::perform(
                 fn (CandidateJoiningService $service) => $service->confirm($record, auth()->user()?->employee),
                 'Joining confirmed',
@@ -211,14 +277,13 @@ class CandidateJoiningsTable
             ->label('Mark Joined')
             ->color('success')
             ->icon('heroicon-o-check-circle')
-            ->visible(fn (CandidateJoining $record) => in_array($record->status, [JoiningStatus::Expected, JoiningStatus::Confirmed], true))
+            // Owner, 2026-12-28: only once it is its turn. Until then the list and the joining's page say what comes first.
+            ->visible(fn (CandidateJoining $record): bool => self::mayBeMarkedJoined($record))
             ->requiresConfirmation()
             // Owner, 2026-12-23: while the asset team has not said the assets are ready, the person joins only when
             // someone who may let a candidate go ahead gives the reason.
-            // Owner, 2026-12-26: nor before every step up to it is done, which the window then names instead.
-            ->modalDescription(fn (CandidateJoining $record): string|HtmlString|null => self::openSteps($record) ?? self::assetHold($record))
-            ->modalSubmitAction(fn (Action $action, CandidateJoining $record): Action|false => self::openSteps($record) === null ? $action : false)
-            ->schema(fn (CandidateJoining $record): array => self::openSteps($record) !== null ? [] : [
+            ->modalDescription(fn (CandidateJoining $record): ?string => self::assetHold($record))
+            ->schema(fn (CandidateJoining $record): array => [
                 // Owner, 2026-12-26: somebody who joined earlier than expected, or is marked a day late, keeps the real date.
                 DatePicker::make('joined_on')
                     ->label('Joined on')
@@ -254,17 +319,6 @@ class CandidateJoiningsTable
     }
 
     /**
-     * The steps still open before the person can be marked as joined, or null when there are none.
-     */
-    private static function openSteps(CandidateJoining $record): ?HtmlString
-    {
-        $open = app(JoiningSteps::class)->beforeJoining($record);
-
-        return $open === [] ? null : new HtmlString('Not yet. First:<ul class="mt-2 list-disc ps-5 text-start">'
-            .implode('', array_map(fn (string $line): string => '<li>'.e($line).'</li>', $open)).'</ul>');
-    }
-
-    /**
      * The date of the offer, and today where that is still to come.
      */
     private static function earliestJoiningDate(CandidateJoining $record): ?string
@@ -285,9 +339,17 @@ class CandidateJoiningsTable
             return null;
         }
 
-        return self::mayJoinWithoutAssets($record)
-            ? $hold.' You may still let the person join, with a reason.'
-            : $hold.' Wait for the asset team, or ask someone with the "Let a candidate go ahead" permission.';
+        return $hold.' You may still let the person join, with a reason.';
+    }
+
+    /**
+     * Every step before it is done, and the assets are ready or this person may let somebody join without them.
+     */
+    private static function mayBeMarkedJoined(CandidateJoining $record): bool
+    {
+        return $record->isToCome()
+            && ($record->assetRequest?->holdsJoining() !== true || self::mayJoinWithoutAssets($record))
+            && app(JoiningSteps::class)->beforeJoining($record) === [];
     }
 
     private static function mayJoinWithoutAssets(CandidateJoining $record): bool
@@ -455,7 +517,7 @@ class CandidateJoiningsTable
 
         Notification::make()
             ->title($successTitle)
-            ->body($handOverNext !== null && $handOverNext() ? 'Next: hand them over to HumIQ from the joining\'s page.' : null)
+            ->body($handOverNext !== null && $handOverNext() ? 'Next: hand them over to HumIQ.' : null)
             ->success()
             ->send();
     }
