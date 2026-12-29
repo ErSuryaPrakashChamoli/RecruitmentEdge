@@ -131,6 +131,19 @@ class ManageRecruitmentConfiguration extends Page implements HasForms
                                 ->label('Email urgent notices')
                                 ->helperText('Approvals, HumIQ corrections and interviews changed at short notice also go to the person\'s email address. Everything else stays under the bell.'),
                         ]),
+                    Section::make('Company webmail')
+                        ->description('Where the email icon beside a candidate opens a new email. If you change your mail server, change the link here. People can still choose another app for themselves.')
+                        ->schema([
+                            TextInput::make('company_webmail_name')
+                                ->label('Name')
+                                ->placeholder('Zimbra')
+                                ->maxLength(50),
+                            TextInput::make('company_webmail_link')
+                                ->label('New-email link')
+                                ->placeholder('https://mail.yourcompany.com/?client=advanced&view=compose&to={to}&subject={subject}&body={body}')
+                                ->helperText('Your webmail\'s address for a new email, with {to}, {subject} and {body} where those go. The example is for Zimbra: put your own mail address in place of mail.yourcompany.com. Leave empty if there is no company webmail.')
+                                ->maxLength(255),
+                        ]),
                     Section::make('Reason for this change')
                         ->description('Recorded in the setting history and the audit log. SLA and time-to-hire targets apply from now on; past periods keep the targets that were in force.')
                         ->schema([

@@ -169,3 +169,15 @@ test('a missing setting never caches the first caller\'s fallback', function ():
     expect(RecruitmentSetting::get('not_configured_anywhere', 5))->toBe(5)
         ->and(RecruitmentSetting::get('not_configured_anywhere', 7))->toBe(7);
 });
+
+test('an administrator sets the company webmail on the page, and a link that cannot work is refused', function (): void {
+    $page = fn (string $link) => Livewire::test(ManageRecruitmentConfiguration::class)
+        ->fillForm(['company_webmail_name' => 'Zimbra', 'company_webmail_link' => $link, 'change_reason' => 'Our mail server'])
+        ->call('save');
+
+    $page('https://mail.work.test/')->assertNotified('Configuration not saved');
+    expect(RecruitmentSetting::get('company_webmail_link'))->toBe('');
+
+    $page('https://mail.work.test/?view=compose&to={to}')->assertNotified('Recruitment configuration saved');
+    expect(RecruitmentSetting::get('company_webmail_link'))->toBe('https://mail.work.test/?view=compose&to={to}');
+});

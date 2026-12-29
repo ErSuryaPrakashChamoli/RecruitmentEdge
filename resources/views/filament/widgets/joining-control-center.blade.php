@@ -125,7 +125,7 @@
                             </div>
 
                             <div class="flex items-center gap-1">
-                                <livewire:candidate-contact :candidate-id="$candidate->id" :application-id="$joining->candidate_application_id" :key="'contact-'.$joining->id" />
+                                <livewire:candidate-contact :candidate-id="$candidate->id" :application-id="$joining->candidate_application_id" :settings="false" :key="'contact-'.$joining->id" />
                                 <x-filament::icon-button icon="heroicon-o-eye" label="View Candidate" tooltip="View Candidate" tag="a" :href="$this->candidateUrl($joining)" />
                             </div>
                         </div>

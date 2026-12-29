@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ContactApp;
 use App\Enums\EmployeeStatus;
 use App\Http\Controllers\PrivateFileController;
 use App\Models\Concerns\Auditable;
@@ -33,6 +34,9 @@ use Illuminate\Support\Facades\Storage;
     'contact_mobile',
     'contact_whatsapp',
     'contact_email',
+    'contact_call_app',
+    'contact_whatsapp_app',
+    'contact_email_app',
     'department_id',
     'designation_id',
     'location_id',
@@ -69,6 +73,9 @@ class Employee extends Model
     {
         return [
             'status' => EmployeeStatus::class,
+            'contact_call_app' => ContactApp::class,
+            'contact_whatsapp_app' => ContactApp::class,
+            'contact_email_app' => ContactApp::class,
             'date_of_joining' => 'date',
         ];
     }

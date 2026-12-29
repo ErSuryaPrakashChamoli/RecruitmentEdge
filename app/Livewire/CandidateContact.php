@@ -5,8 +5,10 @@ namespace App\Livewire;
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
 use App\Enums\ApplicationStatus;
+use App\Enums\ContactApp;
 use App\Filament\Pages\Profile;
 use App\Filament\Resources\Interviews\Tables\InterviewsTable;
+use App\Filament\Support\ContactDetailsFields;
 use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\User;
@@ -19,11 +21,14 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Support\Enums\Width;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -50,6 +55,12 @@ class CandidateContact extends Component implements HasActions, HasSchemas
     #[Locked]
     public bool $chips = false;
 
+    /**
+     * With the settings button after the icons; off in a list, where it would repeat on every row.
+     */
+    #[Locked]
+    public bool $settings = true;
+
     private ?Candidate $candidate = null;
 
     /**
@@ -73,6 +84,7 @@ class CandidateContact extends Component implements HasActions, HasSchemas
             ->modalSubmitActionLabel(fn (array $arguments): string => $this->channel($arguments) === ActivityType::Call ? 'Save' : 'Yes, save it')
             ->modalCancelActionLabel(fn (array $arguments): string => $this->channel($arguments) === ActivityType::Call ? 'I did not call' : 'No, not sent')
             ->schema(fn (array $arguments): array => [
+                ...($this->channel($arguments) === ActivityType::Call && $this->scansToCall() && $this->candidate() !== null ? [$this->callCode($this->candidate())] : []),
                 Radio::make('outcome')
                     ->label('What happened?')
                     ->options(collect(ActivityOutcome::cases())->mapWithKeys(fn (ActivityOutcome $outcome): array => [
@@ -114,13 +126,47 @@ class CandidateContact extends Component implements HasActions, HasSchemas
             });
     }
 
+    /**
+     * The code to call from one's own mobile, for those who do not log activities (contactMade asks the others as well).
+     */
+    public function scanToCallAction(): Action
+    {
+        return Action::make('scanToCall')
+            ->visible(fn (): bool => $this->scansToCall() && filled($this->candidate()?->mobile))
+            ->modalHeading(fn (): string => "Call {$this->candidate()?->full_name}")
+            ->modalWidth(Width::Large)
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Close')
+            ->schema(fn (): array => $this->candidate() !== null ? [$this->callCode($this->candidate())] : []);
+    }
+
+    /**
+     * The person's own details and apps, the same as in My Profile, where they are needed.
+     */
+    public function contactSettingsAction(): Action
+    {
+        return Action::make('contactSettings')
+            ->visible(fn (): bool => $this->user()->employee !== null)
+            ->modalHeading('My contact settings')
+            ->modalDescription('Only for you, and for every candidate. Change them here or in My Profile at any time.')
+            ->modalWidth(Width::ThreeExtraLarge)
+            ->modalSubmitActionLabel('Save')
+            ->fillForm(fn (): array => ContactDetailsFields::state($this->user()->employee))
+            ->schema(fn (): array => [Grid::make(['md' => 2])->schema(ContactDetailsFields::make())])
+            ->action(function (array $data): void {
+                $this->user()->employee->update(Arr::only($data, ContactDetailsFields::NAMES));
+
+                Notification::make()->title('Contact settings saved')->success()->send();
+            });
+    }
+
     public function render(): View
     {
         $candidate = $this->candidate();
         $links = [];
 
         foreach ($candidate === null ? [] : ActivityType::cases() as $channel) {
-            $url = app(RecruiterContact::class)->url($channel, $this->user(), $candidate, $this->visibleApplications()->first());
+            $url = app(RecruiterContact::class)->url($channel, $this->user(), $candidate, $this->visibleApplications()->first(), $this->onMobile());
 
             if ($url === null) {
                 continue;
@@ -142,13 +188,36 @@ class CandidateContact extends Component implements HasActions, HasSchemas
                     ActivityType::WhatsApp => 'chat-bubble-left-right',
                     ActivityType::Email => 'envelope',
                 },
-                'url' => $url,
+                // The code is in the window that opens, so there is nowhere to go.
+                'url' => $channel === ActivityType::Call && $this->scansToCall() ? null : $url,
                 // Webmail would otherwise open over this page, and the question with it.
-                'newTab' => $channel !== ActivityType::Call,
+                'newTab' => $channel !== ActivityType::Call && ! str_starts_with($url, 'whatsapp:'),
             ];
         }
 
-        return view('livewire.candidate-contact', ['links' => $links, 'canLog' => $links !== [] && $this->canLog()]);
+        return view('livewire.candidate-contact', ['links' => $links, 'canLog' => $links !== [] && $this->canLog(), 'showSettings' => $this->settings && $links !== [] && $this->user()->employee !== null]);
+    }
+
+    /**
+     * Whether a call starts with a code on the screen: the person's choice on a computer; on a mobile the phone dials.
+     */
+    private function scansToCall(): bool
+    {
+        return ! $this->onMobile() && app(RecruiterContact::class)->app($this->user()->employee, ActivityType::Call) === ContactApp::MobileScan;
+    }
+
+    private function onMobile(): bool
+    {
+        return preg_match('/Android|iPhone|iPad|iPod|Mobile/i', (string) request()->userAgent()) === 1;
+    }
+
+    private function callCode(Candidate $candidate): SchemaView
+    {
+        return SchemaView::make('filament.components.scan-to-call')->viewData([
+            'code' => app(RecruiterContact::class)->callCode($candidate),
+            'number' => $candidate->mobile,
+            'url' => 'tel:'.$candidate->mobile,
+        ]);
     }
 
     /**

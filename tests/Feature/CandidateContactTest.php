@@ -2,6 +2,7 @@
 
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\ContactApp;
 use App\Filament\Pages\Profile;
 use App\Filament\Resources\Candidates\CandidateResource;
 use App\Livewire\CandidateContact;
@@ -9,9 +10,11 @@ use App\Models\Candidate;
 use App\Models\CandidateApplication;
 use App\Models\Employee;
 use App\Models\RecruitmentDailyActivity;
+use App\Models\RecruitmentSetting;
 use App\Models\User;
 use App\Services\CandidateTimelineService;
 use App\Services\RecruiterContact;
+use chillerlan\QRCode\QRCode;
 use Database\Seeders\RolePermissionSeeder;
 use Livewire\Livewire;
 
@@ -78,7 +81,7 @@ test('the email link carries the subject and message, and an address cannot add 
 
 test('a call is saved with its outcome, for the person who made it, and shows in the timeline', function (): void {
     Livewire::test(CandidateContact::class, ['candidateId' => $this->candidate->id, 'applicationId' => $this->application->id])
-        ->assertSeeHtml('href="tel:9710000123"')
+        ->assertDontSeeHtml('href="tel:9710000123"')
         ->assertSeeHtml('mountAction')
         ->callAction('contactMade', data: ['outcome' => ActivityOutcome::Connected->value, 'remarks' => 'Will send the resume'], arguments: ['channel' => 'call'])
         ->assertDispatched('refresh-page');
@@ -126,7 +129,7 @@ test('without the permission to log activities the icons only open the apps', fu
     actingAs($this->user->fresh());
 
     Livewire::test(CandidateContact::class, ['candidateId' => $this->candidate->id, 'applicationId' => $this->application->id])
-        ->assertSeeHtml('href="tel:9710000123"')
+        ->assertSeeHtml("mountAction('scanToCall')")
         ->assertDontSeeHtml("mountAction('contactMade'")
         ->assertActionHidden('contactMade', ['channel' => 'call']);
 });
@@ -145,3 +148,82 @@ test('the candidate page shows the number and address as links', function (): vo
         ->assertSee('9710000123')
         ->assertSee('mailto:asha@example.com?subject=', false);
 });
+
+test('everyone chooses their own apps beside a candidate, and can change them again', function (): void {
+    $contact = Livewire::test(CandidateContact::class, ['candidateId' => $this->candidate->id, 'chips' => true])
+        ->callAction('contactSettings', data: ['contact_call_app' => 'computer_calling', 'contact_whatsapp_app' => 'whatsapp_web', 'contact_email_app' => 'gmail', 'contact_email' => 'ravi@work.test'])
+        ->assertHasNoErrors()
+        ->assertSeeHtml('href="tel:9710000123"')
+        ->assertSeeHtml('https://web.whatsapp.com/send?phone=919710000123')
+        ->assertSeeHtml('https://mail.google.com/mail/?authuser=ravi%40work.test');
+
+    $contact->callAction('contactSettings', data: ['contact_call_app' => 'mobile_scan', 'contact_whatsapp_app' => 'whatsapp_desktop'])
+        ->assertDontSeeHtml('href="tel:9710000123"')
+        ->assertSeeHtml('whatsapp://send?phone=919710000123');
+
+    $colleague = User::factory()->create(['employee_id' => Employee::factory()->create()->id])->employee;
+    expect(app(RecruiterContact::class)->app($colleague, ActivityType::WhatsApp))->toBe(ContactApp::WhatsAppAsk);
+});
+
+test('My Profile has the same choices', function (): void {
+    Livewire::test(Profile::class)
+        ->assertFormSet(['contact_call_app' => 'mobile_scan'])
+        ->fillForm(['contact_call_app' => 'computer_calling'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($this->recruiter->fresh()->contact_call_app)->toBe(ContactApp::ComputerCalling)
+        ->and($this->recruiter->fresh()->contact_email_app)->toBeNull();
+});
+
+test('an app of another channel is refused', function (): void {
+    Livewire::test(CandidateContact::class, ['candidateId' => $this->candidate->id])
+        ->callAction('contactSettings', data: ['contact_call_app' => 'gmail'])
+        ->assertHasFormErrors(['contact_call_app']);
+});
+
+test('the code on the screen dials the candidate, with the country code', function (): void {
+    $svg = base64_decode(explode(',', app(RecruiterContact::class)->callCode($this->candidate), 2)[1]);
+    $expected = (new QRCode)->addByteSegment('tel:+919710000123')->getQRMatrix();
+
+    expect($svg)->toContain('<svg')->toContain("0 0 {$expected->getSize()} {$expected->getSize()}");
+
+    Livewire::test(CandidateContact::class, ['candidateId' => $this->candidate->id])
+        ->mountAction('contactMade', ['channel' => 'call'])
+        ->assertMountedActionModalSeeHtml(['data:image/svg+xml;base64,', 'Call from this computer instead']);
+});
+
+test('on a mobile the phone dials at once', function (): void {
+    Livewire::withHeaders(['User-Agent' => 'Mozilla/5.0 (Linux; Android 15) Mobile Safari/537.36'])
+        ->test(CandidateContact::class, ['candidateId' => $this->candidate->id])
+        ->assertSeeHtml('href="tel:9710000123"');
+});
+
+test('the email icon opens the webmail set in the configuration, and follows it when it changes', function (): void {
+    $this->recruiter->update(['contact_email' => 'ravi@work.test']);
+    $contact = app(RecruiterContact::class);
+    $url = fn (): string => $contact->url(ActivityType::Email, $this->user->fresh(), $this->candidate, $this->application);
+
+    expect($url())->toStartWith('mailto:');
+
+    RecruitmentSetting::put('company_webmail_link', 'https://mail.work.test/?view=compose&to={to}&subject={subject}&body={body}');
+    $this->candidate->full_name = 'Asha & Rao';
+    expect($url())->toStartWith('https://mail.work.test/?view=compose&to=asha%40example.com&subject=')
+        ->toContain('&body=Hello%20Asha%20and%20Rao');
+
+    RecruitmentSetting::put('company_webmail_link', 'https://other.test/new?to={to}');
+    expect($url())->toBe('https://other.test/new?to=asha%40example.com');
+
+    $this->recruiter->update(['contact_email_app' => ContactApp::CompanyWebmail]);
+    RecruitmentSetting::put('company_webmail_link', '');
+    expect($url())->toStartWith('mailto:');
+});
+
+test('only a web address with a place for the candidate is taken as the webmail', function (string $link, bool $taken): void {
+    expect(RecruiterContact::isWebmailLink($link))->toBe($taken);
+})->with([
+    ['https://mail.work.test/?view=compose&to={to}', true],
+    ['https://mail.work.test/', false],
+    ['javascript:alert(1)//{to}', false],
+    ['https://{to}/', false],
+]);

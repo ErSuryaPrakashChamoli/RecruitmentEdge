@@ -22,7 +22,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/JoiningAssetService.php,app/Models/JoiningAssetRequest.php,app/Filament/Resources/JoiningAssetRequests/**,app/Services/Notices/AssetNotices.php,app/Listeners/NotifyAssetTeam*.php,app/Policies/JoiningAssetRequestPolicy.php,app/Filament/Widgets/JoinerAssetsOverview.php,app/Services/CandidateJoiningService.php,app/Filament/Pages/UpcomingJoiners.php,app/Filament/Pages/EmployeeAssets.php,app/Filament/Support/JoinerColumns.php | .ai/rules/joining-assets.md |
 | app/Services/Billing/Providers/** | .ai/rules/billing-providers.md |
 | app/Services/Billing/** | .ai/rules/billing.md |
-| app/Livewire/CandidateContact.php,app/Services/RecruiterContact.php,resources/views/livewire/candidate-contact.blade.php,app/Filament/Pages/Profile.php | .ai/rules/candidate-contact.md |
+| app/Livewire/CandidateContact.php,app/Services/RecruiterContact.php,resources/views/livewire/candidate-contact.blade.php,app/Filament/Pages/Profile.php,app/Enums/ContactApp.php,app/Filament/Support/ContactDetailsFields.php | .ai/rules/candidate-contact.md |
 | app/Services/CandidateJoiningService.php,app/Filament/Resources/CandidateJoinings/**,database/factories/CandidateJoiningFactory.php | .ai/rules/candidate-joinings-factories.md |
 | app/Models/Candidate.php,app/Services/CandidateSearchTerm.php,app/Filament/Resources/Candidates/** | .ai/rules/candidates.md |
 | docker-compose.yml,docker/**,app/Console/Commands/HeartbeatCheck.php,app/Services/WorkerHeartbeat.php,config/logging.php | .ai/rules/commands-services.md |
