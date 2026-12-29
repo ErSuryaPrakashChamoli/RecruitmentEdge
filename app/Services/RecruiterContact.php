@@ -12,6 +12,7 @@ use App\Models\User;
 use chillerlan\QRCode\Output\QRMarkupSVG;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
+use Illuminate\Support\Str;
 
 /**
  * How a person reaches a candidate from their own phone, WhatsApp and mailbox (owner, 2026-12-28). The links open the
@@ -22,6 +23,9 @@ use chillerlan\QRCode\QROptions;
  */
 class RecruiterContact
 {
+    /** What the wording of a ready message may contain. */
+    public const array PLACEHOLDERS = ['{candidate}', '{recruiter}', '{company}', '{position}', '{mobile}', '{whatsapp}', '{email}'];
+
     /**
      * The number or address the person said they use for this, or null. Without a WhatsApp number of its own it is the
      * work mobile.
@@ -122,25 +126,62 @@ class RecruiterContact
         };
     }
 
-    public function message(User $user, Candidate $candidate, ?CandidateApplication $application = null): string
+    /**
+     * The ready message: the person's wording for WhatsApp or for email, with the names and details put in. A line
+     * whose detail the person has not saved is left out.
+     */
+    public function message(User $user, Candidate $candidate, ?CandidateApplication $application = null, ActivityType $channel = ActivityType::WhatsApp): string
     {
-        $name = $this->nameOf($user);
-        $company = Branding::tenantName();
-        $position = $this->position($application);
         $mobile = $this->ownAddress($user, ActivityType::Call);
         $whatsApp = $this->ownAddress($user, ActivityType::WhatsApp);
-        $email = $this->ownAddress($user, ActivityType::Email);
 
-        $signature = array_filter([
-            'Regards,',
-            $name,
-            $company,
-            $mobile !== null ? 'Phone: '.$this->fullNumber($mobile) : null,
-            $whatsApp !== null && $whatsApp !== $mobile ? 'WhatsApp: '.$this->fullNumber($whatsApp) : null,
-            $email !== null ? "Email: {$email}" : null,
-        ]);
+        $details = [
+            '{candidate}' => $candidate->full_name,
+            '{recruiter}' => $this->nameOf($user),
+            '{company}' => Branding::tenantName(),
+            '{position}' => $this->position($application) ?? 'open',
+            '{mobile}' => $mobile !== null ? $this->fullNumber($mobile) : null,
+            '{whatsapp}' => $whatsApp !== null && $whatsApp !== $mobile ? $this->fullNumber($whatsApp) : null,
+            '{email}' => $this->ownAddress($user, ActivityType::Email),
+        ];
+        $missing = array_keys(array_filter($details, blank(...)));
 
-        return "Hello {$candidate->full_name},\n\nThis is {$name} from {$company}".($position !== null ? ", about the {$position} position" : '').".\n\n".implode("\n", $signature);
+        return collect(preg_split('/\R/', $this->wording($user->employee, $channel)))
+            ->reject(fn (string $line): bool => Str::contains($line, $missing))
+            ->map(fn (string $line): string => strtr($line, array_map(strval(...), $details)))
+            ->implode("\n");
+    }
+
+    /**
+     * What the person wrote for themselves (My Profile, or the settings beside the icons), else the company's wording.
+     */
+    public function wording(?Employee $employee, ActivityType $channel): string
+    {
+        $own = $channel === ActivityType::Email ? $employee?->contact_email_message : $employee?->contact_whatsapp_message;
+
+        return filled($own) ? trim($own) : $this->companyWording($channel);
+    }
+
+    /**
+     * The wording in Recruitment Configuration, else the standard one.
+     */
+    public function companyWording(ActivityType $channel): string
+    {
+        $setting = $channel === ActivityType::Email ? 'contact_email_message' : 'contact_whatsapp_message';
+
+        return trim((string) RecruitmentSetting::get($setting, '')) ?: RecruitmentSetting::DEFINITIONS[$setting]['default'];
+    }
+
+    /**
+     * Words in braces that message() does not know, and a candidate would read as they are.
+     *
+     * @return array<int, string>
+     */
+    public static function unknownPlaceholders(string $wording): array
+    {
+        preg_match_all('/\{[^{}]*\}/', $wording, $found);
+
+        return array_values(array_diff(array_unique($found[0]), self::PLACEHOLDERS));
     }
 
     private function whatsAppUrl(User $user, Candidate $candidate, ?CandidateApplication $application, bool $onMobile): ?string
@@ -169,7 +210,7 @@ class RecruiterContact
     {
         $position = $this->position($application);
         $subject = ($position !== null ? "{$position} position at " : 'Your profile with ').Branding::tenantName();
-        $message = $this->message($user, $candidate, $application);
+        $message = $this->message($user, $candidate, $application, ActivityType::Email);
         $body = str_replace("\n", "\r\n", $message);
         $to = rawurlencode($candidate->email);
         $own = $this->ownAddress($user, ActivityType::Email);

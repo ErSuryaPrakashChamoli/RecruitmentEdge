@@ -155,6 +155,12 @@ class RecruitmentSettingService
             throw new DomainException('The interview pass mark must be between 0% (none) and 100%.');
         }
 
+        $unknown = RecruiterContact::unknownPlaceholders($value('contact_whatsapp_message').$value('contact_email_message'));
+
+        if ($unknown !== []) {
+            throw new DomainException('The ready messages cannot use '.implode(', ', $unknown).'. Use only '.implode(', ', RecruiterContact::PLACEHOLDERS).'.');
+        }
+
         if (trim($value('company_webmail_link')) !== '' && ! RecruiterContact::isWebmailLink(trim($value('company_webmail_link')))) {
             throw new DomainException('The webmail link must start with https:// (or http://) and contain {to}, where the candidate\'s email address goes.');
         }

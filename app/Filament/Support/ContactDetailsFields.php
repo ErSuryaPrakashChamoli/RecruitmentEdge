@@ -5,7 +5,9 @@ namespace App\Filament\Support;
 use App\Enums\ActivityType;
 use App\Models\Employee;
 use App\Services\RecruiterContact;
+use Closure;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
 
@@ -20,6 +22,7 @@ class ContactDetailsFields
         'contact_call_app', 'contact_mobile',
         'contact_whatsapp_app', 'contact_whatsapp',
         'contact_email_app', 'contact_email',
+        'contact_whatsapp_message', 'contact_email_message',
     ];
 
     /**
@@ -46,11 +49,15 @@ class ContactDetailsFields
                 ->email()
                 ->maxLength(255)
                 ->helperText('The address you are signed in with there.'),
+            self::message('contact_whatsapp_message', 'My WhatsApp message', ActivityType::WhatsApp)
+                ->helperText('RMS fills in '.implode(', ', RecruiterContact::PLACEHOLDERS).'.'),
+            self::message('contact_email_message', 'My email message', ActivityType::Email)
+                ->helperText('Empty a box to go back to the company\'s message.'),
         ];
     }
 
     /**
-     * The saved details, with the usual app where none is chosen yet.
+     * The saved details, with the usual app and the company's message where the person has none of their own.
      *
      * @return array<string, mixed>
      */
@@ -63,7 +70,33 @@ class ContactDetailsFields
             'contact_call_app' => $contact->app($employee, ActivityType::Call)->value,
             'contact_whatsapp_app' => $contact->app($employee, ActivityType::WhatsApp)->value,
             'contact_email_app' => $contact->app($employee, ActivityType::Email)->value,
+            'contact_whatsapp_message' => $contact->wording($employee, ActivityType::WhatsApp),
+            'contact_email_message' => $contact->wording($employee, ActivityType::Email),
         ];
+    }
+
+    /**
+     * Unchanged, it is kept as "none of my own", so a later change of the company's message reaches the person too.
+     */
+    private static function message(string $name, string $label, ActivityType $channel): Textarea
+    {
+        return Textarea::make($name)
+            ->label($label)
+            ->rows(10)
+            ->maxLength(1000)
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                $unknown = RecruiterContact::unknownPlaceholders((string) $value);
+
+                if ($unknown !== []) {
+                    $fail('RMS cannot fill in '.implode(', ', $unknown).'. Use only '.implode(', ', RecruiterContact::PLACEHOLDERS).'.');
+                }
+            })
+            ->dehydrateStateUsing(function (?string $state) use ($channel): ?string {
+                $own = trim(str_replace("\r\n", "\n", (string) $state));
+                $company = str_replace("\r\n", "\n", app(RecruiterContact::class)->companyWording($channel));
+
+                return $own === '' || $own === $company ? null : $own;
+            });
     }
 
     private static function app(string $name, string $label, ActivityType $channel): Select

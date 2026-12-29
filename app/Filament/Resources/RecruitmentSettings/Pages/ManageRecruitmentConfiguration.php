@@ -4,6 +4,7 @@ namespace App\Filament\Resources\RecruitmentSettings\Pages;
 
 use App\Filament\Resources\RecruitmentSettings\RecruitmentSettingResource;
 use App\Models\RecruitmentSetting;
+use App\Services\RecruiterContact;
 use App\Services\RecruitmentSettingService;
 use DomainException;
 use Filament\Actions\Action;
@@ -130,6 +131,19 @@ class ManageRecruitmentConfiguration extends Page implements HasForms
                             Toggle::make('notification_email_urgent')
                                 ->label('Email urgent notices')
                                 ->helperText('Approvals, HumIQ corrections and interviews changed at short notice also go to the person\'s email address. Everything else stays under the bell.'),
+                        ]),
+                    Section::make('Ready messages to candidates')
+                        ->description('What is already written when somebody clicks the WhatsApp or email icon beside a candidate, for everyone who has not written their own message. RMS fills in '.implode(', ', RecruiterContact::PLACEHOLDERS).'. A line with a mobile, WhatsApp number or email the person has not saved is left out. Empty = the standard message.')
+                        ->columns(['md' => 2])
+                        ->schema([
+                            Textarea::make('contact_whatsapp_message')
+                                ->label('WhatsApp message')
+                                ->rows(12)
+                                ->maxLength(1000),
+                            Textarea::make('contact_email_message')
+                                ->label('Email message')
+                                ->rows(12)
+                                ->maxLength(1000),
                         ]),
                     Section::make('Company webmail')
                         ->description('Where the email icon beside a candidate opens a new email. If you change your mail server, change the link here. People can still choose another app for themselves.')

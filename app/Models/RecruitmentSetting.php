@@ -33,6 +33,11 @@ class RecruitmentSetting extends Model
     ];
 
     /**
+     * The standard ready message to a candidate; RecruiterContact::message() fills it in.
+     */
+    private const string CONTACT_MESSAGE = "Hello {candidate},\n\nThis is {recruiter} from {company}, about the {position} position.\n\nRegards,\n{recruiter}\n{company}\nPhone: {mobile}\nWhatsApp: {whatsapp}\nEmail: {email}";
+
+    /**
      * Every typed business-rule setting the application reads, with the same default each reader
      * falls back to. The single source of truth for the Recruitment Configuration page and
      * RecruitmentReferenceDataSeeder — keep a reader's fallback default and this entry in sync.
@@ -67,6 +72,8 @@ class RecruitmentSetting extends Model
         'notification_recruiter_shortfall_percent' => ['type' => 'int', 'group' => 'notifications', 'default' => 70, 'description' => 'Achievement % below which a recruiter or team is underperforming'],
         'notification_recruiter_critical_shortfall_percent' => ['type' => 'int', 'group' => 'notifications', 'default' => 50, 'description' => 'Achievement % below which underperformance escalates to the manager'],
         'notification_email_urgent' => ['type' => 'bool', 'group' => 'notifications', 'default' => true, 'description' => 'Urgent notices (approvals, HumIQ corrections, interviews changed at short notice) also go by email'],
+        'contact_whatsapp_message' => ['type' => 'string', 'group' => 'contact', 'default' => self::CONTACT_MESSAGE, 'description' => 'Ready WhatsApp message to a candidate'],
+        'contact_email_message' => ['type' => 'string', 'group' => 'contact', 'default' => self::CONTACT_MESSAGE, 'description' => 'Ready email to a candidate'],
         'company_webmail_name' => ['type' => 'string', 'group' => 'contact', 'default' => '', 'description' => 'Name of the company webmail people write to candidates from'],
         'company_webmail_link' => ['type' => 'string', 'group' => 'contact', 'default' => '', 'description' => 'New-email link of the company webmail, with {to}, {subject} and {body}; empty = none'],
     ];

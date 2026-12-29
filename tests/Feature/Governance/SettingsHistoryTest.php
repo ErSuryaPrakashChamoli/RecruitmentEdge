@@ -181,3 +181,13 @@ test('an administrator sets the company webmail on the page, and a link that can
     $page('https://mail.work.test/?view=compose&to={to}')->assertNotified('Recruitment configuration saved');
     expect(RecruitmentSetting::get('company_webmail_link'))->toBe('https://mail.work.test/?view=compose&to={to}');
 });
+
+test('a ready message with a word RMS cannot fill in is refused', function (): void {
+    $page = fn (string $message) => Livewire::test(ManageRecruitmentConfiguration::class)
+        ->fillForm(['contact_whatsapp_message' => $message, 'change_reason' => 'Our wording'])
+        ->call('save');
+
+    $page('Hello {candidat}')->assertNotified('Configuration not saved');
+    $page('Hello {candidate}')->assertNotified('Recruitment configuration saved');
+    expect(RecruitmentSetting::get('contact_whatsapp_message'))->toBe('Hello {candidate}');
+});

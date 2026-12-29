@@ -227,3 +227,45 @@ test('only a web address with a place for the candidate is taken as the webmail'
     ['javascript:alert(1)//{to}', false],
     ['https://{to}/', false],
 ]);
+
+test('the ready messages use the company\'s own wording, one for WhatsApp and one for email', function (): void {
+    RecruitmentSetting::put('contact_whatsapp_message', "Namaste {candidate}, {recruiter} here about {position}.\r\nCall me: {mobile}\r\nThank you");
+    $contact = app(RecruiterContact::class);
+    $position = $this->application->requisition->designation->name;
+
+    expect($contact->message($this->user, $this->candidate, $this->application))->toBe("Namaste Asha Rao, Ravi Kumar here about {$position}.\nThank you")
+        ->and($contact->url(ActivityType::WhatsApp, $this->user, $this->candidate, $this->application))->toContain('text=Namaste%20Asha%20Rao')
+        ->and($contact->url(ActivityType::Email, $this->user, $this->candidate, $this->application))->toContain('body=Hello%20Asha%20Rao');
+
+    $this->recruiter->update(['contact_mobile' => '9876543210']);
+    expect($contact->message($this->user->fresh(), $this->candidate, $this->application))->toContain('Call me: +919876543210');
+
+    RecruitmentSetting::put('contact_whatsapp_message', '');
+    expect($contact->message($this->user, $this->candidate))->toContain('Hello Asha Rao', 'about the open position');
+});
+
+test('every recruiter writes their own message, and the others keep the company\'s', function (): void {
+    $contact = app(RecruiterContact::class);
+    $colleague = User::factory()->create(['employee_id' => Employee::factory()->create()->id]);
+    $icons = fn () => Livewire::test(CandidateContact::class, ['candidateId' => $this->candidate->id]);
+
+    $icons()->callAction('contactSettings', data: ['contact_whatsapp_message' => 'Hi {candidate}, Ravi here!'])
+        ->assertHasNoErrors()
+        ->assertSeeHtml('text=Hi%20Asha%20Rao%2C%20Ravi%20here%21');
+
+    expect($contact->message($colleague, $this->candidate))->toStartWith('Hello Asha Rao')
+        ->and($this->recruiter->fresh()->contact_email_message)->toBeNull();
+
+    $icons()->callAction('contactSettings', data: ['contact_whatsapp_message' => 'Hi {name}'])->assertHasFormErrors(['contact_whatsapp_message']);
+
+    $icons()->callAction('contactSettings', data: ['contact_whatsapp_message' => ''])->assertHasNoErrors();
+    expect($contact->message($this->user->fresh(), $this->candidate))->toStartWith('Hello Asha Rao');
+});
+
+test('saving the contact settings untouched keeps following the company\'s message', function (): void {
+    Livewire::test(Profile::class)->call('save')->assertHasNoFormErrors();
+    RecruitmentSetting::put('contact_whatsapp_message', 'New wording for {candidate}');
+
+    expect($this->recruiter->fresh()->contact_whatsapp_message)->toBeNull()
+        ->and(app(RecruiterContact::class)->message($this->user->fresh(), $this->candidate))->toBe('New wording for Asha Rao');
+});

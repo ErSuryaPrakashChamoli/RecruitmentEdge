@@ -37,6 +37,8 @@ use Illuminate\Support\Facades\Storage;
     'contact_call_app',
     'contact_whatsapp_app',
     'contact_email_app',
+    'contact_whatsapp_message',
+    'contact_email_message',
     'department_id',
     'designation_id',
     'location_id',
