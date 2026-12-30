@@ -10,6 +10,7 @@ use App\Filament\Resources\CandidateJoinings\Pages\ViewCandidateJoining;
 use App\Mail\CandidatePreboardingLink;
 use App\Models\AuditLog;
 use App\Models\CandidateDocument;
+use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\CandidateOnboardingDetail;
 use App\Models\CandidatePortalAccount;
@@ -24,6 +25,7 @@ use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\OfferService;
 use App\Services\OnboardingSections;
+use Database\Factories\CandidateInformationSheetFactory;
 use Database\Factories\CandidateOnboardingDetailFactory;
 use Database\Factories\HumiqCatalogueFactory;
 use Illuminate\Support\Arr;
@@ -313,6 +315,50 @@ describe('the hand-over', function (): void {
         $onboarding = HumiqWorld::sentEvents()[0]['data']['onboarding'];
 
         expect($onboarding['personal']['is_fresher'])->toBeTrue()->and($onboarding)->not->toHaveKey('previous_employment');
+    });
+
+    test('a fresher who passed over the "first job" tick is not asked for an experience letter', function (?bool $formSaysFresher, ?float $years, bool $isFresher): void {
+        $joining = HumiqWorld::readyForHandover();
+        $candidate = $joining->candidateApplication->candidate;
+        $candidate->update(['total_experience' => $years, 'relevant_experience' => null, 'current_salary' => null]);
+        onboardingChange($joining, ['is_fresher' => false, 'previous_employment' => []]);
+        CandidateDocument::query()->where('document_type', DocumentType::ExperienceLetter)->delete();
+
+        if ($formSaysFresher !== null) {
+            $details = CandidateInformationSheetFactory::details('Asha Verma', '9810000001', 'asha.verma@example.com');
+            CandidateInformationSheet::factory()->received()->create(['candidate_id' => $candidate->id,
+                'details_encrypted' => $formSaysFresher ? [...$details, 'is_fresher' => true, 'employment' => [], 'references' => []] : $details]);
+        }
+
+        $onboarding = app(CandidateOnboardingService::class);
+        $asksForLetter = collect($onboarding->documentPlaces($candidate->fresh()))->pluck('type')->contains(DocumentType::ExperienceLetter);
+        $missing = $onboarding->missing($candidate->fresh(), ['previous_employment', OnboardingSections::DOCUMENTS]);
+
+        expect($asksForLetter)->toBe(! $isFresher)->and($missing === [])->toBe($isFresher);
+
+        $this->actingAs($this->humiq->admin);
+        Livewire::test(OnboardingDetails::class, ['record' => $joining->getRouteKey()])->assertSchemaStateSet(['is_fresher' => $isFresher]);
+
+        if ($isFresher) {
+            app(HumiqHandovers::class)->handOver($joining->fresh(), $this->humiq->admin);
+            expect(HumiqWorld::sentEvents()[0]['data']['onboarding']['personal']['is_fresher'])->toBeTrue();
+        }
+    })->with([
+        'their information form says fresher' => [true, null, true],
+        'their information form says experienced' => [false, 0.0, false],
+        'no form, their record says no experience' => [null, 0.0, true],
+        'no form, their record says two years' => [null, 2.0, false],
+        'nothing is known' => [null, null, false],
+    ]);
+
+    test('an employer in the joining details counts more than an earlier "fresher"', function (): void {
+        $joining = HumiqWorld::readyForHandover();
+        $candidate = $joining->candidateApplication->candidate;
+        $candidate->update(['total_experience' => 0, 'relevant_experience' => null, 'current_salary' => null]);
+        CandidateDocument::query()->where('document_type', DocumentType::ExperienceLetter)->delete();
+
+        expect(app(CandidateOnboardingService::class)->missing($candidate->fresh(), [OnboardingSections::DOCUMENTS]))
+            ->toBe([OnboardingSections::DOCUMENTS => ['Experience or relieving letter']]);
     });
 
     test('HumIQ receives every detail, the employment details under its own codes, and never bank details', function (): void {

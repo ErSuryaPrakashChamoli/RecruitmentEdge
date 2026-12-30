@@ -7,6 +7,7 @@ use App\Models\Candidate;
 use App\Rules\MobileNumber;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Metrics\MetricPeriod;
+use App\Services\SalaryApprovals\SalaryProofs;
 use Closure;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
@@ -314,6 +315,23 @@ final class OnboardingSections
     }
 
     /**
+     * Whether this is the person's first job, so that no employer and no letter from one is asked for. The tick on the
+     * joining form is easily passed over, and left empty it is kept as "no": without it or an employer in the details,
+     * what they said earlier counts (their information form, else their record). Nothing known: not a fresher.
+     *
+     * @param  array<string, mixed>  $details
+     */
+    public static function isFresher(Candidate $candidate, array $details): bool
+    {
+        return match (true) {
+            (bool) ($details['is_fresher'] ?? false) => true,
+            ($details['previous_employment'] ?? []) !== [] => false,
+            SalaryProofs::hasWorkedBefore($candidate) => false,
+            default => $candidate->total_experience !== null || $candidate->informationSheets()->exists(),
+        };
+    }
+
+    /**
      * What HR still needs, by section: nothing for a section not in $required or complete.
      *
      * @param  array<string, mixed>  $details
@@ -323,7 +341,7 @@ final class OnboardingSections
      */
     public static function missing(Candidate $candidate, array $details, array $documents, array $required): array
     {
-        $fresher = (bool) ($details['is_fresher'] ?? false);
+        $fresher = self::isFresher($candidate, $details);
         $missing = [];
 
         foreach (array_intersect(array_keys(self::LABELS), $required) as $section) {

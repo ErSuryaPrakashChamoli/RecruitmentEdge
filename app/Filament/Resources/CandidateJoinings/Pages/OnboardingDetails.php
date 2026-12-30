@@ -122,7 +122,8 @@ class OnboardingDetails extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $joining = $this->joining();
-        $details = app(CandidateOnboardingService::class)->of($joining->candidateApplication->candidate)->details();
+        $candidate = $joining->candidateApplication->candidate;
+        $details = app(CandidateOnboardingService::class)->of($candidate)->details();
         $address = (array) ($details['address'] ?? []);
 
         return [
@@ -132,7 +133,7 @@ class OnboardingDetails extends EditRecord
             'personal' => $details['personal'] ?? OnboardingSections::startingValues('personal'),
             'address' => ['current' => $address['current'] ?? OnboardingSections::startingValues('address'), 'permanent' => $address['permanent'] ?? OnboardingSections::startingValues('address')],
             'same_address' => array_filter($address['current'] ?? []) !== [] && $address['current'] == ($address['permanent'] ?? null),
-            'is_fresher' => (bool) ($details['is_fresher'] ?? false),
+            'is_fresher' => OnboardingSections::isFresher($candidate, $details),
         ];
     }
 

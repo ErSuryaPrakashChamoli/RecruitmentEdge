@@ -72,7 +72,7 @@ class PreboardingController extends Controller
         return view('portal.preboarding.section', [
             'page' => $section,
             'sections' => self::PAGES[$section],
-            'details' => $details,
+            'details' => [...$details, 'is_fresher' => OnboardingSections::isFresher($account->candidate, $details)],
             'rows' => max(1, min(OnboardingSections::MAX_ROWS, $request->integer('rows', 1))),
             'position' => array_search($section, array_keys(self::PAGES), true) + 1,
             'of' => count(self::PAGES),

@@ -405,7 +405,7 @@ class CandidateOnboardingService
     {
         return OnboardingSections::documentPlaces(
             $this->documentTypes($candidate),
-            (bool) ($this->of($candidate)->details()['is_fresher'] ?? false),
+            OnboardingSections::isFresher($candidate, $this->of($candidate)->details()),
             in_array(OnboardingSections::DOCUMENTS, $this->requiredSections(), true),
         );
     }
