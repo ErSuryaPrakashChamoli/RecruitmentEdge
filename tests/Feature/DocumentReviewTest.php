@@ -91,6 +91,7 @@ function sendBackForReview(DocumentType ...$types): void
 
 test('wrong documents are kept without a word to the candidate, then sent back together in one email', function (): void {
     [$id, $address, $education, $experience] = CandidateDocument::query()->orderBy('id')->get()->all();
+    documentForReview(DocumentType::SalarySlip);
 
     documentReviewTable()
         ->assertActionHidden(TestAction::make('sendBack')->table())
@@ -99,7 +100,7 @@ test('wrong documents are kept without a word to the candidate, then sent back t
         ->callAction(TestAction::make('notCorrect')->table($experience), ['reason' => 'The last page is missing'])
         ->assertActionHasLabel(TestAction::make('sendBack')->table(), 'Send back 2 documents')
         ->mountAction(TestAction::make('sendBack')->table())
-        ->assertMountedActionModalSee(['Address Proof: The bill is too old', 'Experience Letter: The last page is missing', 'One other document is not checked yet.']);
+        ->assertMountedActionModalSee(['Address Proof: The bill is too old', 'Experience Letter: The last page is missing', '2 other documents are not checked yet.']);
 
     Mail::assertNothingQueued();
     expect($address->fresh())->status->toBe(DocumentStatus::Submitted)->rejection_reason->toBeNull();
@@ -109,6 +110,7 @@ test('wrong documents are kept without a word to the candidate, then sent back t
     Mail::queued(CandidatePreboardingLink::class)->sole()
         ->assertSeeInHtml('Address Proof: The bill is too old')->assertSeeInHtml('Experience Letter: The last page is missing')
         ->assertDontSeeInHtml('ID Proof')->assertDontSeeInHtml('Education Certificate');
+    documentReviewTable()->assertSee('Waiting for a new copy: Address Proof, Experience Letter.')->assertDontSee('Still missing:');
     expect($address->fresh())->status->toBe(DocumentStatus::Rejected)->rejection_reason->toBe('The bill is too old')->send_back_reason->toBeNull()
         ->and($id->fresh()->status)->toBe(DocumentStatus::Verified)
         ->and($education->fresh()->status)->toBe(DocumentStatus::Submitted)
@@ -128,6 +130,7 @@ test('a document found right after all is no longer sent back', function (): voi
 
 test('another document of the same kind does not stand in for the one sent back: the joining waits for the new copy', function (): void {
     documentForReview(DocumentType::EducationCertificate, 'second.pdf');
+    $this->travel(1)->minutes();
     sendBackForReview(DocumentType::EducationCertificate);
     $verification = app(JoiningVerificationService::class);
     CandidateDocument::query()->where('status', DocumentStatus::Submitted)->get()->each(fn (CandidateDocument $document) => $verification->verifyDocument($document, $this->user));

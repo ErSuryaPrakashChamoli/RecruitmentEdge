@@ -353,11 +353,12 @@ class DocumentsRelationManager extends RelationManager
     }
 
     /**
-     * How many documents that have to be verified are neither verified nor found wrong.
+     * How many of the documents on the list are neither verified nor found wrong, those that stay in RMS among them.
      */
     private static function unchecked(?Candidate $candidate): int
     {
-        return $candidate === null ? 0 : app(JoiningVerificationService::class)->waitingDocuments($candidate)->whereNull('send_back_reason')->count();
+        return $candidate === null ? 0 : CandidateDocument::query()->where('candidate_id', $candidate->id)->whereNotNull('file_path')->whereNull('send_back_reason')
+            ->where(fn (Builder $query) => $query->whereNull('status')->orWhereNotIn('status', [DocumentStatus::Verified, DocumentStatus::Rejected]))->count();
     }
 
     private static function actor(): User

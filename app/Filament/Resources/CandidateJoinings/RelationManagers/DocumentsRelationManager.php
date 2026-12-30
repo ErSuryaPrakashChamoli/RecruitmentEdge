@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CandidateJoinings\RelationManagers;
 
 use App\Enums\DocumentCategory;
 use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Filament\Actions\OpenFileAction;
 use App\Filament\Resources\Candidates\RelationManagers\DocumentsRelationManager as CandidateDocumentsRelationManager;
 use App\Models\Candidate;
@@ -94,7 +95,8 @@ class DocumentsRelationManager extends RelationManager
     }
 
     /**
-     * What the candidate has not given yet, and that it may be inside a file nobody has sorted.
+     * What was sent back and has not come again, what the candidate has not given yet, and that this may be inside a file
+     * nobody has sorted.
      */
     private static function stillMissing(CandidateJoining $joining): ?string
     {
@@ -104,11 +106,14 @@ class DocumentsRelationManager extends RelationManager
             ? $onboarding->missing($candidate, [OnboardingSections::DOCUMENTS])[OnboardingSections::DOCUMENTS] ?? []
             : [];
 
-        if ($missing === []) {
-            return null;
-        }
+        $awaited = $candidate !== null ? $onboarding->awaitedCopies($candidate) : [];
+        $missing = array_diff($missing, array_map(fn (DocumentType $type): string => $type->category()->label(), $awaited));
 
-        return 'Still missing: '.implode(', ', $missing).'.'.($onboarding->filesToSort($joining) > 0
-            ? ' They may be inside a file sent as "Resume" or "Other": open it, then use "Sort documents".' : '');
+        return implode(' ', array_filter([
+            $awaited !== [] ? CandidateOnboardingService::awaitedLine($awaited) : null,
+            $missing !== [] ? 'Still missing: '.implode(', ', $missing).'.' : null,
+            $missing !== [] && $onboarding->filesToSort($joining) > 0
+                ? 'They may be inside a file sent as "Resume" or "Other": open it, then use "Sort documents".' : null,
+        ])) ?: null;
     }
 }

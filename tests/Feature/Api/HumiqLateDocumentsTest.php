@@ -73,7 +73,7 @@ test('a letter verified after HumIQ marked the person as joined is told to whoev
 
     app(JoiningVerificationService::class)->verifyDocument($letter, $recruiter);
 
-    expect($this->humiq->admin->notifications()->get()->pluck('data.title')->all())->toContain('HumIQ has not got every document');
+    expect($this->humiq->admin->notifications()->get()->pluck('data.title')->all())->toContain('[Joining] HumIQ has not got every document');
     actingAs($this->humiq->admin);
     Livewire::test(ViewCandidateJoining::class, ['record' => $this->joining->id])
         ->assertSee('HumIQ has not received: Experience Letter.')
@@ -151,7 +151,7 @@ test('RMS hears from HumIQ which file did not arrive, and why', function (HumiqH
 
     expect($sent->fresh())->humiq_transfer->toBe('failed')->humiq_problem->toBe('The file is too large.')
         ->and(owedToHumiq($handover))->toBe(['Experience Letter'])
-        ->and($this->humiq->admin->notifications()->get()->pluck('data.title')->all())->toContain('HumIQ has not got every document');
+        ->and($this->humiq->admin->notifications()->get()->pluck('data.title')->all())->toContain('[Joining] HumIQ has not got every document');
 
     $answer = ['transfer' => 'stored', 'humiq_status' => 'pending', 'problem' => null] + $answer;
     app(HumiqReconciliation::class)->reconcile($handover->id);
