@@ -415,8 +415,8 @@ class OfferForm
                     ->label('Signed copy of the letter')
                     ->state(fn (?Offer $record): ?string => match ($acceptance($record)?->signed_letter_status) {
                         OfferAcceptance::READY => 'Ready. Use "Download signed letter".',
-                        OfferAcceptance::PENDING => 'Being made. It is ready in a few minutes.',
-                        OfferAcceptance::FAILED => 'Could not be made. The acceptance and the signature are kept.',
+                        OfferAcceptance::PENDING => 'Being made. It is ready in a few minutes; if not, use "Make Signed Letter".',
+                        OfferAcceptance::FAILED => 'Could not be made. The acceptance and the signature are kept: use "Make Signed Letter".',
                         OfferAcceptance::UNAVAILABLE => 'None: the letter was sent before letters could be signed online.',
                         default => null,
                     }),

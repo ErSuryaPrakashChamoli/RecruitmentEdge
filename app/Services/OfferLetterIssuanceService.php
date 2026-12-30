@@ -400,6 +400,22 @@ class OfferLetterIssuanceService
     }
 
     /**
+     * Has a signed copy that is missing made once more, for staff who need it: one that could not be made, or one nobody
+     * makes because no worker runs and the candidate does not open their page again.
+     */
+    public function signAgain(OfferAcceptance $acceptance): void
+    {
+        if (! $acceptance->awaitsSignedLetter()) {
+            return;
+        }
+
+        $acceptance->update(['signed_letter_status' => OfferAcceptance::PENDING, 'error' => null]);
+        AuditLog::record($acceptance->offer, 'offer_letter_signing_restarted', null, ['offer_acceptance_id' => $acceptance->id, 'revision' => $acceptance->revision]);
+
+        $this->signSoon($acceptance->id);
+    }
+
+    /**
      * Makes the signed copy now: the work of a page after it is sent. A failure is kept as on the queue; the acceptance stands.
      */
     public function signNow(int $acceptanceId): void

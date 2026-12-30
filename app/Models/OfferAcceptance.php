@@ -46,6 +46,22 @@ class OfferAcceptance extends Model
     }
 
     /**
+     * The candidate's acceptance of the offer, or null when they did not sign it online.
+     */
+    public static function latestOf(Offer $offer): ?self
+    {
+        return self::query()->where('offer_id', $offer->id)->latest('id')->first();
+    }
+
+    /**
+     * Whether the signed copy is still to be made, or could not be made: it can be made again from what was kept.
+     */
+    public function awaitsSignedLetter(): bool
+    {
+        return in_array($this->signed_letter_status, [self::PENDING, self::FAILED], true);
+    }
+
+    /**
      * The signed copy, or null while it is not made or when it no longer matches its recorded hash.
      */
     public function signedLetter(): ?string

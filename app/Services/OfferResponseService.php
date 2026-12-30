@@ -339,7 +339,7 @@ class OfferResponseService
      */
     public function acceptanceOf(Offer $offer): ?OfferAcceptance
     {
-        return OfferAcceptance::query()->where('offer_id', $offer->id)->latest('id')->first();
+        return OfferAcceptance::latestOf($offer);
     }
 
     /**

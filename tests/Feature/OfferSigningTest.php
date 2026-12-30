@@ -458,6 +458,27 @@ describe('a Word letter', function (): void {
         $this->get(app(OfferResponseService::class)->link($offer))->assertDontSee('not ready to download yet');
     });
 
+    test('that could not be signed is signed again by staff', function (): void {
+        Queue::fake([ConvertOfferLetterJob::class, MakeSignedOfferLetterJob::class]);
+        convertingWordLetters();
+        $offer = releasedForSigning(wordLetterToSign(['Dear ${candidate_name},']));
+        app()->call([new ConvertOfferLetterJob(OfferLetterConversion::query()->sole()->id), 'handle']);
+        openLetterToSign($offer);
+        signTheOffer($offer);
+        $acceptance = OfferAcceptance::query()->sole();
+        (new MakeSignedOfferLetterJob($acceptance->id))->failed(new RuntimeException('soffice crashed'));
+        config(['queue.default' => 'database']);
+        actingAs($this->chro, 'web');
+
+        Livewire::test(ViewOffer::class, ['record' => $offer->getRouteKey()])
+            ->assertActionHidden('downloadSignedLetter')
+            ->callAction('makeSignedLetter');
+        app(DeferredCallbackCollection::class)->invoke();
+
+        expect($acceptance->fresh()->signed_letter_status)->toBe(OfferAcceptance::READY);
+        Livewire::test(ViewOffer::class, ['record' => $offer->getRouteKey()])->assertActionHidden('makeSignedLetter')->assertActionVisible('downloadSignedLetter');
+    });
+
     test('that could not be signed keeps the acceptance and the signature', function (): void {
         Queue::fake([ConvertOfferLetterJob::class, MakeSignedOfferLetterJob::class]);
         convertingWordLetters();

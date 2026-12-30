@@ -17,6 +17,7 @@ class ViewOffer extends ViewRecord
             OffersTable::sendOfferLinkAction(),
             OffersTable::copyOfferLinkAction(),
             OffersTable::downloadSignedLetterAction(),
+            OffersTable::makeSignedLetterAction(),
             EditAction::make(),
         ];
     }

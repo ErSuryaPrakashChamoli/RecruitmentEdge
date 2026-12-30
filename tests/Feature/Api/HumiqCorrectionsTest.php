@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\CandidateStage;
+use App\Enums\HumiqEventType;
 use App\Enums\HumiqHandoverStatus;
 use App\Enums\IntegrationOutboxStatus;
 use App\Enums\JoiningStatus;
@@ -15,9 +16,15 @@ use App\Models\CandidateInformationSheet;
 use App\Models\CandidateJoining;
 use App\Models\CandidateOnboardingDetail;
 use App\Models\HumiqHandover;
+use App\Models\IntegrationOutboxEvent;
+use App\Models\Offer;
+use App\Models\OfferAcceptance;
+use App\Models\OfferLetter;
 use App\Models\User;
 use App\Services\Integrations\Humiq\HumiqCorrections;
+use App\Services\Integrations\Humiq\HumiqDocuments;
 use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\Integrations\Humiq\HumiqSignedLetters;
 use App\Services\JoiningSteps;
 use App\Services\NextBestAction\NextBestActionService;
 use App\Services\RecruitmentActionCenterService;
@@ -46,6 +53,23 @@ function sendBackIdProof(object $humiq): HumiqHandover
     HumiqWorld::postFixture($humiq->connection, 'document.correction_requested')->assertStatus(202);
 
     return $handover->fresh();
+}
+
+function issuedLetterForHumiq(Offer $offer): OfferLetter
+{
+    Storage::disk('local')->put('humiq-fixture/letter.pdf', '%PDF-1.4 as sent');
+
+    return OfferLetter::factory()->create(['offer_id' => $offer->id, 'file_path' => 'humiq-fixture/letter.pdf', 'sha256' => hash('sha256', '%PDF-1.4 as sent')]);
+}
+
+function signedLetterForHumiq(Offer $offer, ?OfferLetter $letter = null): OfferAcceptance
+{
+    Storage::disk('local')->put('humiq-fixture/signed.pdf', '%PDF-1.4 signed by Asha');
+
+    return OfferAcceptance::factory()->create([
+        'offer_id' => $offer->id, 'offer_letter_id' => ($letter ?? issuedLetterForHumiq($offer))->id, 'signed_letter_status' => OfferAcceptance::READY,
+        'signed_letter_path' => 'humiq-fixture/signed.pdf', 'signed_letter_sha256' => hash('sha256', '%PDF-1.4 signed by Asha'),
+    ]);
 }
 
 test('the joining and the candidate show what HumIQ waits for until the new copy was sent', function (): void {
@@ -228,6 +252,80 @@ test('after the hand-over RMS has nothing left to do, until HumIQ needs it once 
     'the send failed' => [fn (HumiqHandover $handover) => $handover->outboxEvent->forceFill(['status' => IntegrationOutboxStatus::Failed])->save()],
     'the details were verified again' => [fn () => CandidateOnboardingDetail::query()->sole()->update(['details_verified_at' => now()])],
     'a new document was verified' => [fn (HumiqHandover $handover) => HumiqWorld::uploadIdProof($handover, 'newer copy')->update(['verified_at' => now()])],
+]);
+
+// Owner, 2026-12-30: HumIQ's admin found the "signed offer letter" without the candidate's signature.
+test('HumIQ gets the copy of the offer letter the candidate signed, under a name of its own', function (): void {
+    $joining = HumiqWorld::readyForHandover();
+    $signed = signedLetterForHumiq($joining->offer);
+
+    $handover = app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin);
+
+    $letter = $handover->outboxEvent->documentTransfers()->where('document_type', 'offer_letter')->sole();
+    expect($letter->file_name)->toBe('signed-offer-letter.pdf')
+        ->and($letter->sha256)->toBe($signed->signed_letter_sha256);
+    $this->get(app(HumiqDocuments::class)->url($letter))->assertOk()->assertStreamedContent('%PDF-1.4 signed by Asha');
+    expect(app(HumiqSignedLetters::class)->isOwed($joining->fresh()))->toBeFalse();
+});
+
+test('somebody handed over with the unsigned letter gets the signed one sent on its own, even once HumIQ marked them as joined', function (bool $isJoined, bool $byCommand): void {
+    $joining = HumiqWorld::readyForHandover();
+    $letter = issuedLetterForHumiq($joining->offer);
+    $handover = app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin);
+    expect($handover->outboxEvent->documentTransfers()->where('document_type', 'offer_letter')->sole()->sha256)->toBe($letter->sha256);
+    $signed = signedLetterForHumiq($joining->offer, $letter);
+    $handover->forceFill(['status' => $isJoined ? HumiqHandoverStatus::Joined : HumiqHandoverStatus::Upcoming])->save();
+    actingAs($this->humiq->admin);
+    $page = fn () => Livewire::test(ViewCandidateJoining::class, ['record' => $joining->id]);
+
+    $byCommand
+        ? $this->artisan('humiq:send-signed-letters')->expectsOutputToContain('Sent 1 signed letter(s)')->assertSuccessful()
+        : $page()->callAction('sendSignedLetterToHumiq')->assertNotified('Signed letter sent to HumIQ');
+
+    $event = IntegrationOutboxEvent::query()->latest('id')->first();
+    $transfer = $event->documentTransfers()->sole();
+    expect($event->event_type)->toBe(HumiqEventType::CandidateHandedOver)
+        ->and($transfer->file_name)->toBe('signed-offer-letter.pdf')->and($transfer->sha256)->toBe($signed->signed_letter_sha256)
+        ->and($handover->fresh()->only(['reference', 'times_sent', 'outbox_event_id', 'status']))->toBe($handover->only(['reference', 'times_sent', 'outbox_event_id', 'status']));
+    $page()->assertActionHidden('sendSignedLetterToHumiq');
+    $this->artisan('humiq:send-signed-letters')->expectsOutputToContain('Sent 0 signed letter(s)')->assertSuccessful();
+
+    // A HumIQ that did not take it never fetched it: once the link is over it can be sent again.
+    $this->travel(25)->hours();
+    $page()->assertActionVisible('sendSignedLetterToHumiq');
+    $transfer->forceFill(['fetch_count' => 1])->save();
+    $page()->assertActionHidden('sendSignedLetterToHumiq');
+})->with(['still to join in HumIQ' => false, 'joined in HumIQ' => true])->with(['with the button' => false, 'with the command' => true]);
+
+test('the signed letter is not offered to who may not hand over, nor for a letter not signed online', function (): void {
+    $joining = HumiqWorld::readyForHandover();
+    $letter = issuedLetterForHumiq($joining->offer);
+    app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin);
+    $recruiter = HumiqWorld::recruiterOf($joining->candidateApplication, staffMember('manager'));
+    $letters = app(HumiqSignedLetters::class);
+
+    expect($letters->maySend($this->humiq->admin, $joining))->toBeFalse();
+    signedLetterForHumiq($joining->offer, $letter);
+    expect($letters->maySend($this->humiq->admin, $joining))->toBeTrue()
+        ->and($letters->maySend($recruiter, $joining))->toBeFalse();
+});
+
+test('a hand-over waits while the signed letter is not made, and goes with the issued letter where none can be', function (string $status, bool $waits): void {
+    $joining = HumiqWorld::readyForHandover();
+    signedLetterForHumiq($joining->offer)->update(['signed_letter_status' => $status]);
+
+    $problems = implode(' ', app(HumiqHandovers::class)->problems($joining));
+
+    expect(str_contains($problems, 'Make Signed Letter'))->toBe($waits);
+
+    if (! $waits) {
+        $handover = app(HumiqHandovers::class)->handOver($joining, $this->humiq->admin);
+        expect($handover->outboxEvent->documentTransfers()->where('document_type', 'offer_letter')->sole()->file_name)->toBe('offer-letter.pdf');
+    }
+})->with([
+    'being made' => [OfferAcceptance::PENDING, true],
+    'could not be made' => [OfferAcceptance::FAILED, true],
+    'issued before letters were signed online' => [OfferAcceptance::UNAVAILABLE, false],
 ]);
 
 test('once HumIQ says the person joined, nothing brings the hand-over back', function (): void {

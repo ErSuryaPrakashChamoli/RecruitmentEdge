@@ -46,6 +46,7 @@ use Throwable;
  *   salary breakup from;
  * - the person was marked as joined in RMS (owner, 2026-12-26: the hand-over is the last step). Someone handed over
  *   before that rule can be sent again while they are still to join;
+ * - the letter the candidate signed online is made: it goes to HumIQ, never the unsigned one in its place (owner, 2026-12-30);
  * - the joining documents are verified (default) or, as the connection's hand-over settings say, not
  *   required;
  * - a recruiter verified the candidate's details (JoiningVerificationService; owner, 2026-12-21);
@@ -194,6 +195,10 @@ class HumiqHandovers
             $problems[] = 'The offer is not accepted (or it was withdrawn, declined or lapsed).';
         } elseif ((float) $offer->offered_ctc <= 0) {
             $problems[] = 'The offer has no CTC: HumIQ works out the salary from it.';
+        }
+
+        if ($offer !== null && ($unsigned = HumiqDocuments::signedLetterProblem($offer)) !== null) {
+            $problems[] = $unsigned;
         }
 
         $handover = HumiqHandover::query()->where('integration_connection_id', $connection->id)

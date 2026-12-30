@@ -145,6 +145,7 @@ class OffersTable
                 self::requestRevisionAction(),
                 self::downloadOfferLetterAction(),
                 self::downloadSignedLetterAction(),
+                self::makeSignedLetterAction(),
                 SalaryApprovalActions::open(),
                 SalaryApprovalActions::addProofs(),
                 SalaryApprovalActions::takeBack(),
@@ -712,6 +713,31 @@ class OffersTable
                 return response()->streamDownload(function () use ($pdf): void {
                     echo $pdf;
                 }, "signed-offer-letter-{$record->offer_code}.pdf", ['Content-Type' => 'application/pdf']);
+            });
+    }
+
+    /**
+     * Makes the copy with the candidate's signature where it is still missing: HumIQ gets that copy, so the hand-over
+     * waits for it (owner, 2026-12-30).
+     */
+    public static function makeSignedLetterAction(): Action
+    {
+        $acceptance = fn (Offer $record): ?OfferAcceptance => $record->status === OfferStatus::Accepted ? app(OfferResponseService::class)->acceptanceOf($record) : null;
+
+        return Action::make('makeSignedLetter')
+            ->label('Make Signed Letter')
+            ->icon('heroicon-o-arrow-path')
+            ->color('gray')
+            ->visible(fn (Offer $record): bool => (bool) $acceptance($record)?->awaitsSignedLetter()
+                && (bool) auth()->user()?->can('view', $record) && (bool) auth()->user()?->can('compensation.view'))
+            ->action(function (Offer $record) use ($acceptance): void {
+                $signed = $acceptance($record);
+
+                if ($signed !== null) {
+                    app(OfferLetterIssuanceService::class)->signAgain($signed);
+                }
+
+                Notification::make()->title('Signed letter being made')->body('Open this page again in a minute, then use "Download Signed Letter".')->success()->send();
             });
     }
 

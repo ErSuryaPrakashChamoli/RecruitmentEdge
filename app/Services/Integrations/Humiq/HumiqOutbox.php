@@ -125,6 +125,19 @@ class HumiqOutbox
     }
 
     /**
+     * The offer letter the candidate signed, on its own, for somebody handed over without it (HumiqSignedLetters): the same
+     * hand-over with its own times, also for a person HumIQ reports joined, of whom it takes nothing but this letter.
+     */
+    public function signedLetter(HumiqHandover $handover, Offer $offer, CandidateJoining $joining): IntegrationOutboxEvent
+    {
+        return $this->write($handover->connection, HumiqEventType::CandidateHandedOver, $offer, 'handover', (int) $handover->id, $joining, [
+            'reference' => $handover->reference,
+            'handed_over_at' => $handover->handed_over_at->toIso8601String(),
+            'preboarding_completed_at' => $handover->preboarding_completed_at?->toIso8601String(),
+        ], onlySignedLetter: true);
+    }
+
+    /**
      * A separation raised in RMS, for HumIQ's HR to approve (contract 1.4). Written in the separation's own transaction.
      */
     public function separationRaised(IntegrationConnection $connection, HireSeparation $separation, HumiqEmployeeLink $link, User $by): IntegrationOutboxEvent
@@ -274,7 +287,7 @@ class HumiqOutbox
      * @param  array{reference: string, handed_over_at: string, preboarding_completed_at: string|null}|null  $handover
      * @param  array<string, mixed>|null  $payload  an event that is not about the offer brings its own (a separation)
      */
-    private function write(IntegrationConnection $connection, HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining, ?array $handover = null, ?array $payload = null): IntegrationOutboxEvent
+    private function write(IntegrationConnection $connection, HumiqEventType $type, Offer $offer, string $aggregateType, int $aggregateId, ?CandidateJoining $joining, ?array $handover = null, ?array $payload = null, bool $onlySignedLetter = false): IntegrationOutboxEvent
     {
         $application = $offer->candidateApplication()->with('candidate')->firstOrFail();
         $candidate = $application->candidate()->withTrashed()->firstOrFail();
@@ -300,7 +313,7 @@ class HumiqOutbox
         ]);
 
         if ($type->carriesDocuments()) {
-            $this->documents->attach($event, $offer, $candidate);
+            $this->documents->attach($event, $offer, $candidate, $onlySignedLetter);
         }
 
         DB::afterCommit(fn () => self::queueDelivery($event));

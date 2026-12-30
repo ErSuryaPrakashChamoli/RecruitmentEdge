@@ -33,6 +33,11 @@ class IntegrationDocumentTransfer extends Model
      */
     public const string SOURCE_OFFER_LETTER_CONVERSION = 'offer_letter_conversion';
 
+    /**
+     * The copy of the offer letter with the candidate's signature (OfferAcceptance; owner, 2026-12-30).
+     */
+    public const string SOURCE_SIGNED_OFFER_LETTER = 'signed_offer_letter';
+
     public const string SOURCE_CANDIDATE_DOCUMENT = 'candidate_document';
 
     public const string SOURCE_RESUME = 'resume';

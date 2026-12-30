@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CandidateJoinings\Pages;
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\SendSignedLetterAction;
 use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
@@ -41,6 +42,7 @@ class ViewCandidateJoining extends ViewRecord
             CandidateJoiningsTable::markJoinedAction(),
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
+            SendSignedLetterAction::make(),
             CandidateJoiningsTable::markDocumentsCompletedAction(),
             CandidateJoiningsTable::markOnboardingCompletedAction(),
             CandidateJoiningsTable::otherActions()->button()->color('gray'),

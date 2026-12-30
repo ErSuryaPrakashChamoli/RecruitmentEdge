@@ -10,6 +10,7 @@ use App\Models\CandidateInformationSheet;
 use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Models\Offer;
+use App\Models\OfferAcceptance;
 use App\Models\OfferLetter;
 use App\Models\OfferLetterConversion;
 use App\Services\OfferLetterIssuanceService;
@@ -21,8 +22,8 @@ use Illuminate\Support\Str;
 /**
  * The documents an offer event hands over to HumIQ — never inline, never a public or permanent link:
  *
- * - attach(): inside the event's transaction, one transfer row per file (the offer letter as issued,
- *   the résumé, the photo on the candidate's latest information form (type `photo`, which HumIQ keeps
+ * - attach(): inside the event's transaction, one transfer row per file (the offer letter the
+ *   candidate signed online, else the letter as issued, the résumé, the photo on the candidate's latest information form (type `photo`, which HumIQ keeps
  *   as their passport-size photograph) and the candidate documents of humiq.documents.types that were
  *   not rejected — never a salary slip or bank details), each
  *   with its SHA-256 and the event's link expiry (at most 24 hours);
@@ -65,13 +66,17 @@ class HumiqDocuments
         return now()->addHours(min(24, max(1, (int) config('humiq.documents.link_hours', 24))))->startOfSecond();
     }
 
-    public function attach(IntegrationOutboxEvent $event, Offer $offer, Candidate $candidate): void
+    public function attach(IntegrationOutboxEvent $event, Offer $offer, Candidate $candidate, bool $onlySignedLetter = false): void
     {
         $expiresAt = $event->documents_expire_at ?? self::linkExpiry();
         $disk = Storage::disk('local');
         $counts = [];
 
         foreach ($this->files($offer, $candidate) as ['type' => $type, 'source' => $source, 'source_id' => $sourceId, 'path' => $path, 'sha256' => $sha256, 'verified' => $verified]) {
+            if ($onlySignedLetter && $source !== IntegrationDocumentTransfer::SOURCE_SIGNED_OFFER_LETTER) {
+                continue;
+            }
+
             $counts[$type] = ($counts[$type] ?? 0) + 1;
             $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
 
@@ -81,7 +86,8 @@ class HumiqDocuments
                 'document_type' => $type,
                 'source_type' => $source,
                 'source_id' => $sourceId,
-                'file_name' => str_replace('_', '-', $type).($counts[$type] > 1 ? '-'.$counts[$type] : '').($extension !== '' ? '.'.$extension : ''),
+                // HumIQ may have the letter as it was sent from an earlier event: the name tells the two apart.
+                'file_name' => str_replace('_', '-', $source === IntegrationDocumentTransfer::SOURCE_SIGNED_OFFER_LETTER ? $source : $type).($counts[$type] > 1 ? '-'.$counts[$type] : '').($extension !== '' ? '.'.$extension : ''),
                 'mime_type' => $disk->mimeType($path) ?: null,
                 'size' => $disk->size($path),
                 'sha256' => $sha256,
@@ -100,8 +106,11 @@ class HumiqDocuments
     {
         $documents = [];
         $conversion = $this->letters->pendingConversionFor($offer);
+        $signed = self::signedLetterOf($offer);
 
-        if ($conversion !== null) {
+        if ($signed !== null) {
+            $documents[] = ['offer_letter', IntegrationDocumentTransfer::SOURCE_SIGNED_OFFER_LETTER, $signed->id, $signed->signed_letter_path, $signed->signed_letter_sha256, null];
+        } elseif ($conversion !== null) {
             $documents[] = ['offer_letter', IntegrationDocumentTransfer::SOURCE_OFFER_LETTER_CONVERSION, $conversion->id, $conversion->document_path, null, null];
         } elseif (($letter = $this->letters->latestFor($offer)) !== null) {
             $documents[] = ['offer_letter', IntegrationDocumentTransfer::SOURCE_OFFER_LETTER, $letter->id, $letter->file_path, $letter->sha256, null];
@@ -135,6 +144,32 @@ class HumiqDocuments
         }
 
         return $files;
+    }
+
+    /**
+     * The acceptance whose signed copy of the letter is there to hand over, or null when there is none (yet).
+     */
+    public static function signedLetterOf(Offer $offer): ?OfferAcceptance
+    {
+        $acceptance = OfferAcceptance::latestOf($offer);
+
+        return $acceptance?->signedLetter() !== null ? $acceptance : null;
+    }
+
+    /**
+     * Why the letter the candidate signed online cannot go to HumIQ yet, or null when it can, or when they signed none
+     * online (an answer on paper, or a letter from before letters were signed online): then the letter as issued goes.
+     */
+    public static function signedLetterProblem(Offer $offer): ?string
+    {
+        $acceptance = OfferAcceptance::latestOf($offer);
+
+        return match (true) {
+            $acceptance === null, $acceptance->signed_letter_status === OfferAcceptance::UNAVAILABLE => null,
+            $acceptance->awaitsSignedLetter() => 'The offer letter with the candidate\'s signature is not made yet. Open the offer, press "Make Signed Letter" and try again in a minute.',
+            $acceptance->signedLetter() === null => 'The offer letter with the candidate\'s signature is missing from the storage, or was changed. Ask an administrator to restore the file.',
+            default => null,
+        };
     }
 
     /**
@@ -184,6 +219,7 @@ class HumiqDocuments
         $path = match ($transfer->source_type) {
             IntegrationDocumentTransfer::SOURCE_OFFER_LETTER => OfferLetter::query()->whereKey($transfer->source_id)->value('file_path'),
             IntegrationDocumentTransfer::SOURCE_OFFER_LETTER_CONVERSION => OfferLetterConversion::query()->whereKey($transfer->source_id)->value('document_path'),
+            IntegrationDocumentTransfer::SOURCE_SIGNED_OFFER_LETTER => OfferAcceptance::query()->whereKey($transfer->source_id)->value('signed_letter_path'),
             IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT => CandidateDocument::query()->whereKey($transfer->source_id)->value('file_path'),
             IntegrationDocumentTransfer::SOURCE_RESUME => Candidate::query()->withTrashed()->whereKey($transfer->source_id)->value('resume_path'),
             IntegrationDocumentTransfer::SOURCE_INFORMATION_SHEET_PHOTO => CandidateInformationSheet::query()->whereKey($transfer->source_id)->value('photo_path'),

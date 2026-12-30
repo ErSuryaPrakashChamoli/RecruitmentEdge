@@ -34,6 +34,7 @@ class EditOffer extends EditRecord
             OffersTable::resetOfferLetterAction(),
             OffersTable::downloadOfferLetterAction(),
             OffersTable::downloadSignedLetterAction(),
+            OffersTable::makeSignedLetterAction(),
             SalaryApprovalActions::open(),
             SalaryApprovalActions::takeBack(),
             DeleteAction::make(),
