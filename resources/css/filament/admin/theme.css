@@ -631,6 +631,27 @@ html.dark {
     }
 }
 
+/* Platform panel: the operator's name beside their picture. A long name is cut; the full one shows on hover. */
+.re-operator-name {
+    overflow: hidden;
+    max-width: 14rem;
+    color: var(--re-ink);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.re-operator-name:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 40rem) {
+    .re-operator-name {
+        max-width: 8rem;
+    }
+}
+
 /* The organisation, beside the person's own menu. A long name is cut; the full one shows on hover. */
 .re-organisation {
     display: flex;

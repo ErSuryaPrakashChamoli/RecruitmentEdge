@@ -83,6 +83,11 @@ class PlatformPanelProvider extends PanelProvider
                 PanelsRenderHook::SIDEBAR_NAV_START,
                 fn (): string => view('filament.components.sidebar-one-open-module')->render(),
             )
+            // Who is signed in, by name, beside their picture; it opens their own account.
+            ->renderHook(
+                PanelsRenderHook::USER_MENU_BEFORE,
+                fn (): string => view('filament.components.operator-name')->render(),
+            )
             ->icons([
                 PanelsIconAlias::SIDEBAR_COLLAPSE_BUTTON => Heroicon::OutlinedBars3BottomLeft,
                 PanelsIconAlias::SIDEBAR_EXPAND_BUTTON => Heroicon::OutlinedBars3,

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Tests\Feature\Platform\PlatformWorld;
 
@@ -42,7 +43,8 @@ test('the name in the user menu opens the operator\'s own account, whatever thei
         platformOperatorWithAuthenticator($operator);
         $url = Filament::getPanel('platform')->getProfileUrl();
 
-        $this->actingAs($operator->fresh())->get('/platform')->assertOk()->assertSee('href="'.$url.'"', false);
+        $this->actingAs($operator->fresh())->get('/platform')->assertOk()->assertSee('href="'.$url.'"', false)
+            ->assertSeeInOrder(['class="re-operator-name"', $operator->name], false);
         $this->get($url)->assertOk()->assertSee('Authenticator app');
     }
 });
@@ -77,4 +79,19 @@ test('the overview\'s first box loads its counts', function (): void {
     $this->actingAs($this->world->everything);
 
     Livewire::test(PlatformOverview::class)->assertSee(['Tenants in use', 'Failed jobs', 'Open support cases']);
+});
+
+test('a missing table takes only its own count off the overview, and its restore migration brings it back', function (): void {
+    $restore = require collect(glob(database_path('migrations/*_restore_missing_support_cases_table.php')))->sole();
+    $this->actingAs($this->world->everything);
+    Schema::drop('support_cases');
+
+    Livewire::test(PlatformOverview::class)
+        ->assertOk()
+        ->assertSee(['Tenants in use', 'Failed jobs', 'Open support cases', 'Not available']);
+
+    $restore->up();
+    $restore->up();
+
+    Livewire::test(PlatformOverview::class)->assertSee('0 critical · 0 unassigned')->assertDontSee('Not available');
 });
