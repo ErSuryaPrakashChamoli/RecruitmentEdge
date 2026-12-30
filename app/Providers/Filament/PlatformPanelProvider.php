@@ -7,6 +7,7 @@ use App\Filament\Auth\StaffAppAuthentication;
 use App\Filament\Pages\Auth\StaffLogin;
 use App\Filament\Pages\Auth\StaffRequestPasswordReset;
 use App\Filament\Pages\Auth\StaffResetPassword;
+use App\Filament\Platform\Auth\PlatformProfile;
 use App\Filament\Platform\Pages\Dashboard;
 use App\Filament\Support\MenuModule;
 use App\Http\Middleware\AddSecurityHeaders;
@@ -59,6 +60,7 @@ class PlatformPanelProvider extends PanelProvider
             ->maxContentWidth(Width::Full)
             ->login(StaffLogin::class)
             ->passwordReset(StaffRequestPasswordReset::class, StaffResetPassword::class)
+            ->profile(PlatformProfile::class, isSimple: false)
             ->multiFactorAuthentication([StaffAppAuthentication::make()->recoverable()->regenerableRecoveryCodes()], isRequired: true)
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsurePlatformMfa::class)
             ->colors([
