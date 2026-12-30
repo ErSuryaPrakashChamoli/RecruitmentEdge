@@ -33,7 +33,7 @@ class RequestPreboardingAction
                 Textarea::make('note')
                     ->label('What should they correct?')
                     ->placeholder('For example: the PAN number does not match your PAN card')
-                    ->helperText('Optional. The candidate reads this in the email and on their form. To send a document back, reject it in the documents table.')
+                    ->helperText('Optional. The candidate reads this in the email and on their form. To send documents back, mark them as "Not correct" in the documents table, then use "Send back".')
                     ->maxLength(300)
                     ->visible(fn (CandidateJoining $record): bool => self::detail($record)?->submitted_at !== null),
             ])

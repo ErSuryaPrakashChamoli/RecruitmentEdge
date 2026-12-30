@@ -53,7 +53,7 @@
                     <li class="flex flex-col gap-3 border-b border-line py-3 last:border-b-0">
                         <div>
                             <p class="font-medium">{{ $place['label'] }}</p>
-                            <p class="text-xs text-ink-muted">{{ $place['given'] ? 'Received' : ($place['needed'] ? 'Needed' : 'Optional') }} · {{ $place['help'] }}</p>
+                            <p class="text-xs text-ink-muted">{{ match (true) { $place['again'] => 'Upload a new copy', $place['given'] => 'Received', $place['needed'] => 'Needed', default => 'Optional' } }} · {{ $place['help'] }}</p>
                             @foreach ($documents->whereIn('document_type', $place['types']) as $document)
                                 <p class="mt-1 text-sm">{{ $document->original_name ?? $document->document_type->label() }} <span class="text-ink-muted">· {{ $document->status->label() }} · {{ $document->created_at->format('d M Y') }}</span></p>
                             @endforeach

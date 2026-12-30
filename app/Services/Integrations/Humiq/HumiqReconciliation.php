@@ -15,6 +15,8 @@ use App\Models\IntegrationDocumentTransfer;
 use App\Models\IntegrationOutboxEvent;
 use App\Services\Integrations\Connections\HumiqConnection;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -23,12 +25,12 @@ use Throwable;
 /**
  * Reads a hand-over back from HumIQ's status endpoint (contract 1.1 §7) and brings RMS's view of it
  * up to date: HumIQ's status, the employee code, whether HumIQ's joining requirements are met (keys
- * only), and each handed-over document's verdict — a rejected one is marked for a new upload exactly
- * as document.correction_requested would.
+ * only), whether each handed-over document arrived there (HumiqLateDocuments tells who may send it again), and its
+ * verdict — a rejected one is marked for a new upload exactly as document.correction_requested would.
  *
  * When: every open hand-over once a day (next_reconcile_at, queued by integrations:sweep), and at once
  * after an acknowledgement RMS could not apply (flagDue()). A hand-over whose person has joined is still read once a day,
- * for the employee code only: HumIQ's HR may change it there, and HumIQ sends no webhook about that.
+ * for the employee code, which HumIQ's HR may change there without a webhook, and for the documents that did not arrive.
  *
  * Trust: the answer is used only from a 200 of the tenant's own HumIQ (HTTPS through the URL guard,
  * pinned, with the connection's API key) that names the application RMS asked about, and only values
@@ -44,10 +46,13 @@ class HumiqReconciliation
 
     private const array DOCUMENT_STATUSES = ['pending', 'verified', 'rejected'];
 
+    private const array TRANSFER_STATUSES = ['queued', 'stored', 'failed', 'refused'];
+
     public function __construct(
         private readonly HumiqClient $client,
         private readonly HumiqAcknowledgements $acknowledgements,
         private readonly HumiqEmployeeCodes $codes,
+        private readonly HumiqLateDocuments $late,
     ) {}
 
     public static function nextRun(): Carbon
@@ -160,14 +165,16 @@ class HumiqReconciliation
         }
 
         $employeeCode = self::employeeCode($data);
+        $documents = is_array($data['documents'] ?? null) ? $data['documents'] : [];
 
         if ($hasJoined) {
+            $this->arrivals($handover, $documents);
             $handover->forceFill(['humiq_employee_code' => $employeeCode ?? $handover->humiq_employee_code, 'reconciled_at' => now(), 'reconcile_error' => null, 'next_reconcile_at' => self::nextRun()])->save();
 
             return $this->followEmployeeCode($handover, $employeeCode) ? 'employee code read' : 'failed';
         }
 
-        $outcome = DB::transaction(function () use ($handover, $data, $employeeCode): string {
+        $outcome = DB::transaction(function () use ($handover, $data, $employeeCode, $documents): string {
             /** @var HumiqHandover $locked */
             $locked = HumiqHandover::query()->whereKey($handover->getKey())->lockForUpdate()->firstOrFail();
             $humiqStatus = (string) $data['status'];
@@ -187,7 +194,8 @@ class HumiqReconciliation
                 ...($status === HumiqHandoverStatus::Upcoming && $before !== HumiqHandoverStatus::Upcoming ? ['action_by' => null, 'reasons' => null] : []),
             ])->save();
 
-            $corrections = $this->documents($locked, is_array($data['documents'] ?? null) ? $data['documents'] : []);
+            $corrections = $this->documents($locked, $documents);
+            $this->arrivals($locked, $documents);
 
             if ($before !== $status) {
                 $candidate = Candidate::query()->withTrashed()->find($locked->candidate_id);
@@ -266,15 +274,13 @@ class HumiqReconciliation
     }
 
     /**
-     * HumIQ's verdict on each file RMS handed over for this application (matched by RMS's document id,
-     * else its SHA-256); a newly rejected one is marked for a new upload. Returns the corrections applied.
+     * HumIQ's verdict on each file RMS handed over for this application (transfersOf()); a newly rejected one is
+     * marked for a new upload. Returns the corrections applied.
      *
      * @param  array<int, mixed>  $documents
      */
     private function documents(HumiqHandover $handover, array $documents): int
     {
-        $events = IntegrationOutboxEvent::query()->where('integration_connection_id', $handover->integration_connection_id)
-            ->where('candidate_application_id', $handover->candidate_application_id)->select('id');
         $corrections = 0;
 
         foreach ($documents as $document) {
@@ -282,16 +288,7 @@ class HumiqReconciliation
                 continue;
             }
 
-            $id = is_scalar($document['id'] ?? null) ? (string) $document['id'] : null;
-            $sha256 = is_string($document['sha256'] ?? null) && preg_match('/^[a-f0-9]{64}$/i', $document['sha256']) === 1 ? strtolower($document['sha256']) : null;
-
-            if ($id === null && $sha256 === null) {
-                continue;
-            }
-
-            $transfers = IntegrationDocumentTransfer::query()->whereIn('integration_outbox_id', $events)
-                ->where(fn ($query) => $query->when($id !== null, fn ($q) => $q->orWhere('document_id', $id))->when($sha256 !== null, fn ($q) => $q->orWhere('sha256', $sha256)))
-                ->get();
+            $transfers = $this->transfersOf($handover, $document);
 
             if ($transfers->isEmpty()) {
                 continue;
@@ -312,6 +309,53 @@ class HumiqReconciliation
         }
 
         return $corrections;
+    }
+
+    /**
+     * Notes which files HumIQ has and which it could not take, and tells whoever may send them again. No email: HumIQ is
+     * read once a day, and the same files are told of once.
+     *
+     * @param  array<int, mixed>  $documents
+     */
+    private function arrivals(HumiqHandover $handover, array $documents): void
+    {
+        foreach ($documents as $document) {
+            if (! is_array($document) || ! in_array($document['transfer'] ?? null, self::TRANSFER_STATUSES, true)) {
+                continue;
+            }
+
+            $arrived = ! in_array($document['transfer'], ['failed', 'refused'], true);
+            $problem = is_scalar($document['problem'] ?? null) ? trim((string) $document['problem']) : '';
+
+            IntegrationDocumentTransfer::query()->whereKey($this->transfersOf($handover, $document)->modelKeys())->update([
+                'humiq_transfer' => $document['transfer'],
+                'humiq_problem' => $arrived || $problem === '' ? null : mb_substr($problem, 0, 300),
+                'updated_at' => now(),
+            ]);
+        }
+
+        rescue(fn () => $this->late->tell($handover, byEmail: false));
+    }
+
+    /**
+     * The sends of one file HumIQ lists: by RMS's document id, else (sent before documents had ids) by its type and SHA-256,
+     * as one scan may be two documents.
+     *
+     * @param  array<string, mixed>  $document
+     * @return Collection<int, IntegrationDocumentTransfer>
+     */
+    private function transfersOf(HumiqHandover $handover, array $document): Collection
+    {
+        $id = is_scalar($document['id'] ?? null) ? (string) $document['id'] : null;
+        $sha256 = is_string($document['sha256'] ?? null) && preg_match('/^[a-f0-9]{64}$/i', $document['sha256']) === 1 ? strtolower($document['sha256']) : null;
+        $type = is_string($document['type'] ?? null) ? $document['type'] : null;
+        $query = fn (): Builder => IntegrationDocumentTransfer::query()->whereIn('integration_outbox_id', IntegrationOutboxEvent::query()
+            ->where('integration_connection_id', $handover->integration_connection_id)
+            ->where('candidate_application_id', $handover->candidate_application_id)->select('id'));
+        $byId = $id !== null ? $query()->where('document_id', $id)->get() : new Collection;
+
+        return $byId->isNotEmpty() || $sha256 === null ? $byId
+            : $query()->where('sha256', $sha256)->when($type !== null, fn (Builder $sends) => $sends->where('document_type', $type))->get();
     }
 
     /**

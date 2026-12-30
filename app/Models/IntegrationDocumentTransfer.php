@@ -16,11 +16,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Contract 1.1: document_id is the id RMS sends with the file (one per file: the same source and
  * SHA-256 always carry the same id); HumIQ returns it in document.correction_requested and its
  * status endpoint. humiq_status / correction are HumIQ HR's verdict (pending, verified, rejected
- * with HR's note); `verified` is whether RMS had verified the file when it was handed over.
+ * with HR's note); humiq_transfer / humiq_problem whether the file arrived there at all (queued, stored,
+ * failed, refused) and why not; `verified` is whether RMS had verified the file when it was handed over.
  */
 #[Fillable([
     'integration_outbox_id', 'reference', 'document_id', 'document_type', 'source_type', 'source_id', 'file_name', 'mime_type', 'size', 'sha256', 'verified', 'expires_at',
-    'humiq_status', 'correction', 'correction_requested_at',
+    'humiq_status', 'humiq_transfer', 'humiq_problem', 'correction', 'correction_requested_at',
 ])]
 class IntegrationDocumentTransfer extends Model
 {

@@ -41,6 +41,7 @@ class HumiqCorrections
         private readonly HumiqHandovers $handovers,
         private readonly HandoverNotices $notices,
         private readonly JoiningVerificationService $verification,
+        private readonly HumiqLateDocuments $late,
     ) {}
 
     /**
@@ -64,7 +65,7 @@ class HumiqCorrections
             return $waiting;
         }
 
-        $neverSent = $this->filesNow($transfers)->whereNotIn('sha256', $transfers->pluck('sha256'))->countBy('type');
+        $neverSent = $this->filesNow($transfers)->reject(fn (array $file): bool => $transfers->contains(fn (IntegrationDocumentTransfer $transfer): bool => $transfer->document_type === $file['type'] && $transfer->sha256 === $file['sha256']))->countBy('type');
 
         return $waiting->groupBy('document_type')->flatMap(fn (Collection $requests, string $type): Collection => $requests->values()
             ->map(fn (IntegrationDocumentTransfer $request, int $position): HumiqCorrection => new HumiqCorrection($request, $position < ($neverSent[$type] ?? 0))))
@@ -167,7 +168,8 @@ class HumiqCorrections
 
     /**
      * Whether a hand-over already made has to go to HumIQ once more: HumIQ sent it back or asks for a file, the last send
-     * did not arrive, or the details or documents were verified again since. Otherwise RMS has nothing more to send.
+     * did not arrive, the details were verified again since, or a verified document is not in HumIQ (HumiqLateDocuments).
+     * Otherwise RMS has nothing more to send.
      */
     public function needsSendingAgain(CandidateJoining $joining): bool
     {
@@ -186,8 +188,7 @@ class HumiqCorrections
     private function isVerifiedSince(HumiqHandover $handover): bool
     {
         return CandidateOnboardingDetail::query()->where('candidate_id', $handover->candidate_id)->where('details_verified_at', '>', $handover->handed_over_at)->exists()
-            || CandidateDocument::query()->where('candidate_id', $handover->candidate_id)->whereNull('sorted_at')
-                ->whereIn('document_type', HumiqDocuments::types())->where('verified_at', '>', $handover->handed_over_at)->exists();
+            || $this->late->owed($handover)->isNotEmpty();
     }
 
     /**

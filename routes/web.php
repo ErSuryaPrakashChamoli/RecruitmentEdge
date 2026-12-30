@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CandidateDocumentsZipController;
 use App\Http\Controllers\Careers\CareerSiteController;
 use App\Http\Controllers\Identity\TenantInvitationController;
 use App\Http\Controllers\Integrations\CalendarOAuthController;
@@ -56,6 +57,10 @@ Route::get('files/private', PrivateFileController::class)
 Route::get('files/interview-resume', InterviewResumeController::class)
     ->middleware(['signed:relative', EnforceStaffAccess::class, 'auth:web', EnsureStaffMfa::class, 'throttle:private-files'])
     ->name('files.interview-resume');
+// Every document of a candidate in one ZIP (owner, 2026-12-30): the same signed, user- and tenant-bound link.
+Route::get('files/candidate-documents', CandidateDocumentsZipController::class)
+    ->middleware(['signed:relative', EnforceStaffAccess::class, 'auth:web', EnsureStaffMfa::class, 'throttle:private-files'])
+    ->name('files.candidate-documents');
 
 // SaaS-2: tenant invitations (staff session). The tenant is the invitation's own, found from the
 // token's hash — never from the URL; the token leaves the URL at the first request.

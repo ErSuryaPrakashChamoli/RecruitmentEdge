@@ -9,9 +9,12 @@ use App\Filament\Resources\Offers\Schemas\HumiqPlacementFields;
 use App\Models\CandidateJoining;
 use App\Models\Offer;
 use App\Models\User;
+use App\Services\CandidateOnboardingService;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqConnectionService;
+use App\Services\Integrations\Humiq\HumiqCorrection;
 use App\Services\Integrations\Humiq\HumiqCorrections;
+use App\Services\Integrations\Humiq\HumiqDocuments;
 use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\OfferCompensation;
 use App\Services\Salary\SalaryBreakup;
@@ -131,6 +134,28 @@ class HandOverToHumiqAction
             .($leftOut !== [] ? ' Not given on this offer: '.implode(', ', $leftOut).'. Switch it off for this person in HumIQ too.' : '');
     }
 
+    /**
+     * Which documents go and which stay behind, so that a letter filed under the wrong kind is seen before it is missed in
+     * HumIQ (owner, 2026-12-30).
+     */
+    private static function documents(CandidateJoining $joining): string
+    {
+        $candidate = $joining->candidateApplication?->candidate;
+
+        if ($candidate === null || $joining->offer === null) {
+            return '';
+        }
+
+        $sent = collect(app(HumiqDocuments::class)->files($joining->offer, $candidate))->countBy('type')
+            ->map(fn (int $files, string $type): string => HumiqCorrection::documentName($type).($files > 1 ? " ({$files})" : ''));
+        $toSort = app(CandidateOnboardingService::class)->filesToSort($joining);
+        $lost = HumiqDocuments::withoutFile($candidate);
+
+        return '<br><br>'.e('Documents sent: '.($sent->isNotEmpty() ? $sent->implode(', ') : 'none').'. Salary and bank papers stay in RMS.')
+            .($toSort > 0 ? '<br><br><strong>'.e(($toSort === 1 ? 'One file is' : "{$toSort} files are").' filed as Resume or Other, so HumIQ is not told what it holds. If it is a letter or a certificate, press "Sort" beside it under Documents first.').'</strong>' : '')
+            .($lost !== [] ? '<br><br><strong>'.e('Not sent, because the file is no longer in the storage: '.implode(', ', $lost).'. Upload it again first.').'</strong>' : '');
+    }
+
     private static function mayApprove(CandidateJoining $joining): bool
     {
         $actor = Filament::auth()->user();
@@ -146,7 +171,7 @@ class HandOverToHumiqAction
             $awaited = app(HumiqCorrections::class)->open((int) $joining->candidate_application_id)->reject->isReplaced;
             $reminder = $awaited->isNotEmpty() ? '<br><br>'.e('HumIQ still waits for a new copy, which is not in RMS yet: '.$awaited->map->document()->unique()->join(', ', ' and ').'.') : '';
 
-            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').$reminder.self::pay($joining));
+            return new HtmlString(e('RMS\'s steps are complete. HumIQ receives the candidate with all their onboarding details, the employment details, the accepted offer, the joining date and the documents, creates an upcoming joiner and tells HR. Your approval is recorded in RMS.').self::documents($joining).$reminder.self::pay($joining));
         }
 
         return new HtmlString(e('Not ready yet:').'<ul class="mt-2 list-disc ps-5 text-start">'.collect($problems)->map(fn (string $problem): string => '<li>'.e($problem).'</li>')->implode('').'</ul>'

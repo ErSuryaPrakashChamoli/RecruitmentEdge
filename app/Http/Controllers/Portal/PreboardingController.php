@@ -40,6 +40,7 @@ class PreboardingController extends Controller
         $detail = $this->detail($account);
         $required = $this->onboarding->requiredSections();
         $missing = $this->onboarding->missing($account->candidate, $required);
+        $places = $this->onboarding->documentPlaces($account->candidate);
 
         return view('portal.preboarding.show', [
             'open' => $this->onboarding->isOpenFor($account),
@@ -53,9 +54,9 @@ class PreboardingController extends Controller
             'corrections' => $this->onboarding->corrections($account->candidate),
             'missingDocuments' => $missing[OnboardingSections::DOCUMENTS] ?? [],
             'documents' => $portal->documentsFor($account),
-            'places' => $this->onboarding->documentPlaces($account->candidate),
+            'places' => $places,
             'maxKilobytes' => UploadDocumentRequest::MAX_KILOBYTES,
-            'complete' => $missing === [],
+            'complete' => $missing === [] && ! in_array(true, array_column($places, 'again'), true),
         ]);
     }
 

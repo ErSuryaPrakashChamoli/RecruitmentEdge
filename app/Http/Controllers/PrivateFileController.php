@@ -91,7 +91,7 @@ class PrivateFileController extends Controller
     }
 
     /**
-     * @param  array<string, mixed>  $options
+     * @param  array<string, mixed>  $options  `download`: the name to save the file under, instead of showing it
      */
     public static function temporaryUrl(string $path, DateTimeInterface $expiration, array $options = []): string
     {
@@ -102,6 +102,7 @@ class PrivateFileController extends Controller
             'path' => $path,
             'user' => (int) auth('web')->id(),
             'tenant' => TenantContext::current()->id(),
+            ...(filled($options['download'] ?? null) ? ['download' => (string) $options['download']] : []),
         ], absolute: false);
     }
 
@@ -132,11 +133,13 @@ class PrivateFileController extends Controller
 
         AuditLog::record($opened['record'], 'private_file_downloaded', null, ['path' => $path]);
 
-        return $disk->response($path, basename($path), [
+        $saveAs = $request->query('download');
+
+        return $disk->response($path, is_string($saveAs) ? $saveAs : basename($path), [
             'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
             'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; sandbox",
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ], is_string($saveAs) ? 'attachment' : 'inline');
     }
 
     /**

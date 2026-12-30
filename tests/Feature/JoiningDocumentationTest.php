@@ -254,7 +254,7 @@ describe('the recruiter\'s check', function (): void {
         $verification = app(JoiningVerificationService::class);
 
         expect(fn () => $verification->verifyDocument($document, $stranger))->toThrow(DomainException::class, 'You cannot')
-            ->and(fn () => $verification->rejectDocument($document, $stranger, 'Blurred'))->toThrow(DomainException::class, 'You cannot')
+            ->and(fn () => $verification->keepToSendBack($document, $stranger, 'Blurred'))->toThrow(DomainException::class, 'You cannot')
             ->and(fn () => $verification->verifyDetails($joining, $stranger))->toThrow(DomainException::class, 'You cannot')
             ->and($document->fresh()->status)->toBe(DocumentStatus::Submitted);
     });
@@ -269,9 +269,11 @@ describe('something to correct', function (): void {
         actingAs(HumiqWorld::recruiterOf($joining->candidateApplication));
 
         Livewire::test(DocumentsRelationManager::class, ['ownerRecord' => $joining, 'pageClass' => ViewCandidateJoining::class])
-            ->mountAction(TestAction::make('rejectDocument')->table($refused))->callMountedAction()->assertHasFormErrors(['reason' => 'required'])
-            ->fillForm(['reason' => 'The photo is blurred'])->callMountedAction()->assertNotified('New copy asked for')
-            ->assertActionHidden(TestAction::make('rejectDocument')->table($refused));
+            ->mountAction(TestAction::make('notCorrect')->table($refused))->callMountedAction()->assertHasFormErrors(['reason' => 'required'])
+            ->fillForm(['reason' => 'The photo is blurred'])->callMountedAction()->assertNotified('Kept to send back')
+            ->callAction(TestAction::make('sendBack')->table())->assertNotified('Document sent back')
+            ->assertActionHidden(TestAction::make('notCorrect')->table($refused))
+            ->assertActionHidden(TestAction::make('sendBack')->table());
 
         expect($refused->fresh())->status->toBe(DocumentStatus::Rejected)->rejection_reason->toBe('The photo is blurred')
             ->and($joining->fresh()->documentationStatus())->toBe(DocumentationStatus::Waiting);
@@ -296,8 +298,8 @@ describe('something to correct', function (): void {
         actingAs(HumiqWorld::recruiterOf($handover->candidateApplication));
 
         Livewire::test(DocumentsRelationManager::class, ['ownerRecord' => $handover->joining, 'pageClass' => ViewCandidateJoining::class])
-            ->assertActionHasLabel(TestAction::make('rejectDocument')->table($document), 'Ask for a new copy')
-            ->callAction(TestAction::make('rejectDocument')->table($document), ['reason' => 'Please scan both sides']);
+            ->callAction(TestAction::make('notCorrect')->table($document), ['reason' => 'Please scan both sides'])
+            ->callAction(TestAction::make('sendBack')->table());
 
         $mail = Mail::queued(CandidatePreboardingLink::class)->sole();
         $mail->assertSeeInHtml('ID Proof: Please scan both sides')->assertDontSeeInHtml('get ready for you to join');
@@ -318,7 +320,9 @@ describe('something to correct', function (): void {
         $joining->candidateApplication->candidate->update(['email' => null]);
         $document = CandidateDocument::query()->firstOrFail();
 
-        expect(app(JoiningVerificationService::class)->rejectDocument($document, $this->humiq->admin, 'Expired'))->toContain('needs a valid email address')
+        app(JoiningVerificationService::class)->keepToSendBack($document, $this->humiq->admin, 'Expired');
+
+        expect(app(JoiningVerificationService::class)->sendBack($joining->candidateApplication->candidate, $this->humiq->admin)['problem'])->toContain('needs a valid email address')
             ->and($document->fresh()->status)->toBe(DocumentStatus::Rejected);
         Mail::assertNothingQueued();
     });

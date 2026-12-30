@@ -3,6 +3,7 @@
 namespace App\Filament\Actions;
 
 use App\Http\Controllers\PrivateFileController;
+use App\Models\CandidateDocument;
 use Filament\Actions\Action;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
@@ -28,10 +29,25 @@ class OpenFileAction
     }
 
     /**
+     * Saves the document on the person's device, named after the candidate and what it is.
+     */
+    public static function download(): Action
+    {
+        return Action::make('downloadFile')
+            ->label('Download')
+            ->icon('heroicon-o-arrow-down-tray')
+            ->color('gray')
+            ->visible(fn (CandidateDocument $record): bool => filled($record->file_path))
+            ->action(function (CandidateDocument $record, Component $livewire): void {
+                $livewire->js('window.location.assign('.Js::from(self::url((string) $record->file_path, $record->downloadName())).')');
+            });
+    }
+
+    /**
      * A link to a private file for the signed-in person, good for a few minutes: also what a page shows a picture with.
      */
-    public static function url(string $path): string
+    public static function url(string $path, ?string $saveAs = null): string
     {
-        return Storage::disk(PrivateFileController::DISK)->temporaryUrl($path, now()->addMinutes(PrivateFileController::URL_TTL_MINUTES));
+        return Storage::disk(PrivateFileController::DISK)->temporaryUrl($path, now()->addMinutes(PrivateFileController::URL_TTL_MINUTES), ['download' => $saveAs]);
     }
 }

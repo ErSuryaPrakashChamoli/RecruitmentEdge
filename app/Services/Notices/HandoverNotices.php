@@ -118,6 +118,34 @@ class HandoverNotices
     }
 
     /**
+     * Verified documents HumIQ has not got (HumiqLateDocuments), told once for the same files.
+     *
+     * @param  Collection<int, string>  $documents  their names
+     */
+    public function documentsOwed(HumiqHandover $handover, Collection $documents, string $files, ?int $exceptUserId, bool $byEmail): void
+    {
+        $application = $handover->candidateApplication;
+
+        if ($application === null) {
+            return;
+        }
+
+        $button = $handover->status === HumiqHandoverStatus::Joined ? 'Send missing documents to HumIQ' : 'Send hand-over to HumIQ again';
+
+        DB::afterCommit(fn () => $this->notices->tell(
+            $this->senders($application, $handover),
+            self::CATEGORY,
+            'HumIQ has not got every document',
+            "{$application->candidate->full_name}: {$documents->join(', ', ' and ')} verified in RMS, but not in HumIQ. Press \"{$button}\" on the joining.",
+            'warning',
+            $application->joining ?? $application,
+            "handover-documents-owed-{$handover->id}-".sha1($files),
+            $exceptUserId,
+            alsoByEmail: $byEmail,
+        ));
+    }
+
+    /**
      * The recruiter finished their part and asks for the hand-over; once a day at most.
      *
      * @return Collection<int, User> who was asked

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CandidateJoinings\Pages;
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\SendLateDocumentsAction;
 use App\Filament\Resources\CandidateJoinings\Actions\SendSignedLetterAction;
 use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
@@ -17,6 +18,7 @@ use App\Services\Integrations\Humiq\HumiqConnectionService;
 use App\Services\Integrations\Humiq\HumiqCorrection;
 use App\Services\Integrations\Humiq\HumiqCorrections;
 use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\Integrations\Humiq\HumiqLateDocuments;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\HtmlString;
@@ -43,6 +45,7 @@ class ViewCandidateJoining extends ViewRecord
             HandOverToHumiqAction::make(),
             AskForHandOverAction::make(),
             SendSignedLetterAction::make(),
+            SendLateDocumentsAction::make(),
             CandidateJoiningsTable::markDocumentsCompletedAction(),
             CandidateJoiningsTable::markOnboardingCompletedAction(),
             CandidateJoiningsTable::otherActions()->button()->color('gray'),
@@ -55,7 +58,9 @@ class ViewCandidateJoining extends ViewRecord
 
         if (HumiqConnectionService::current() !== null) {
             $corrections = app(HumiqCorrections::class)->open((int) $this->joining()->candidate_application_id);
-            array_push($lines, $this->handoverLine(), ...$corrections->map(fn (HumiqCorrection $correction): string => "HumIQ asks for a new copy. {$correction->line()}"));
+            $handover = HumiqHandovers::forJoining($this->joining());
+            $owed = $handover !== null ? HumiqLateDocuments::names(app(HumiqLateDocuments::class)->owed($handover)) : collect();
+            array_push($lines, $this->handoverLine(), $owed->isNotEmpty() ? "HumIQ has not received: {$owed->join(', ', ' and ')}." : null, ...$corrections->map(fn (HumiqCorrection $correction): string => "HumIQ asks for a new copy. {$correction->line()}"));
         }
 
         $lines = array_filter($lines);

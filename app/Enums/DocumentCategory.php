@@ -3,7 +3,8 @@
 namespace App\Enums;
 
 /**
- * What a candidate's documents prove, in the order a recruiter reviews them (DocumentType::category()).
+ * What a candidate's documents prove, in the order a recruiter reviews them (DocumentType::category()): the places the
+ * candidate uploads them to, under the same names (OnboardingSections::documentPlaces()).
  */
 enum DocumentCategory: string
 {
@@ -18,10 +19,10 @@ enum DocumentCategory: string
     public function label(): string
     {
         return match ($this) {
-            self::Identity => 'Identity proof',
+            self::Identity => 'ID proof',
             self::Address => 'Address proof',
-            self::Education => 'Education',
-            self::Experience => 'Experience',
+            self::Education => 'Education certificates',
+            self::Experience => 'Experience or relieving letter',
             self::Salary => 'Salary and bank proof',
             self::Resume => 'Resume',
             self::Other => 'Other files',

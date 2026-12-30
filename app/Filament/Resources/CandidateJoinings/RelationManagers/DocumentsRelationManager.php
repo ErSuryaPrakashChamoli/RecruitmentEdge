@@ -6,6 +6,7 @@ use App\Enums\DocumentCategory;
 use App\Enums\DocumentStatus;
 use App\Filament\Actions\OpenFileAction;
 use App\Filament\Resources\Candidates\RelationManagers\DocumentsRelationManager as CandidateDocumentsRelationManager;
+use App\Models\Candidate;
 use App\Models\CandidateDocument;
 use App\Models\CandidateJoining;
 use App\Services\CandidateOnboardingService;
@@ -57,6 +58,7 @@ class DocumentsRelationManager extends RelationManager
     {
         /** @var CandidateJoining $joining */
         $joining = $this->getOwnerRecord();
+        $candidate = fn (): ?Candidate => $joining->candidateApplication?->candidate;
 
         return CandidateDocumentsRelationManager::grouped($table)
             ->description(fn (): ?string => self::stillMissing($joining))
@@ -74,14 +76,17 @@ class DocumentsRelationManager extends RelationManager
                     ->formatStateUsing(fn ($record) => $record->verifiedBy?->fullName() ?? '—'),
             ])
             ->headerActions([
+                CandidateDocumentsRelationManager::sendBackAction($candidate),
+                CandidateDocumentsRelationManager::downloadAllAction($candidate),
                 CreateAction::make()
                     ->mutateFormDataUsing(fn (array $data): array => CandidateDocumentsRelationManager::stampVerification($data)),
             ])
             ->recordActions([
-                OpenFileAction::make('file_path'),
-                CandidateDocumentsRelationManager::sortAction(),
+                OpenFileAction::make('file_path', 'View'),
+                OpenFileAction::download(),
                 CandidateDocumentsRelationManager::verifyAction(),
-                CandidateDocumentsRelationManager::rejectAction(),
+                CandidateDocumentsRelationManager::notCorrectAction(),
+                CandidateDocumentsRelationManager::sortAction(),
                 EditAction::make()
                     ->mutateFormDataUsing(fn (array $data): array => CandidateDocumentsRelationManager::stampVerification($data)),
             ])

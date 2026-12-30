@@ -66,7 +66,10 @@ class HumiqDocuments
         return now()->addHours(min(24, max(1, (int) config('humiq.documents.link_hours', 24))))->startOfSecond();
     }
 
-    public function attach(IntegrationOutboxEvent $event, Offer $offer, Candidate $candidate, bool $onlySignedLetter = false): void
+    /**
+     * @param  list<int>|null  $onlyDocuments  the candidate documents that go alone (HumiqLateDocuments); null: everything
+     */
+    public function attach(IntegrationOutboxEvent $event, Offer $offer, Candidate $candidate, bool $onlySignedLetter = false, ?array $onlyDocuments = null): void
     {
         $expiresAt = $event->documents_expire_at ?? self::linkExpiry();
         $disk = Storage::disk('local');
@@ -74,6 +77,10 @@ class HumiqDocuments
 
         foreach ($this->files($offer, $candidate) as ['type' => $type, 'source' => $source, 'source_id' => $sourceId, 'path' => $path, 'sha256' => $sha256, 'verified' => $verified]) {
             if ($onlySignedLetter && $source !== IntegrationDocumentTransfer::SOURCE_SIGNED_OFFER_LETTER) {
+                continue;
+            }
+
+            if ($onlyDocuments !== null && ($source !== IntegrationDocumentTransfer::SOURCE_CANDIDATE_DOCUMENT || ! in_array($sourceId, $onlyDocuments, true))) {
                 continue;
             }
 
@@ -144,6 +151,19 @@ class HumiqDocuments
         }
 
         return $files;
+    }
+
+    /**
+     * The verified documents that should go to HumIQ but cannot, because their file is no longer in the storage.
+     *
+     * @return list<string>
+     */
+    public static function withoutFile(Candidate $candidate): array
+    {
+        return CandidateDocument::query()->where('candidate_id', $candidate->id)->whereIn('document_type', self::types())
+            ->where('status', DocumentStatus::Verified)->orderBy('id')->get()
+            ->reject(fn (CandidateDocument $document): bool => filled($document->file_path) && Storage::disk('local')->exists($document->file_path))
+            ->map(fn (CandidateDocument $document): string => $document->document_type->label())->unique()->values()->all();
     }
 
     /**
@@ -233,7 +253,7 @@ class HumiqDocuments
         return ['path' => (string) $path, 'name' => $transfer->file_name, 'mime' => $transfer->mime_type ?? 'application/octet-stream'];
     }
 
-    private static function hash(string $path): string
+    public static function hash(string $path): string
     {
         $stream = Storage::disk('local')->readStream($path);
         $context = hash_init('sha256');

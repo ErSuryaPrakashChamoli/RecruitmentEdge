@@ -215,7 +215,13 @@ class JoiningSteps
      */
     private function missing(CandidateJoining $joining): array
     {
-        return OnboardingSections::lines($this->onboarding->missing($joining->candidateApplication->candidate, $this->onboarding->requiredSections()));
+        $candidate = $joining->candidateApplication->candidate;
+        $awaited = $this->onboarding->awaitedCopies($candidate);
+
+        return [
+            ...OnboardingSections::lines($this->onboarding->missing($candidate, $this->onboarding->requiredSections())),
+            ...($awaited !== [] ? [CandidateOnboardingService::awaitedLine($awaited)] : []),
+        ];
     }
 
     /**

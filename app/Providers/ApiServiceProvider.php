@@ -20,6 +20,7 @@ use App\Services\Integrations\Http\DnsHostResolver;
 use App\Services\Integrations\Http\HostResolver;
 use App\Services\Integrations\Humiq\HumiqCatalogues;
 use App\Services\Integrations\Humiq\HumiqCorrections;
+use App\Services\Integrations\Humiq\HumiqLateDocuments;
 use App\Services\Integrations\Humiq\HumiqLifecycleHandler;
 use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Integrations\IntegrationRegistry;
@@ -107,6 +108,7 @@ class ApiServiceProvider extends ServiceProvider
         // The new copy of a file HumIQ sent back. Looking for it never stops the upload itself.
         Candidate::updated(fn (Candidate $candidate) => $inTenant((int) $candidate->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->candidateSaved($candidate))));
         CandidateDocument::saved(fn (CandidateDocument $document) => $inTenant((int) $document->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->documentSaved($document))));
+        CandidateDocument::saved(fn (CandidateDocument $document) => $inTenant((int) $document->tenant_id, fn () => rescue(fn () => app(HumiqLateDocuments::class)->documentSaved($document))));
         CandidateInformationSheet::saved(fn (CandidateInformationSheet $sheet) => $inTenant((int) $sheet->tenant_id, fn () => rescue(fn () => app(HumiqCorrections::class)->informationSheetSaved($sheet))));
     }
 

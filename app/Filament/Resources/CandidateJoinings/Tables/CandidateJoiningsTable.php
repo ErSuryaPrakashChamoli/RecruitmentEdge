@@ -12,6 +12,7 @@ use App\Filament\Exports\CandidateJoiningExporter;
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\SendLateDocumentsAction;
 use App\Filament\Resources\CandidateJoinings\Actions\SendSignedLetterAction;
 use App\Filament\Resources\CandidateJoinings\CandidateJoiningResource;
 use App\Filament\Resources\HireSeparations\Actions\RaiseSeparationAction;
@@ -173,6 +174,7 @@ class CandidateJoiningsTable
                 HandOverToHumiqAction::make(),
                 AskForHandOverAction::make(),
                 SendSignedLetterAction::make(),
+                SendLateDocumentsAction::make(),
                 self::markDocumentsCompletedAction(),
                 self::markOnboardingCompletedAction(),
                 self::otherActions(),

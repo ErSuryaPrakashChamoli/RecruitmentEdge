@@ -85,6 +85,7 @@ final class TenantTasks
         'identity:reconcile-access',
         // 2026-12-28: once per tenant after deploying it.
         'joinings:align',
+        'humiq:send-missing-documents',
         'humiq:send-signed-letters',
         'lifecycle:audit',
         'outcomes:backfill',

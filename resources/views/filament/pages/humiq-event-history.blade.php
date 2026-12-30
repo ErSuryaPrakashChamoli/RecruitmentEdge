@@ -83,6 +83,9 @@
                                 <x-filament::badge :color="match ($transferStatus) { 'fetched' => 'success', 'expired' => 'warning', default => 'gray' }">
                                     {{ match ($transferStatus) { 'fetched' => 'Fetched '.$document->fetch_count.'×', 'expired' => 'Expired unfetched', default => 'Offered' } }}
                                 </x-filament::badge>
+                                @if (in_array($document->humiq_transfer, ['failed', 'refused'], true))
+                                    <p class="mt-1 text-xs text-danger-600 dark:text-danger-400">Not taken by HumIQ{{ filled($document->humiq_problem) ? ': '.$document->humiq_problem : '' }}</p>
+                                @endif
                             </td>
                         </tr>
                     @endforeach

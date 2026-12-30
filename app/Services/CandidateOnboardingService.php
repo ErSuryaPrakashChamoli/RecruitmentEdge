@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\DocumentCategory;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\JoiningStatus;
@@ -21,6 +22,7 @@ use App\Services\Integrations\Humiq\HumiqHandovers;
 use App\Services\Integrations\Humiq\HumiqOutbox;
 use App\Services\Metrics\MetricPeriod;
 use DomainException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
@@ -204,21 +206,75 @@ class CandidateOnboardingService
 
     /**
      * What the recruiter asked the candidate to put right and they have not yet: the note on their details, and each
-     * refused document without a newer copy.
+     * refused document without a newer copy. A new copy answers one request of its kind, the oldest first.
      *
      * @return list<string>
      */
     public function corrections(Candidate $candidate): array
     {
-        $documents = CandidateDocument::query()->where('candidate_id', $candidate->id)->orderBy('id')->get()->toBase();
+        $documents = $this->documentsOf($candidate);
+        $used = [];
 
         $refused = $documents
-            ->filter(fn (CandidateDocument $document): bool => $document->status === DocumentStatus::Rejected && filled($document->rejection_reason)
-                && ! $documents->contains(fn (CandidateDocument $newer): bool => $newer->id > $document->id
-                    && $newer->document_type === $document->document_type && $newer->status !== DocumentStatus::Rejected))
+            ->filter(fn (CandidateDocument $document): bool => $document->status === DocumentStatus::Rejected && filled($document->rejection_reason))
+            ->reject(function (CandidateDocument $document) use ($documents, &$used): bool {
+                $copy = $documents->first(fn (CandidateDocument $newer): bool => ! in_array($newer->id, $used, true) && self::replaces($newer, $document));
+
+                if ($copy !== null) {
+                    $used[] = $copy->id;
+                }
+
+                return $copy !== null;
+            })
             ->map(fn (CandidateDocument $document): string => "{$document->document_type->label()}: {$document->rejection_reason}");
 
         return array_values(array_filter([$this->of($candidate)->correction_note, ...$refused->values()->all()]));
+    }
+
+    /**
+     * The kinds of document that were sent back and of which nothing new came. One file may answer several requests of its
+     * kind (two mark sheets in one PDF): whether it does is for the recruiter to see.
+     *
+     * @return list<DocumentType>
+     */
+    public function awaitedCopies(Candidate $candidate): array
+    {
+        $documents = $this->documentsOf($candidate);
+
+        return $documents
+            ->filter(fn (CandidateDocument $document): bool => $document->status === DocumentStatus::Rejected && $document->sent_back_at !== null
+                && ! $documents->contains(fn (CandidateDocument $newer): bool => self::replaces($newer, $document)))
+            ->map(fn (CandidateDocument $document): DocumentType => $document->document_type)
+            ->unique()->values()->all();
+    }
+
+    /**
+     * @param  list<DocumentType>  $awaited
+     */
+    public static function awaitedLine(array $awaited): string
+    {
+        return 'Waiting for a new copy: '.implode(', ', array_map(fn (DocumentType $type): string => $type->label(), $awaited)).'.';
+    }
+
+    /**
+     * Whether $newer came in the place of $refused: after it was sent back, and of the same kind, because the candidate's
+     * form has one place for each kind (a new Photo ID comes in as ID Proof).
+     */
+    private static function replaces(CandidateDocument $newer, CandidateDocument $refused): bool
+    {
+        return $newer->id > $refused->id
+            && $newer->status !== DocumentStatus::Rejected
+            && $newer->sorted_at === null
+            && $newer->document_type->category() === $refused->document_type->category()
+            && ($refused->sent_back_at === null || $newer->created_at >= $refused->sent_back_at);
+    }
+
+    /**
+     * @return Collection<int, CandidateDocument>
+     */
+    private function documentsOf(Candidate $candidate): Collection
+    {
+        return CandidateDocument::query()->where('candidate_id', $candidate->id)->orderBy('id')->get()->toBase();
     }
 
     /**
@@ -321,6 +377,10 @@ class CandidateOnboardingService
             throw new DomainException('Still needed — '.implode(' ', OnboardingSections::lines($missing)));
         }
 
+        if (($awaited = $this->awaitedCopies($candidate)) !== []) {
+            throw new DomainException('Still needed — a new copy of: '.implode(', ', array_map(fn (DocumentType $type): string => $type->label(), $awaited)).'.');
+        }
+
         $joining = DB::transaction(function () use ($account, $candidate): CandidateJoining {
             $detail = $this->locked($candidate);
             $joining = $this->askableJoining((int) $candidate->id);
@@ -368,7 +428,7 @@ class CandidateOnboardingService
             return;
         }
 
-        $isAllIn = blank($detail->correction_note) && $this->missing($candidate, $this->requiredSections()) === [];
+        $isAllIn = blank($detail->correction_note) && $this->missing($candidate, $this->requiredSections()) === [] && $this->awaitedCopies($candidate) === [];
 
         if ($isAllIn !== ($detail->all_in_at !== null)) {
             CandidateOnboardingDetail::query()->whereKey($detail->id)->update(['all_in_at' => $isAllIn ? now() : null]);
@@ -397,17 +457,24 @@ class CandidateOnboardingService
     }
 
     /**
-     * The candidate's upload places, with what is there already (OnboardingSections::documentPlaces()).
+     * The candidate's upload places, with what is there already (OnboardingSections::documentPlaces()) and whether a new
+     * copy is wanted there. Somebody in their first job sees the places of earlier jobs only when a paper from one was
+     * sent back.
      *
-     * @return list<array{type: DocumentType, types: list<DocumentType>, label: string, help: string, needed: bool, given: bool}>
+     * @return list<array{type: DocumentType, types: list<DocumentType>, label: string, help: string, needed: bool, given: bool, again: bool}>
      */
     public function documentPlaces(Candidate $candidate): array
     {
-        return OnboardingSections::documentPlaces(
+        $awaited = array_map(fn (DocumentType $type): DocumentCategory => $type->category(), $this->awaitedCopies($candidate));
+
+        $places = OnboardingSections::documentPlaces(
             $this->documentTypes($candidate),
-            OnboardingSections::isFresher($candidate, $this->of($candidate)->details()),
+            OnboardingSections::isFresher($candidate, $this->of($candidate)->details())
+                && array_intersect(array_column($awaited, 'value'), [DocumentCategory::Experience->value, DocumentCategory::Salary->value]) === [],
             in_array(OnboardingSections::DOCUMENTS, $this->requiredSections(), true),
         );
+
+        return array_map(fn (array $place): array => [...$place, 'again' => in_array($place['type']->category(), $awaited, true)], $places);
     }
 
     /**

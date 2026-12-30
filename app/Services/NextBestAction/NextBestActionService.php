@@ -22,6 +22,8 @@ use App\Models\RecruitmentRequisition;
 use App\Models\User;
 use App\Services\HierarchyService;
 use App\Services\Integrations\Humiq\HumiqCorrections;
+use App\Services\Integrations\Humiq\HumiqHandovers;
+use App\Services\Integrations\Humiq\HumiqLateDocuments;
 use App\Services\Integrations\Humiq\HumiqSignedLetters;
 use App\Services\Metrics\MetricPeriod;
 use App\Services\RecruitmentAnalyticsService;
@@ -164,6 +166,7 @@ class NextBestActionService
         $actions[] = match (true) {
             ! $isWithHumiq => $this->stageDefault($application, $upcoming !== null || $openOffer !== null || $isAboutSalary),
             app(HumiqCorrections::class)->needsSendingAgain($joining) => new NextBestAction('humiq_send_again', ActionPriority::High, RecruiterActionType::Custom, 'Correct what HumIQ asks for and send the hand-over again.', 'HumIQ needs the hand-over once more.', $application, $recruiter),
+            ($handover = HumiqHandovers::forJoining($joining)) !== null && app(HumiqLateDocuments::class)->owed($handover)->isNotEmpty() => new NextBestAction('humiq_late_documents', ActionPriority::High, RecruiterActionType::Custom, 'Send the missing documents to HumIQ from the joining.', 'Documents verified in RMS are not in HumIQ.', $application, $recruiter),
             app(HumiqSignedLetters::class)->isOwed($joining) => new NextBestAction('humiq_signed_letter', ActionPriority::High, RecruiterActionType::Custom, 'Send the signed offer letter to HumIQ from the joining.', 'HumIQ has the offer letter without the candidate\'s signature.', $application, $recruiter),
             default => new NextBestAction('with_humiq', ActionPriority::Low, RecruiterActionType::Custom, 'No further recruitment action: HumIQ has the new employee.', 'The candidate joined and was handed over to HumIQ.', $application, $recruiter),
         };

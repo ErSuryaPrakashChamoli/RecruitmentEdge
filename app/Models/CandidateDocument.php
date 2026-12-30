@@ -16,10 +16,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * A document belongs to a candidate and, once they reach joining, optionally to that joining
  * record too. Documents added from a joining get candidate_id filled from joining → application →
  * candidate so the candidate's document list is always complete. `remarks` are for staff, `rejection_reason` is
- * read by the candidate; JoiningVerificationService verifies and refuses. A file that held several documents is sorted into
+ * read by the candidate; JoiningVerificationService verifies and refuses. `send_back_reason` marks a document found wrong and not
+ * sent back yet, which the candidate never sees; `sent_back_at` is when they were asked for a new copy. A file that held several documents is sorted into
  * them (DocumentSorting) and stays as the original, with `sorted_at`.
  */
-#[Fillable(['candidate_id', 'candidate_joining_id', 'document_type', 'file_path', 'original_name', 'status', 'verified_by', 'verified_at', 'remarks', 'rejection_reason', 'sorted_at'])]
+#[Fillable(['candidate_id', 'candidate_joining_id', 'document_type', 'file_path', 'original_name', 'status', 'verified_by', 'verified_at', 'remarks', 'rejection_reason', 'send_back_reason', 'sent_back_at', 'sorted_at'])]
 class CandidateDocument extends Model
 {
     /** @use HasFactory<CandidateDocumentFactory> */
@@ -53,6 +54,12 @@ class CandidateDocument extends Model
             // The candidate reads the reason only for as long as the document is refused.
             if ($document->status !== DocumentStatus::Rejected) {
                 $document->rejection_reason = null;
+                $document->sent_back_at = null;
+            }
+
+            // Checked and found right, or no longer the file or the kind of document that was found wrong.
+            if ($document->status === DocumentStatus::Verified || ($document->exists && $document->isDirty(['file_path', 'document_type', 'sorted_at']))) {
+                $document->send_back_reason = null;
             }
         });
 
@@ -66,8 +73,24 @@ class CandidateDocument extends Model
             'document_type' => DocumentType::class,
             'status' => DocumentStatus::class,
             'verified_at' => 'datetime',
+            'sent_back_at' => 'datetime',
             'sorted_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The name a downloaded copy gets: whose it is and what it is, whatever the sender called it.
+     */
+    public function downloadName(): string
+    {
+        return self::fileNameFor($this->candidate, $this->document_type->label(), pathinfo((string) $this->file_path, PATHINFO_EXTENSION));
+    }
+
+    public static function fileNameFor(?Candidate $candidate, string $what, string $extension): string
+    {
+        $name = trim((string) preg_replace('/[^\pL\pM\pN ._-]+/u', ' ', "{$candidate?->full_name} - {$what}"), ' -');
+
+        return str($name)->squish().($extension !== '' ? '.'.strtolower($extension) : '');
     }
 
     /**

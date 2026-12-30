@@ -8,6 +8,7 @@ use App\Filament\Resources\CandidateApplications\Tables\CandidateApplicationsTab
 use App\Filament\Resources\CandidateJoinings\Actions\AskForHandOverAction;
 use App\Filament\Resources\CandidateJoinings\Actions\HandOverToHumiqAction;
 use App\Filament\Resources\CandidateJoinings\Actions\RequestPreboardingAction;
+use App\Filament\Resources\CandidateJoinings\Actions\SendLateDocumentsAction;
 use App\Filament\Resources\CandidateJoinings\Actions\SendSignedLetterAction;
 use App\Filament\Resources\CandidateJoinings\Actions\VerifyJoiningDetailsAction;
 use App\Filament\Resources\CandidateJoinings\Tables\CandidateJoiningsTable;
@@ -117,6 +118,7 @@ class CandidateActions
                 [CandidateJoiningsTable::convertToEmployeeAction(), 'Convert to employee', 'create employee record', 'employees.convert'],
                 [HandOverToHumiqAction::make(), 'Hand over to HumIQ', 'handover hcm hrms send employee', 'joining.confirm'],
                 [SendSignedLetterAction::make(), 'Send signed letter to HumIQ', 'handover hcm hrms signature signed offer letter', 'joining.confirm'],
+                [SendLateDocumentsAction::make(), 'Send missing documents to HumIQ', 'handover hcm hrms experience letter proof not received', 'joining.confirm'],
                 [AskForHandOverAction::make(), 'Ask to hand over to HumIQ', 'handover hcm hrms request manager send again correction corrected', 'joining.confirm'],
                 [CandidateJoiningsTable::markNoShowAction(), 'Mark joining as no-show', 'did not join absent', 'joining.confirm'],
                 [CandidateJoiningsTable::markDropoutAction(), 'Mark dropout before joining', 'backed out did not join', 'joining.confirm'],
